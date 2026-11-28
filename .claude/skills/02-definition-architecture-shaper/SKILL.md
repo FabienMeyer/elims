@@ -12,7 +12,11 @@ Determine whether an approved specification requires an ADR. When it does, shape
 
 ## Entry gate
 
-Use `$ARGUMENTS` to locate the PRD, specification, and optional ADR. Confirm that the PRD and specification are human-approved. Stop if either artifact is not approved.
+Use `$ARGUMENTS` to locate the PRD, specification, and optional ADR. Confirm that
+the specification is human-approved and that the PRD has `status: approved` or
+`status: frozen`. Both PRD states are human-approved; a frozen PRD additionally
+follows `${CLAUDE_SKILL_DIR}/../shared/rules/frozen-artifacts.md`. Stop if either
+artifact lacks the required status.
 
 Canonical resources:
 
@@ -20,6 +24,7 @@ Canonical resources:
 - No-ADR assessment template: `${CLAUDE_SKILL_DIR}/../shared/templates/product-requirements-document-assessment-template.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
 - Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
+- Claim provenance: `${CLAUDE_SKILL_DIR}/../shared/rules/claim-provenance.md`
 
 Read these files, the approved artifacts, existing relevant ADRs, and only the architecture documentation needed for the decision.
 
@@ -32,6 +37,9 @@ Do not create an ADR for routine implementation detail or a decision already gov
 ## Workflow
 
 1. State each candidate architectural decision and why it is or is not significant.
+   Tag material repository and dependency claims as extracted, inferred, or
+   unverified. Verify inferred cross-cutting dependencies in source before they
+   become decision premises.
 2. If no ADR is required, question the user about any uncertain classification. After confirmation, write a short assessment under `docs/decisions/assessments/` using `product-requirements-document-assessment-template.md` from the canonical resources.
 3. If an ADR is required, question the user about context, constraints, decision drivers, viable alternatives, tradeoffs, consequences, reversibility, compatibility, security, operations, migration, and verification.
 4. Do not select an alternative when the human has not made the material decision.

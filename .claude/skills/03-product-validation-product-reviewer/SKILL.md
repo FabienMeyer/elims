@@ -31,17 +31,32 @@ Canonical resources:
 - No-ADR assessment template: `${CLAUDE_SKILL_DIR}/../shared/templates/product-requirements-document-assessment-template.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
 - Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
+- Frozen artifacts: `${CLAUDE_SKILL_DIR}/../shared/rules/frozen-artifacts.md`
+- Small PRDs: `${CLAUDE_SKILL_DIR}/../shared/rules/small-prd.md`
+- Review convergence: `${CLAUDE_SKILL_DIR}/../shared/rules/review-convergence.md`
+- Assumption lifecycle: `${CLAUDE_SKILL_DIR}/../shared/rules/assumption-lifecycle.md`
 
 Read the artifacts, all canonical resources, existing relevant accepted ADRs, and only the repository documentation needed to verify claims.
+
+Apply the frozen-artifact rule when the PRD has `frozen: true`. Put wording,
+optional detail, and downstream design improvements in non-blocking findings.
+If evidence shows a material PRD contradiction, safety defect, or impossible
+requirement, return `review-blocked`, cite the evidence, and request an explicit
+human unfreeze decision. Do not return `revise-prd` or `restart-prd` for a
+frozen PRD.
 
 ## Review
 
 Check that:
 
+- The PRD passes the small-PRD gate, or records a valid human-approved numeric
+  size exception, and does not bundle independently valuable outcomes.
 - Every in-scope PRD requirement and quality expectation maps to specification behavior and acceptance criteria.
 - The specification does not contradict the PRD, omit required behavior, or introduce unsupported product scope.
 - Requirements and acceptance criteria are atomic, observable, testable, and internally consistent.
 - Assumptions are explicit and have not become facts without a recorded human decision.
+- Every `[UNVERIFIED]` and `[ACCEPTED-RISK]` item follows the assumption lifecycle,
+  and no gate-critical unverified item remains.
 - Failure behavior, permissions, edge cases, security, privacy, data effects, compatibility, and verification are adequate for the stated scope.
 - Each ADR supports the approved specification, evaluates credible alternatives, and records material consequences.
 - The no-ADR rationale is credible, or all significant architectural decisions have ADR coverage.
@@ -63,6 +78,9 @@ Choose exactly one verdict:
 
 Use `revise` for localized defects. Use `restart` when the artifact's premise, scope, or structure is materially wrong. If the specification restarts, architecture must be reassessed afterward.
 
+Apply the review-convergence rule to required findings and review depth. Report
+optional improvements without routing them into another mandatory cycle.
+
 ## Output
 
 Return only a review report with:
@@ -72,9 +90,10 @@ Return only a review report with:
 3. Blocking findings.
 4. Non-blocking findings.
 5. Scope additions, contradictions, and uncovered requirements.
-6. Missing or unsupported architecture decisions.
-7. ASD-STE100-assisted language findings.
-8. Exact restart or revision target and questions the responsible shaper must reopen.
-9. Context report in the required shared format.
+6. PRD size-gate result and any unsupported size exception.
+7. Missing or unsupported architecture decisions.
+8. ASD-STE100-assisted language findings.
+9. Exact restart or revision target and questions the responsible shaper must reopen.
+10. Context report in the required shared format.
 
 Do not edit artifacts, invoke another skill, approve the package, or recommend implementation. Only the human can give final approval.

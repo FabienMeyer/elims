@@ -16,6 +16,19 @@ Review a completed implementation in a fresh, read-only context. Return evidence
 
 Use `$ARGUMENTS` to locate the approved leaf issue, PRD, specification, and ADR or no-ADR assessment. Read the repository guidance, current diff, and only the surrounding code and tests needed to evaluate the change.
 
+Read `../shared/rules/minimal-change.md`. Independently reconstruct the impact
+map for the changed production symbols and interfaces; do not rely on the
+implementation author's map.
+
+Read `../shared/rules/review-convergence.md` and
+`../shared/rules/assumption-lifecycle.md`. Apply risk-adaptive depth and the
+materiality threshold. Verify every assumption or accepted risk assigned to
+this leaf against its required evidence or mitigation.
+Read `../shared/rules/claim-provenance.md`; verify material inferred impact
+edges against source. When the diff changes rendered UI, read
+`../shared/rules/frontend-quality.md` and classify UI findings by its Floor,
+Reflex, and Finish tiers.
+
 Require:
 
 1. A human-approved leaf issue with observable completion criteria.
@@ -66,6 +79,9 @@ Inspect the complete diff and enough surrounding code to check:
 - compatibility, migration and rollback safety, operability, observability, and reversibility;
 - test sensitivity, missing negative cases, maintainability, and consistency with established repository patterns;
 - KISS and proportionality: the change uses the simplest design that satisfies the approved behavior without speculative abstractions, premature generalization, unnecessary layers, configuration, or dependencies;
+- reuse and completeness: the change follows the minimal-solution order where
+  appropriate and updates every affected caller, test, fixture, export,
+  configuration item, migration, and document identified by the impact map;
 - SOLID and separation of concerns without unnecessary indirection or fragmentation;
 - performance claims supported by calculations, measurements, benchmarks, profiles, query evidence, or another reproducible method appropriate to the claim;
 - unintended scope, regressions, dead code, and unrelated changes.
@@ -101,6 +117,7 @@ Return a report containing:
 4. Bidirectional implementation traceability matrix result, including uncovered criteria and unsupported production changes.
 5. ADR and architecture-constraint coverage.
 6. Checks performed and their results.
-7. Unchecked areas, environmental limitations, and residual risks.
+7. Impact-map coverage, including affected surfaces that the diff omitted.
+8. Unchecked areas, environmental limitations, and residual risks.
 
 Do not approve human acceptance, fix findings, invoke implementation, merge, or deploy.

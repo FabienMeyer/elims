@@ -16,6 +16,12 @@ Implement the Green phase for one approved leaf issue. Write production code and
 
 Use `$ARGUMENTS` to locate the leaf issue and its approved PRD, specification, and ADR or no-ADR assessment. Read the repository guidance and the minimum affected code and documentation.
 
+Read `../shared/rules/minimal-change.md`. Before editing, build its impact map
+for the production symbols and interfaces that the issue can change.
+Read `../shared/rules/claim-provenance.md` and label material impact-map edges.
+For a rendered frontend change, also read and apply
+`../shared/rules/frontend-quality.md`.
+
 Before changing code, confirm that:
 
 1. The leaf issue is human-approved and belongs to the approved issue hierarchy.
@@ -41,6 +47,9 @@ Implement the smallest coherent change that makes the new tests pass while prese
 - Do not add speculative abstractions, extension points, configuration, dependencies, layers, or generalization for hypothetical future requirements.
 - Introduce an abstraction only when the current issue or an accepted architecture decision requires it, or when it removes demonstrated duplication without obscuring behavior.
 - Follow existing repository patterns unless an approved ADR requires a change.
+- Apply the solution order in `../shared/rules/minimal-change.md`; record why a
+  new dependency, abstraction, layer, wrapper, or configuration option is
+  necessary when the implementation introduces one.
 - Run the focused tests after each meaningful increment.
 - Keep Green direct and minimal. Defer nonessential structural improvement to `/refactor-engineer`.
 - Add or update documentation, migrations, configuration, observability, and security controls when the approved issue requires them.
@@ -48,7 +57,10 @@ Implement the smallest coherent change that makes the new tests pass while prese
 
 Run the focused test set and relevant static checks.
 
-Report the production files and symbols implementing each criterion, reverse mapping for every production change, focused commands and results, and any documentation, migration, configuration, security, privacy, or operational effects.
+Report the impact map, production files and symbols implementing each criterion,
+reverse mapping for every production change, focused commands and results, and
+any documentation, migration, configuration, security, privacy, or operational
+effects.
 
 ## Verdict
 

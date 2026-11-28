@@ -16,6 +16,9 @@ Improve the internal design of a completed Green implementation while preserving
 
 Use `$ARGUMENTS` to locate the approved leaf issue, PRD, specification, ADR or no-ADR assessment, and optional persisted traceability matrix. Read the repository guidance, current diff, relevant code, and tests.
 
+Read `../shared/rules/minimal-change.md` and use its impact map and solution
+order when selecting a refactor.
+
 Require:
 
 1. Human-approved source artifacts and leaf issue.
@@ -56,7 +59,10 @@ Calculate deterministic claims and measure empirical performance claims. Do not 
 ## Workflow
 
 1. Run the focused tests and record the green baseline.
-2. Inspect the diff and surrounding code for material duplication, excessive coupling, unclear responsibility, unsafe data handling, unnecessary indirection, dead code, and measured performance problems.
+2. Inspect the diff, its callers and consumers, and surrounding code for
+   material duplication, excessive coupling, unclear responsibility, unsafe
+   data handling, unnecessary indirection, dead code, missed reuse, and
+   measured performance problems.
 3. Select only improvements that materially benefit the approved change. Use 80/20 prioritization and leave unrelated cleanup out of scope.
 4. Refactor in small increments. Run focused tests after every meaningful change and revert any increment whose behavior cannot be shown equivalent.
 5. Run the focused suite and relevant static checks after the final change.

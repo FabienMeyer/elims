@@ -20,6 +20,8 @@ report, documentation diff, repository guidance, and traceability matrix.
 Return `blocked` when the exact implementation or documentation revision is
 unclear.
 Read `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md` before review.
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/review-convergence.md` and apply its
+materiality threshold, adaptive depth, and re-review rules.
 
 ## Review
 

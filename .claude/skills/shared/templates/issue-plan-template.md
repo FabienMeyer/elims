@@ -66,11 +66,17 @@ Main issue
 - **Documentation impact:**
 - **Migration and rollout impact:**
 - **Security and privacy impact:**
+- **Assumptions and accepted risks:**
 - **Size-gate result:** `pass` or `split-required`
 
 ## Uncovered or duplicate scope
 
 ## Open planning questions
+
+## Assumption and risk ownership
+
+| Item | State | Owning leaf | Verification, mitigation, or reassessment | Required gate |
+| --- | --- | --- | --- | --- |
 
 ## Approval
 

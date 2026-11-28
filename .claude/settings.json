@@ -16,5 +16,8 @@
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "kicad-happy@kicad-happy": true
   }
 }
