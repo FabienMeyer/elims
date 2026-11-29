@@ -489,16 +489,16 @@ Published on 2026-11-29 to `FabienMeyer/elims` by the owner's explicit authoriza
 
 | Local identifier | GitHub issue | URL | Parent | Labels | Verification |
 | --- | --- | --- | --- | --- | --- |
-| ISSUE-001 | #55 | https://github.com/FabienMeyer/elims/issues/55 | None | `area:utils`, `type:tracking` | Verified 2026-11-29: title, marker, labels, open state |
-| ISSUE-002 | #56 | https://github.com/FabienMeyer/elims/issues/56 | ISSUE-001 (#55) | `area:utils`, `rdy-to-implement`, `risk:high`, `type:maintenance` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
-| ISSUE-003 | #57 | https://github.com/FabienMeyer/elims/issues/57 | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `impact:privacy`, `risk:high`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
-| ISSUE-004 | #58 | https://github.com/FabienMeyer/elims/issues/58 | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `impact:operations`, `risk:high`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
-| ISSUE-005 | #59 | https://github.com/FabienMeyer/elims/issues/59 | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `risk:medium`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
-| ISSUE-006 | #60 | https://github.com/FabienMeyer/elims/issues/60 | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `impact:privacy`, `risk:medium`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
-| ISSUE-007 | #61 | https://github.com/FabienMeyer/elims/issues/61 | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `impact:operations`, `risk:high`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
-| ISSUE-008 | #62 | https://github.com/FabienMeyer/elims/issues/62 | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `impact:operations`, `risk:medium`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
-| ISSUE-009 | #63 | https://github.com/FabienMeyer/elims/issues/63 | ISSUE-001 (#55) | `area:repository`, `area:utils`, `rdy-to-implement`, `risk:medium`, `type:maintenance` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
-| ISSUE-010 | #64 | https://github.com/FabienMeyer/elims/issues/64 | ISSUE-001 (#55) | `area:documentation`, `area:utils`, `impact:documentation`, `risk:low`, `type:documentation` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
+| ISSUE-001 | #55 | <https://github.com/FabienMeyer/elims/issues/55> | None | `area:utils`, `type:tracking` | Verified 2026-11-29: title, marker, labels, open state |
+| ISSUE-002 | #56 | <https://github.com/FabienMeyer/elims/issues/56> | ISSUE-001 (#55) | `area:utils`, `rdy-to-implement`, `risk:high`, `type:maintenance` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
+| ISSUE-003 | #57 | <https://github.com/FabienMeyer/elims/issues/57> | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `impact:privacy`, `risk:high`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
+| ISSUE-004 | #58 | <https://github.com/FabienMeyer/elims/issues/58> | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `impact:operations`, `risk:high`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
+| ISSUE-005 | #59 | <https://github.com/FabienMeyer/elims/issues/59> | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `risk:medium`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
+| ISSUE-006 | #60 | <https://github.com/FabienMeyer/elims/issues/60> | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `impact:privacy`, `risk:medium`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
+| ISSUE-007 | #61 | <https://github.com/FabienMeyer/elims/issues/61> | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `impact:operations`, `risk:high`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
+| ISSUE-008 | #62 | <https://github.com/FabienMeyer/elims/issues/62> | ISSUE-001 (#55) | `area:utils`, `impact:documentation`, `impact:operations`, `risk:medium`, `type:feature` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
+| ISSUE-009 | #63 | <https://github.com/FabienMeyer/elims/issues/63> | ISSUE-001 (#55) | `area:repository`, `area:utils`, `rdy-to-implement`, `risk:medium`, `type:maintenance` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
+| ISSUE-010 | #64 | <https://github.com/FabienMeyer/elims/issues/64> | ISSUE-001 (#55) | `area:documentation`, `area:utils`, `impact:documentation`, `risk:low`, `type:documentation` | Verified 2026-11-29: title, marker, labels, open state, and native parent |
 
 Only ISSUE-002 (#56) and ISSUE-009 (#63) carry `rdy-to-implement` (wave 1). The later waves of "Label waves" are separate label steps. They need the approval of the owner.
 
@@ -509,7 +509,7 @@ context-report:
   input-files: 1
   input-bytes: unavailable
   estimated-input-tokens: unavailable
-  output-bytes: 51406
-  estimated-output-tokens: 12852
+  output-bytes: 51426
+  estimated-output-tokens: 12857
   exact-context-used: unavailable
 ```
