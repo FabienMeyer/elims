@@ -15,6 +15,11 @@ related_decisions: []
 
 ## Summary
 
+## Terms and representations
+
+| Domain term | Meaning | Model, API, or UI representation | Boundary example |
+| --- | --- | --- | --- |
+
 ## Requirements addressed
 
 | PRD requirement | Specification section | Acceptance criteria |
@@ -48,6 +53,11 @@ related_decisions: []
 ## Architecture questions
 
 ## Dependencies
+
+## Assumption lifecycle
+
+| State | Claim | Owner | Verification or mitigation | Resolution gate or reassessment | Consequence if false |
+| --- | --- | --- | --- | --- | --- |
 
 ## Open questions
 

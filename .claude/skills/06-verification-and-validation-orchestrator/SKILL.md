@@ -22,6 +22,9 @@ traceability matrix. Pass the anchor to `/technical-verifier` and
 `/system-validator`. Stop with
 `verification-and-validation-blocked` when evidence, independence, or the
 required environment is unavailable.
+Run `${CLAUDE_SKILL_DIR}/../shared/scripts/validate_workflow.py` against the
+approved artifacts and traceability matrix before invoking either verifier.
+Treat findings as gate failures; validation does not substitute for review.
 
 ## GitHub operations
 
@@ -52,6 +55,9 @@ authorization and `--apply`. Never pass credentials to scripts.
 Never treat technical verification as a substitute for system validation or
 system validation as human acceptance. A justified `not-applicable` system
 validation verdict must explain every affected criterion.
+
+Apply `${CLAUDE_SKILL_DIR}/../shared/rules/review-convergence.md`, including its
+circuit breaker, to every correction route.
 
 ## Completion report
 

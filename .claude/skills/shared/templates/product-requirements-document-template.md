@@ -7,9 +7,14 @@ created: YYYY-MM-DD
 updated: YYYY-MM-DD
 approved_by: null
 approved_at: null
+frozen: false
+frozen_by: null
+frozen_at: null
+freeze_reason: null
 language_standard: ASD-STE100 Issue 9
 ste_status: not-formally-verified
 related_specifications: []
+related_prds: []
 ---
 
 ## Executive summary
@@ -29,6 +34,11 @@ related_specifications: []
 
 ## User journeys and use cases
 
+## Terms and domain language
+
+| Preferred term | Definition | Synonyms or deprecated terms | Scope and source |
+| --- | --- | --- | --- |
+
 ## Product requirements
 
 | ID | Requirement | Priority | Rationale |
@@ -46,6 +56,18 @@ Priority values are `Must`, `Should`, `Could`, or `Won't` for this release.
 ### Included
 
 ### Excluded
+
+## Size assessment
+
+- **Primary outcome:**
+- **Independently valuable:**
+- **Product requirements:** 0 (maximum 12 without an approved exception)
+- **Quality expectations:** 0 (maximum 8 without an approved exception)
+- **Sibling outcomes excluded or deferred:**
+- **Dependencies on sibling PRDs:**
+- **Size result:** pass | split-required | exception-approved
+- **Approved exception:** None. If applicable, record the rationale, rejected
+  split, decision maker, and date.
 
 ## Assumptions
 

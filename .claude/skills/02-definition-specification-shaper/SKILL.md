@@ -12,13 +12,23 @@ Turn an approved PRD into a precise, testable behavioral specification through a
 
 ## Entry gate
 
-Use `$ARGUMENTS` to locate the PRD and optional existing specification. Confirm that the PRD metadata says `status: approved`. If it is not approved, stop and return the work to Idea Shaper or the human approval gate.
+Use `$ARGUMENTS` to locate the PRD and optional existing specification. Confirm
+that the PRD metadata says `status: approved` or `status: frozen`. Both are
+human-approved states; a frozen PRD additionally follows
+`${CLAUDE_SKILL_DIR}/../shared/rules/frozen-artifacts.md`. For any other status,
+stop and return the work to Idea Shaper or the human approval gate.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/small-prd.md` and verify the PRD's Size
+assessment before asking specification questions. If it fails and has no valid
+human-approved exception, stop and return it to Idea Shaper for decomposition.
 
 Canonical resources:
 
 - Specification template: `${CLAUDE_SKILL_DIR}/../shared/templates/specification-template.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
 - Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
+- Assumption lifecycle: `${CLAUDE_SKILL_DIR}/../shared/rules/assumption-lifecycle.md`
+- Domain language: `${CLAUDE_SKILL_DIR}/../shared/rules/domain-language.md`
 
 Read all three files and the minimum repository documentation needed to understand affected behavior.
 
@@ -27,12 +37,17 @@ Read all three files and the minimum repository documentation needed to understa
 1. Build a working list of every PRD requirement and quality expectation in scope.
 2. Question the user about workflows, state transitions, business rules, inputs, outputs, validation, permissions, failures, edge cases, data effects, migration needs, security, privacy, user-visible behavior, compatibility, and verification.
 3. Identify contradictions and underspecified behavior. Do not silently select a behavior or technical solution.
-4. Keep a traceability matrix from PRD requirement IDs to specification sections and acceptance criteria.
-5. Propose a specification identifier, title, and path under the applicable `specifications/proposed/` directory.
-6. Write or revise the specification after the user confirms that the answers are sufficient for a proposal.
-7. Set `status: proposed`. Do not set approval fields or move the document unless a human explicitly approves it.
-8. Report open questions, uncovered PRD requirements, and the next gate: human specification approval.
-9. Append the required context report to the task result and each specification created or revised.
+4. Refine feature terms with normal and boundary scenarios. Keep business
+   concepts distinct from their model, API, and UI representations.
+5. Keep a traceability matrix from PRD requirement IDs to specification sections and acceptance criteria.
+6. Record uncertain external facts under Assumption lifecycle. Do not approve a
+   specification while an `[UNVERIFIED]` item that must resolve at this gate
+   remains.
+7. Propose a specification identifier, title, and path under the applicable `specifications/proposed/` directory.
+8. Write or revise the specification after the user confirms that the answers are sufficient for a proposal.
+9. Set `status: proposed`. Do not set approval fields or move the document unless a human explicitly approves it.
+10. Report open questions, assumption states, uncovered PRD requirements, and the next gate: human specification approval.
+11. Append the required context report to the task result and each specification created or revised.
 
 ## Boundaries
 

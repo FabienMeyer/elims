@@ -27,9 +27,15 @@ If evidence is missing, stop with `issue-planning-blocked` and identify the miss
 - Issue-plan template: `${CLAUDE_SKILL_DIR}/../shared/templates/issue-plan-template.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
 - Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
+- Assumption lifecycle: `${CLAUDE_SKILL_DIR}/../shared/rules/assumption-lifecycle.md`
+- Frozen artifacts: `${CLAUDE_SKILL_DIR}/../shared/rules/frozen-artifacts.md`
 - Issue, label, and branch conventions: `docs/contributing/issues-and-branches.md`
 
 Read all canonical resources and approved input artifacts before questioning the user.
+
+Apply the frozen-artifact rule. A planning concern does not reopen a frozen PRD.
+If the concern meets the rule's exceptional threshold, stop and request an
+explicit human unfreeze decision.
 
 ## Workflow
 
@@ -39,17 +45,20 @@ Read all canonical resources and approved input artifacts before questioning the
 4. Decompose the work into vertical, independently verifiable leaf issues. Add a tracking child only when its work must be decomposed into a second level of leaf issues.
 5. Map every acceptance criterion to one primary leaf issue. Record supporting issues where necessary. Report duplicates and uncovered criteria.
 6. Identify dependencies and order constraints. Do not create dependency cycles.
-7. Apply the size gate to every leaf issue. Split any issue that fails before presenting the plan.
-8. Declare `rdy-to-implement` as a planned label on every implementation leaf intended for publication. Leave it off tracking-only, blocked, and unresolved issues. A planned label in the local plan does not make a leaf eligible; eligibility begins only when `/github-issue-publisher` applies the label to the authoritative GitHub issue after Issue Reviewer `pass` and explicit human approval.
+7. Carry each unresolved `[UNVERIFIED]` or `[ACCEPTED-RISK]` item into the leaf
+   that owns its verification, mitigation, or reassessment. Do not use an issue
+   plan to accept a new risk implicitly.
+8. Apply the size gate to every leaf issue. Split any issue that fails before presenting the plan.
+9. Declare `rdy-to-implement` as a planned label on every implementation leaf intended for publication. Leave it off tracking-only, blocked, and unresolved issues. A planned label in the local plan does not make a leaf eligible; eligibility begins only when `/github-issue-publisher` applies the label to the authoritative GitHub issue after Issue Reviewer `pass` and explicit human approval.
    Apply the canonical title and label conventions to every issue.
-9. Write the proposed plan under `docs/product/issues/proposed/` from `issue-plan-template.md` after the user confirms the decomposition is ready for a draft.
-10. Present the hierarchy, traceability matrix, dependencies, labels, and all issue bodies for review.
-11. Invoke `/issue-reviewer` in a fresh context with the proposed issue plan, approved specification, and ADR or architecture-assessment paths.
-12. Resolve `revise-issue-plan` findings and repeat independent review until it passes. Route source-artifact findings to the identified shaper.
-13. Present the passing review report and proposed plan for human approval.
-14. After explicit human approval, give the user the command `/github-issue-publisher <approved-plan> <passing-review-report> <owner/repository>` to publish the approved hierarchy. Include the verified repository identity.
-15. Record the returned local-identifier-to-GitHub-URL mapping in the issue plan. For `partial` or `blocked`, stop and present the exact reconciliation or authorization required; do not continue to implementation.
-16. Append the required context report to the task result and each issue plan created or revised.
+10. Write the proposed plan under `docs/product/issues/proposed/` from `issue-plan-template.md` after the user confirms the decomposition is ready for a draft.
+11. Present the hierarchy, traceability matrix, dependencies, labels, and all issue bodies for review.
+12. Invoke `/issue-reviewer` in a fresh context with the proposed issue plan, approved specification, and ADR or architecture-assessment paths.
+13. Resolve required `revise-issue-plan` findings and repeat independent review until it passes. Optional findings do not force another cycle. Route material source-artifact findings to the identified shaper.
+14. Present the passing review report and proposed plan for human approval.
+15. After explicit human approval, give the user the command `/github-issue-publisher <approved-plan> <passing-review-report> <owner/repository>` to publish the approved hierarchy. Include the verified repository identity.
+16. Record the returned local-identifier-to-GitHub-URL mapping in the issue plan. For `partial` or `blocked`, stop and present the exact reconciliation or authorization required; do not continue to implementation.
+17. Append the required context report to the task result and each issue plan created or revised.
 
 ## Hierarchy rules
 

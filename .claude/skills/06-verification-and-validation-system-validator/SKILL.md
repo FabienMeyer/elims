@@ -23,13 +23,18 @@ Require:
 3. The latest `/code-reviewer` result is `pass` for the final diff.
 4. The latest `/technical-verifier` result is `pass` for that same diff.
 5. A review anchor that equals the anchor of both passes. Recompute it as `${CLAUDE_SKILL_DIR}/../shared/rules/review-anchor.md` describes and return `blocked` when it differs. Cite it in the report.
-5. A safe validation environment and representative data, accounts, integrations, browsers, devices, or simulators required by scope.
+6. A safe validation environment and representative data, accounts, integrations, browsers, devices, or simulators required by scope.
 
 Return `blocked` when required evidence, access, environment, or external state is unavailable. Do not test against production unless the user explicitly authorizes it and supplies an approved test plan.
 
 ## Independence and boundaries
 
 Use approved behavior and observable outcomes as the oracle. Do not accept implementation rationale as evidence that incorrect behavior is acceptable. Source inspection may help reproduce or localize a failure but must not replace black-box evidence.
+
+When validation includes rendered UI, read
+`${CLAUDE_SKILL_DIR}/../shared/rules/frontend-quality.md` and verify its Floor
+in the real browser. Treat Reflex items as blocking only when approved behavior
+or an established design-system rule requires them; Finish items are optional.
 
 Remain read-only with respect to source code, tests, configuration, approved artifacts, and traceability records. You may create disposable QA data and ephemeral evidence such as screenshots, recordings, request and response captures, logs, and reports. Do not retain secrets or unnecessary personal data.
 
@@ -39,7 +44,7 @@ Remain read-only with respect to source code, tests, configuration, approved art
 2. Exercise complete realistic journeys, not only isolated endpoints or components.
 3. Cover required success, failure, boundary, permission, validation, concurrency, recovery, retry, and interruption behavior.
 4. Verify resulting state, persisted data, emitted events, audit records, notifications, logs, and user-visible errors where applicable.
-5. Check accessibility, usability, browser, viewport, device, protocol, localization, and compatibility expectations that are in scope.
+5. Check accessibility, usability, browser, viewport, device, protocol, localization, and compatibility expectations that are in scope. For material UI changes, capture representative narrow and wide screenshots and check keyboard and reduced-motion behavior.
 6. Exercise migration, upgrade, rollback, restart, degraded dependency, and integration behavior when required.
 7. Use Evidence over intuition: record reproducible steps, inputs, expected results, actual results, environment, and artifacts.
 8. Use 80/20 prioritization to deepen exploration around the journeys carrying most user value or operational risk, without skipping an acceptance criterion or safety-critical path.

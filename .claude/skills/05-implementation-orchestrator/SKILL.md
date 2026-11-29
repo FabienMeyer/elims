@@ -43,6 +43,9 @@ and ADR or no-ADR assessment. Require:
 Verify the label on the authoritative GitHub issue through a read-only tracker
 query. Local issue files, plan metadata, and planned labels are not evidence.
 Do not infer it or add it. Return `implementation-blocked` when a gate is missing.
+Run `${CLAUDE_SKILL_DIR}/../shared/scripts/validate_workflow.py` against the
+source PRD, specification, issue plan, and existing traceability matrix. Treat
+any finding as an entry-gate failure; the script does not replace human approval.
 
 ## Traceability ownership
 
@@ -75,6 +78,14 @@ anchor in the matrix before invoking `/code-reviewer`, and again after every
 production or test change.
 
 ## Workflow
+
+### Diagnosis for a defect or regression
+
+For a bug fix or performance regression, invoke `/diagnostic-engineer` before
+Red. Require `diagnosed` evidence and record the reproduction, root cause, and
+recommended regression-test seam in the traceability matrix. `not-reproduced`
+or `blocked` stops implementation for human direction. Feature work skips this
+phase.
 
 ### 0. Start
 
@@ -119,11 +130,16 @@ Invoke `/code-reviewer` against the complete current diff.
 
 - `pass`: Chapter 5 is complete for that exact diff.
 - `findings`: route required findings to `/implementation-engineer`; repeat
-  affected refactor checks and independent review.
+  affected refactor checks and independent review. Treat a finding as an
+  evidence-backed defect, not an instruction to edit blindly; contest an
+  incorrect finding with reproducible evidence in the correction log.
 - `blocked`: resolve the evidence or environment gap or stop.
 
 Route missing or contradictory product and architecture decisions back to the
 responsible shaper. Any production correction invalidates the prior review.
+Apply `${CLAUDE_SKILL_DIR}/../shared/rules/review-convergence.md`, including its
+circuit breaker. Do not start a third correction attempt for an unchanged
+material finding without a human decision.
 
 ## Completion report
 

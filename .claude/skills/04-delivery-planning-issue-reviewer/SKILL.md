@@ -31,9 +31,15 @@ Canonical resources:
 - Issue-plan template: `${CLAUDE_SKILL_DIR}/../shared/templates/issue-plan-template.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
 - Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
+- Review convergence: `${CLAUDE_SKILL_DIR}/../shared/rules/review-convergence.md`
+- Assumption lifecycle: `${CLAUDE_SKILL_DIR}/../shared/rules/assumption-lifecycle.md`
 - Issue, label, and branch conventions: `docs/contributing/issues-and-branches.md`
 
 Read these resources, all supplied artifacts, and only the repository documentation needed to verify issue claims.
+
+Apply the review-convergence rule. Use adaptive depth based on each issue's
+risk, and make only material findings required. Verify that assumption and risk
+items have an owner, resolution or reassessment step, and an appropriate leaf.
 
 ## Review every non-main issue
 

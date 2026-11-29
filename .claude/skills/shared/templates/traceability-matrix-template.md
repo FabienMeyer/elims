@@ -98,6 +98,7 @@ verifier replays that command in the Red tree.
 
 | Chapter | Phase | Run | Verdict | Anchor base | Anchor tree | Report | Date |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 5 | diagnostic-engineer | 1 | n/a for feature work | | | | |
 | 5 | tdd-engineer | 1 | | | | ref: refs/elims/red/ISSUE-000; command: | |
 | 5 | implementation-engineer | 1 | | | | | |
 | 5 | refactor-engineer | 1 | | | | | |
