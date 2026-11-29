@@ -1,0 +1,61 @@
+name: Dependabot auto-merge
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  patch-update:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.repository == 'FabienMeyer/elims'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Read and verify Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.0.1
+
+      - name: Wait for CI and squash patch update
+        if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          for attempt in {1..70}; do
+            conclusion="$(
+              gh api --method GET "repos/$REPOSITORY/actions/workflows/ci.yml/runs" \
+                -f event=pull_request \
+                -f head_sha="$HEAD_SHA" \
+                -f per_page=10 \
+                --jq '.workflow_runs[0] | if .status == "completed" then .conclusion else "" end'
+            )"
+
+            case "$conclusion" in
+              success)
+                gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+                exit 0
+                ;;
+              failure|cancelled|timed_out|action_required|stale)
+                echo "CI completed with conclusion: $conclusion"
+                exit 1
+                ;;
+            esac
+
+            echo "CI has not completed for $HEAD_SHA; waiting 30 seconds (attempt $attempt/70)."
+            sleep 30
+          done
+
+          echo "Timed out waiting for CI to complete for $HEAD_SHA."
+          exit 1
