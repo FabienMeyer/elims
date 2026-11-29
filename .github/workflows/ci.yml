@@ -34,6 +34,7 @@ jobs:
       - run: uv sync --locked --all-packages --all-extras --group dev --group docs --group quality
       - run: uv run ruff check backend packages scripts docs/hooks.py .claude/skills
       - run: uv run ruff format --check backend packages scripts docs/hooks.py .claude/skills
+      - run: uv run python .claude/skills/shared/scripts/validate_workflow.py
       - run: uv run mypy backend/app packages/elims-cli/src packages/elims-utils/src packages/elims-com/src packages/elims-database/src packages/elims-instruments/src
       - run: uv run --locked pytest --cov --cov-report=xml --cov-report=term-missing
         env:
