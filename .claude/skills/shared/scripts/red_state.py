@@ -52,7 +52,14 @@ def is_test_path(path: str, extra_patterns: list[str]) -> bool:
     return any(fnmatch.fnmatch(path, pattern) for pattern in extra_patterns)
 
 
-def changed_paths(root: Path, base_tree: str, red_tree: str) -> list[str]:
+def changed_paths(root: Path, base: str, red_tree: str) -> list[str]:
+    """List the paths that differ between the anchored base commit and the Red tree.
+
+    The Red tree is anchored: it leaves out the excluded delivery-evidence paths. The base must be
+    anchored the same way. A raw base tree still holds tracked files in an excluded directory, such as
+    ``docs/product/traceability/.gitkeep``, and the diff would report them as deleted non-test files.
+    """
+    base_tree = anchored_tree_id(root, base, include_working_tree=False)
     output = git("diff", "--name-only", "--no-renames", base_tree, red_tree, cwd=root)
     return [line for line in output.splitlines() if line]
 
@@ -74,7 +81,7 @@ def emit(payload: dict[str, object]) -> None:
 def record(root: Path, args: argparse.Namespace) -> int:
     base = git("rev-parse", "--verify", f"{args.base}^{{commit}}", cwd=root)
     tree = anchored_tree_id(root, "HEAD", include_working_tree=True)
-    paths = changed_paths(root, f"{base}^{{tree}}", tree)
+    paths = changed_paths(root, base, tree)
     offenders = non_test_paths(paths, args.test_path)
     result: dict[str, object] = {"base": base, "source": "working-tree", "tree": tree, "changed_paths": paths}
     if not paths:
@@ -150,7 +157,7 @@ def verify(root: Path, args: argparse.Namespace) -> int:
             result["error"] = "The pinned Red ref does not match the supplied tree and base."
             emit(result)
             return 4
-    paths = changed_paths(root, f"{base}^{{tree}}", args.red_tree)
+    paths = changed_paths(root, base, args.red_tree)
     result["changed_paths"] = paths
     offenders = non_test_paths(paths, args.test_path)
     if offenders:

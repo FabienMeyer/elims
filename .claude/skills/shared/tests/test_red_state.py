@@ -46,6 +46,36 @@ def add_red_test(repo: Path) -> None:
     (repo / "tests" / "test_red.py").write_text("def test_red():\n    assert False\n", encoding="utf-8")
 
 
+def track_traceability_directory(repo: Path) -> None:
+    """Give the base commit a tracked file under the directory that the anchor excludes."""
+    keep = repo / "docs" / "product" / "traceability" / ".gitkeep"
+    keep.parent.mkdir(parents=True)
+    keep.write_text("", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "--quiet", "-m", "track the traceability directory")
+
+
+def test_record_ignores_tracked_files_in_the_excluded_traceability_directory(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    track_traceability_directory(repo)
+    add_red_test(repo)
+    code, result = run(capsys, "record", "--base", "main", "--leaf", "ISSUE-001")
+    assert code == 0
+    assert result["changed_paths"] == ["tests/test_red.py"]
+
+
+def test_verify_ignores_tracked_files_in_the_excluded_traceability_directory(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    track_traceability_directory(repo)
+    add_red_test(repo)
+    _, recorded = run(capsys, "record", "--base", "main", "--leaf", "ISSUE-001")
+    code, result = run(capsys, "verify", "--base", "main", "--red-tree", str(recorded["tree"]), "--leaf", "ISSUE-001")
+    assert code == 0
+    assert result["changed_paths"] == ["tests/test_red.py"]
+
+
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
