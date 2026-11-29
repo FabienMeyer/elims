@@ -1,7 +1,7 @@
 [project]
 readme = "README.md"
 name = "elims-utils"
-version = "1.0.3"
+version = "1.1.0"
 description = "Shared utility functions for ELIMS packages."
 license = "MIT"
 license-files = ["LICENSE"]

@@ -1,7 +1,7 @@
 [project]
 readme = "README.md"
 name = "elims-database"
-version = "1.0.3"
+version = "1.1.0"
 description = "Reusable asynchronous SQLModel database infrastructure."
 license = "MIT"
 license-files = ["LICENSE"]
