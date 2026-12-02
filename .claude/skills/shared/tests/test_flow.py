@@ -1,0 +1,378 @@
+"""Tests for the ELIMS flow automation: approvals, handoffs, label waves, and AFK delivery."""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+HOOKS = Path(__file__).resolve().parents[1] / "hooks"
+
+
+def load(name: str, folder: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(f"test_{name}", folder / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+flow = load("flow", SCRIPTS)
+afk = load("afk_delivery", SCRIPTS)
+guard = load("guard_gated_mutations", HOOKS)
+
+
+def write(root: Path, relative: str, front: str, body: str = "## Summary\n") -> Path:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\n{front.strip()}\n---\n\n{body}", encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    for folder in (
+        "docs/product/requirements/draft",
+        "docs/product/requirements/approved",
+        "docs/specifications/proposed",
+        "docs/specifications/approved",
+        "docs/decisions/proposed",
+        "docs/decisions/accepted",
+        "docs/decisions/assessments",
+        "docs/product/issues/proposed",
+        "docs/product/issues/approved",
+    ):
+        (tmp_path / folder).mkdir(parents=True)
+    write(
+        tmp_path,
+        "docs/product/requirements/draft/PRD-007-x.md",
+        "id: PRD-007\nstatus: draft\nowner: Owner\nupdated: 2026-11-01\napproved_by: null\napproved_at: null",
+    )
+    return tmp_path
+
+
+def prd(repo: Path) -> Path:
+    return next(repo.glob("docs/product/requirements/*/PRD-007-x.md"))
+
+
+def add_definition(repo: Path) -> tuple[Path, Path]:
+    spec = write(
+        repo,
+        "docs/specifications/proposed/SPEC-009-x.md",
+        "id: SPEC-009\nstatus: proposed\nowner: Owner\nrelated_prd: PRD-007\nrelated_decisions: []\n"
+        "approved_by: null\napproved_at: null",
+    )
+    assessment = write(
+        repo,
+        "docs/decisions/assessments/SPEC-009-assessment.md",
+        "specification: SPEC-009\nstatus: proposed\napproved_by: null\napproved_at: null\nresult: adr-not-required",
+    )
+    return spec, assessment
+
+
+def approve(repo: Path, *paths: Path) -> None:
+    changes = flow.plan_approval(list(paths), repo, "Owner", "2026-12-01")
+    flow.apply_approval(changes, repo)
+
+
+def test_prd_approval_sets_fields_and_moves(repo: Path) -> None:
+    assert flow.next_step(repo).gate == "PRD approval"
+    approve(repo, prd(repo))
+    approved = repo / "docs/product/requirements/approved/PRD-007-x.md"
+    meta = flow.read_meta(approved)
+    assert (meta["status"], meta["approved_by"], meta["approved_at"]) == ("approved", "Owner", "2026-12-01")
+    assert flow.next_step(repo).command.startswith("/specification-shaper docs/product/requirements/approved/")
+
+
+def test_specification_needs_architecture_result(repo: Path) -> None:
+    approve(repo, prd(repo))
+    spec, assessment = add_definition(repo)
+    assessment.unlink()
+    with pytest.raises(flow.FlowError, match="architecture-shaper"):
+        flow.plan_approval([spec], repo, "Owner", "2026-12-01")
+    assert flow.next_step(repo).command.startswith("/architecture-shaper")
+
+
+def test_definition_approval_is_one_gate(repo: Path) -> None:
+    approve(repo, prd(repo))
+    spec, assessment = add_definition(repo)
+    with pytest.raises(flow.FlowError, match="together"):
+        flow.plan_approval([spec], repo, "Owner", "2026-12-01")
+    with pytest.raises(flow.FlowError, match="together"):
+        flow.plan_approval([assessment], repo, "Owner", "2026-12-01")
+    step = flow.next_step(repo)
+    assert step.gate == "definition approval"
+    assert "SPEC-009-x.md" in step.command and "SPEC-009-assessment.md" in step.command
+    approve(repo, spec, assessment)
+    assert (repo / "docs/specifications/approved/SPEC-009-x.md").is_file()
+    assert flow.read_meta(assessment)["status"] == "approved"
+    assert flow.next_step(repo).command.startswith("/product-reviewer")
+
+
+def test_specification_needs_approved_prd(repo: Path) -> None:
+    spec, assessment = add_definition(repo)
+    with pytest.raises(flow.FlowError, match="approve PRD-007 first"):
+        flow.plan_approval([spec, assessment], repo, "Owner", "2026-12-01")
+
+
+def test_adr_is_accepted_and_moved(repo: Path) -> None:
+    approve(repo, prd(repo))
+    spec, assessment = add_definition(repo)
+    assessment.unlink()
+    adr = write(
+        repo,
+        "docs/decisions/proposed/ADR-011-x.md",
+        "id: ADR-011\nstatus: proposed\ndecision_makers: []\nrelated_prd: PRD-007\nrelated_specifications: [SPEC-009]",
+    )
+    approve(repo, spec, adr)
+    meta = flow.read_meta(repo / "docs/decisions/accepted/ADR-011-x.md")
+    assert meta["status"] == "accepted"
+    assert meta["decision_makers"] == ["Owner"]
+
+
+def test_already_approved_is_rejected(repo: Path) -> None:
+    approve(repo, prd(repo))
+    with pytest.raises(flow.FlowError, match="already approved"):
+        flow.plan_approval([prd(repo)], repo, "Owner", "2026-12-01")
+
+
+def test_moving_updates_references(repo: Path) -> None:
+    note = repo / "docs/notes.md"
+    note.write_text("See docs/product/requirements/draft/PRD-007-x.md.\n", encoding="utf-8")
+    approve(repo, prd(repo))
+    assert "requirements/approved/PRD-007-x.md" in note.read_text(encoding="utf-8")
+
+
+PLAN_BODY = """## Dependency order
+
+| Issue | Depends on | Reason |
+| --- | --- | --- |
+| ISSUE-002 | None | first |
+| ISSUE-003 | ISSUE-002 | second |
+| ISSUE-004 | ISSUE-002 to ISSUE-003 | last |
+
+## GitHub publication
+
+| Local identifier | GitHub issue | URL | Parent | Labels | Verification |
+| --- | --- | --- | --- | --- | --- |
+| ISSUE-001 | #10 | u | None | `type:tracking` | ok |
+| ISSUE-002 | #11 | u | ISSUE-001 (#10) | `type:feature`, `rdy-to-implement` | ok |
+| ISSUE-003 | #12 | u | ISSUE-001 (#10) | `type:feature` | ok |
+| ISSUE-004 | #13 | u | ISSUE-001 (#10) | `type:feature` | ok |
+"""
+
+
+def add_plan(repo: Path, status: str = "approved", review: str = "pass", published: str = "published") -> Path:
+    folder = "approved" if status == "approved" else "proposed"
+    return write(
+        repo,
+        f"docs/product/issues/{folder}/ISSUE-PLAN-005-x.md",
+        f"id: ISSUE-PLAN-005\nstatus: {status}\nowner: Owner\nrelated_prd: PRD-007\n"
+        f"related_specifications: [SPEC-009]\nissue_review: {review}\ngithub_publication: {published}\n"
+        "github_repository: owner/repo\napproved_by: null\napproved_at: null",
+        PLAN_BODY,
+    )
+
+
+def test_issue_plan_gate_and_publication(repo: Path) -> None:
+    approve(repo, prd(repo))
+    approve(repo, *add_definition(repo))
+    plan = add_plan(repo, status="proposed", review="pending", published="pending")
+    assert flow.next_step(repo).command.startswith("/issue-shaper")
+    plan.write_text(plan.read_text().replace("issue_review: pending", "issue_review: pass"), encoding="utf-8")
+    step = flow.next_step(repo)
+    assert step.gate is not None and "label wave" in step.gate
+    approve(repo, plan)
+    assert flow.next_step(repo).command.startswith("/github-issue-publisher docs/product/issues/approved/")
+
+
+def test_waves_follow_completed_dependencies(repo: Path) -> None:
+    graph = flow.plan_graph(flow.load(add_plan(repo)))
+    assert graph.tracking == {"ISSUE-001"}
+    assert graph.depends["ISSUE-004"] == ["ISSUE-002", "ISSUE-003"]
+    states = {
+        10: {"state": "OPEN", "labels": []},
+        11: {"state": "CLOSED", "done": True, "labels": ["rdy-to-implement"]},
+        12: {"state": "OPEN", "labels": []},
+        13: {"state": "OPEN", "labels": []},
+    }
+    assert flow.eligible_wave(graph, states) == [12]
+    states[11]["done"] = False
+    assert flow.eligible_wave(graph, states) == []
+
+
+def leaf(repo: Path, risk: str) -> dict[str, object]:
+    approve(repo, prd(repo))
+    approve(repo, *add_definition(repo))
+    add_plan(repo)
+    issue = {
+        "title": "[utils] Write the events to standard output",
+        "url": "https://github.com/owner/repo/issues/12",
+        "state": "OPEN",
+        "labels": [{"name": "type:feature"}, {"name": f"risk:{risk}"}, {"name": "rdy-to-implement"}],
+    }
+    return flow.resolve_leaf(repo, 12, issue)
+
+
+def test_resolve_leaf(repo: Path) -> None:
+    data = leaf(repo, "medium")
+    assert data["branch"] == "feat/12-utils-write-events-standard-output"
+    assert data["architecture"] == "docs/decisions/assessments/SPEC-009-assessment.md"
+    assert data["local_id"] == "ISSUE-003"
+    with pytest.raises(flow.FlowError, match="tracking"):
+        flow.resolve_leaf(repo, 10, {"title": "x", "url": "u", "labels": []})
+
+
+@pytest.mark.parametrize(
+    ("risk", "outcome", "chapters"),
+    [("low", "ready-to-merge", 3), ("high", "ready-for-human-acceptance", 4)],
+)
+def test_delivery_plan(repo: Path, risk: str, outcome: str, chapters: int) -> None:
+    runner = afk.Runner(root=repo, publish=True, dry_run=True, log_dir=repo / "logs")
+    args = argparse.Namespace(base="origin/main", permission_mode="auto", max_turns=10)
+    result = afk.deliver(args, runner, leaf(repo, risk), ("owner", 14, "owner/repo"))
+    assert result.startswith(outcome)
+    assert sum("claude -p" in line for line in runner.log) == chapters
+    assert any("auto-merge" in line for line in runner.log) is (risk == "low")
+
+
+def test_delivery_stops_on_blocked_chapter(repo: Path) -> None:
+    runner = afk.Runner(root=repo, publish=True, dry_run=True, log_dir=repo / "logs")
+    runner.claude = lambda chapter, prompt, args: "implementation-blocked"  # type: ignore[method-assign]
+    args = argparse.Namespace(base="origin/main", permission_mode="auto", max_turns=10)
+    result = afk.deliver(args, runner, leaf(repo, "low"), ("owner", 14, "owner/repo"))
+    assert result == "ch05: implementation-blocked"
+    assert "Blocked" in runner.log[-1]
+
+
+def test_unlabelled_leaf_is_refused(repo: Path) -> None:
+    data = leaf(repo, "low")
+    data["ready"] = False
+    runner = afk.Runner(root=repo, publish=True, dry_run=True, log_dir=repo / "logs")
+    with pytest.raises(RuntimeError, match="rdy-to-implement"):
+        afk.deliver(argparse.Namespace(base="origin/main"), runner, data, ("o", 1, "o/r"))
+
+
+@pytest.mark.parametrize(
+    ("text", "verdict"),
+    [
+        ("All done.\nVERDICT: implementation-complete", "implementation-complete"),
+        ("Result: `implementation-blocked` because ...", "implementation-blocked"),
+        ("Mentions implementation-complete and implementation-blocked", None),
+    ],
+)
+def test_parse_verdict(text: str, verdict: str | None) -> None:
+    assert afk.parse_verdict(text, afk.CHAPTERS["ch05"]) == verdict
+
+
+def test_pr_title() -> None:
+    data = {"title": "[backend] Reject duplicate identifiers", "type": "security", "scope": "backend"}
+    assert afk.pr_title(data) == "fix(backend): reject duplicate identifiers"
+
+
+@pytest.mark.parametrize(
+    ("command", "decision"),
+    [
+        ("gh pr edit 5 --add-label auto-merge", "deny"),
+        ("gh api repos/o/r/issues/5/labels -f labels[]=auto-merge", "deny"),
+        ("uv run python .claude/skills/shared/scripts/flow.py approve docs/x.md --apply", "ask"),
+        ("uv run python .claude/skills/shared/scripts/flow.py accept --pr 5 --apply", "ask"),
+        ("uv run python .claude/skills/shared/scripts/afk_delivery.py --issue 5 --publish", "ask"),
+        ("uv run python .claude/skills/shared/scripts/flow.py next", None),
+    ],
+)
+def test_guard_covers_flow_commands(command: str, decision: str | None) -> None:
+    result = guard.evaluate(command)
+    assert (result[0] if result else None) == decision
+
+
+status = load("status", SCRIPTS)
+
+
+def test_open_questions_only_unresolved(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        "docs/product/requirements/draft/PRD-001-x.md",
+        "id: PRD-001\nstatus: draft",
+        "## Open questions\n\n- OQ1. Which users need export?\n- OQ2. Resolved: CSV only.\n- OQ3. Retention [OPEN]\n",
+    )
+    assert status.open_questions(path) == ["OQ1. Which users need export?", "OQ3. Retention [OPEN]"]
+
+
+def test_status_lists_gate_question_and_board(repo: Path) -> None:
+    approve(repo, prd(repo))
+    spec, _ = add_definition(repo)
+    spec.write_text(spec.read_text() + "\n## Open questions\n\n- OQ1. Keep files for how long?\n", encoding="utf-8")
+    report = status.Report()
+    status.product_status(repo, report)
+    titles = [item.title for item in report.needs_you]
+    assert "Question in SPEC-009" in titles
+    assert any("definition approval" in title for title in titles)
+
+    add_plan(repo)
+    url = "https://github.com/owner/repo/issues/"
+    issues = {
+        11: {"state": "OPEN", "title": "[utils] A", "url": url + "11", "labels": [{"name": "rdy-to-implement"}]},
+        12: {"state": "OPEN", "title": "[utils] B", "url": url + "12", "labels": [{"name": "rdy-to-implement"}]},
+        13: {"state": "OPEN", "title": "[utils] C", "url": url + "13", "labels": []},
+    }
+    state = status.GitHubState(
+        issues=issues,
+        statuses={url + "11": "Human acceptance", url + "12": "Implementation"},
+        pulls={11: {"number": 40, "url": "https://github.com/owner/repo/pull/40", "labels": []}},
+        failed_runs=[],
+    )
+    report = status.Report()
+    status.delivery_status(repo, report, state)
+    assert report.needs_you[0].command == "/accept 40"
+    assert [item.title for item in report.working] == ["#12 [utils] B"]
+    assert [row["issue"] for row in report.board] == ["#11", "#12", "#13"]
+    text = status.render(report, "now")
+    assert text.index("Needs you") < text.index("Agents working") < text.index("Board")
+
+
+def write_config(root: Path, text: str) -> None:
+    (root / ".github").mkdir(exist_ok=True)
+    (root / ".github" / "elims-project.yml").write_text(text, encoding="utf-8")
+
+
+def test_project_config_from_yaml(tmp_path: Path) -> None:
+    write_config(
+        tmp_path,
+        "schema-version: 1\n\n# comment\nrepository: Owner/app\nproject:\n  owner: Owner  # user\n  number: 7\n"
+        "  views:\n    - name: All\n      number: 99\n",
+    )
+    config = flow.read_project_config(tmp_path)
+    assert (config.repository, config.owner, config.number) == ("Owner/app", "Owner", 7)
+    assert flow.project_config(tmp_path) == ("Owner", 7, "Owner/app")
+    assert config.enabled_for("owner/APP")
+    assert not config.enabled_for("fork/app")
+    assert not config.enabled_for(None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["project:\n  owner: O\n  number: 7\n", "repository: O/a\nproject:\n  number: 7\n", "repository: O/a\n"],
+)
+def test_project_config_requires_every_key(tmp_path: Path, text: str) -> None:
+    write_config(tmp_path, text)
+    with pytest.raises(flow.FlowError, match="needs"):
+        flow.read_project_config(tmp_path)
+
+
+def test_config_command_writes_github_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_config(tmp_path, "repository: O/a\nproject:\n  owner: O\n  number: 3\n")
+    output = tmp_path / "out.txt"
+    monkeypatch.setenv("GITHUB_REPOSITORY", "O/a")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    assert flow.main(["--root", str(tmp_path), "config", "--github-output"]) == 0
+    assert '"enabled": true' in capsys.readouterr().out
+    assert output.read_text().splitlines() == ["repository=O/a", "owner=O", "project=3", "enabled=true"]

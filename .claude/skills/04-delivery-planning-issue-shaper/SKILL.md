@@ -55,10 +55,17 @@ explicit human unfreeze decision.
 11. Present the hierarchy, traceability matrix, dependencies, labels, and all issue bodies for review.
 12. Invoke `/issue-reviewer` in a fresh context with the proposed issue plan, approved specification, and ADR or architecture-assessment paths.
 13. Resolve required `revise-issue-plan` findings and repeat independent review until it passes. Optional findings do not force another cycle. Route material source-artifact findings to the identified shaper.
-14. Present the passing review report and proposed plan for human approval.
-15. After explicit human approval, give the user the command `/github-issue-publisher <approved-plan> <passing-review-report> <owner/repository>` to publish the approved hierarchy. Include the verified repository identity.
-16. Record the returned local-identifier-to-GitHub-URL mapping in the issue plan. For `partial` or `blocked`, stop and present the exact reconciliation or authorization required; do not continue to implementation.
-17. Append the required context report to the task result and each issue plan created or revised.
+14. Record the label waves: the `Dependency order` table must name every leaf
+    and its `ISSUE-NNN` dependencies (or `None`), because the label-wave
+    workflow reads it. State in the plan that the human approval of the plan
+    authorizes every label wave: when all dependencies of a leaf close as
+    completed, the label-wave workflow adds `rdy-to-implement` without a
+    further approval.
+15. Present the passing review report and proposed plan for human approval
+    (`/approve <issue plan>`).
+16. After explicit human approval, give the user the command `/github-issue-publisher <approved-plan> <passing-review-report> <owner/repository>` to publish the approved hierarchy. Include the verified repository identity.
+17. Record the returned local-identifier-to-GitHub-URL mapping in the issue plan. For `partial` or `blocked`, stop and present the exact reconciliation or authorization required; do not continue to implementation.
+18. Append the required context report to the task result and each issue plan created or revised.
 
 ## Hierarchy rules
 

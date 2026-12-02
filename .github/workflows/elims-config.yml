@@ -1,0 +1,47 @@
+name: ELIMS config
+
+# Reusable workflow: reads the repository and GitHub Project from
+# .github/elims-project.yml, the single source of this configuration.
+# `enabled` is true only when the calling workflow runs in that repository, so
+# forks and copies of the template do nothing until their own file names them.
+
+on:
+  workflow_call:
+    outputs:
+      enabled:
+        description: "true when the workflow runs in the configured repository"
+        value: ${{ jobs.read.outputs.enabled }}
+      repository:
+        description: Configured repository (owner/name)
+        value: ${{ jobs.read.outputs.repository }}
+      owner:
+        description: Owner of the GitHub Project
+        value: ${{ jobs.read.outputs.owner }}
+      project:
+        description: Number of the GitHub Project
+        value: ${{ jobs.read.outputs.project }}
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      enabled: ${{ steps.config.outputs.enabled }}
+      repository: ${{ steps.config.outputs.repository }}
+      owner: ${{ steps.config.outputs.owner }}
+      project: ${{ steps.config.outputs.project }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/elims-project.yml
+            .claude/skills/shared/scripts/flow.py
+          sparse-checkout-cone-mode: false
+
+      - name: Read .github/elims-project.yml
+        id: config
+        run: python3 .claude/skills/shared/scripts/flow.py config --github-output

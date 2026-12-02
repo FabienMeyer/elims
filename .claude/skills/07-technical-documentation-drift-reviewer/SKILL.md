@@ -6,6 +6,7 @@ disable-model-invocation: true
 context: fork
 agent: Explore
 background: false
+model: sonnet
 ---
 
 # Documentation Drift Reviewer

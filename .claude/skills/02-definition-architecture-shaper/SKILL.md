@@ -1,22 +1,26 @@
 ---
 name: architecture-shaper
 description: Assess an approved ELIMS specification for significant architectural decisions, question the user about tradeoffs, and write an ADR or a no-ADR assessment. Use before independent product review.
-argument-hint: "<approved PRD path> <approved specification path> [existing ADR path]"
+argument-hint: "<approved PRD path> <proposed or approved specification path> [existing ADR path]"
 disable-model-invocation: true
-model: sonnet
+model: opus
 ---
 
 # Architecture Shaper
 
-Determine whether an approved specification requires an ADR. When it does, shape the decision with the human and write a proposed ADR.
+Determine whether a complete specification requires an ADR. When it does, shape the decision with the human and write a proposed ADR.
 
 ## Entry gate
 
 Use `$ARGUMENTS` to locate the PRD, specification, and optional ADR. Confirm that
-the specification is human-approved and that the PRD has `status: approved` or
-`status: frozen`. Both PRD states are human-approved; a frozen PRD additionally
+the PRD has `status: approved` or `status: frozen`, and that the specification
+is `proposed` with no open question that must resolve before approval, or is
+already `approved`. A proposed specification is approved together with the
+architecture result of this skill (definition approval). Both PRD states are human-approved; a frozen PRD additionally
 follows `${CLAUDE_SKILL_DIR}/../shared/rules/frozen-artifacts.md`. Stop if either
-artifact lacks the required status.
+artifact lacks the required status. If architecture shaping exposes a
+behavioral gap in a proposed specification, return it to Specification Shaper
+before you write the architecture result.
 
 Canonical resources:
 
@@ -45,7 +49,7 @@ Do not create an ADR for routine implementation detail or a decision already gov
 4. Do not select an alternative when the human has not made the material decision.
 5. Propose an ADR identifier, title, and path under `docs/decisions/proposed/`.
 6. Write the ADR with `status: proposed`. Do not accept it or move it unless a human explicitly approves it.
-7. Report unresolved decisions and the next gate: human approval of the ADR or no-ADR assessment.
+7. Report unresolved decisions and the next gate: the definition approval, in which the human approves the specification and the ADR or no-ADR assessment together (`/approve <specification> <ADR or assessment>`).
 8. Append the required context report to the task result and each ADR or assessment created or revised.
 
 ## Boundaries
@@ -61,4 +65,4 @@ Apply `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`. Keep alternat
 
 ## Handoff
 
-After human approval, invoke `/product-reviewer` with the approved PRD, specification, and ADR or architecture-assessment paths.
+After the definition approval, invoke `/product-reviewer` with the approved PRD, specification, and ADR or architecture-assessment paths.

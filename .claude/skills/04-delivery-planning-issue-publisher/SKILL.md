@@ -6,6 +6,7 @@ disable-model-invocation: true
 context: fork
 agent: general-purpose
 background: false
+model: haiku
 ---
 
 # GitHub Issue Publisher

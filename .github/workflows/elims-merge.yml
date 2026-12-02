@@ -1,0 +1,96 @@
+name: ELIMS merge
+
+# The `auto-merge` label marks an accepted leaf pull request:
+# - `/accept <pr>` adds it after a recorded human-accepted result, or
+# - the delivery runner adds it to a `risk:low` leaf after Chapter 7.
+# Both first move the issue to `Ready to merge`. This workflow checks that state,
+# waits for CI on the exact head commit, and squash-merges.
+#
+# Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml). The merge uses it
+# so that the push to main starts the release workflow.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: elims-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  config:
+    if: >-
+      github.event.label.name == 'auto-merge' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.sender.type == 'User'
+    uses: ./.github/workflows/elims-config.yml
+
+  merge:
+    needs: config
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with: { version: "0.13.7" }
+
+      - name: Check the maintainer, the pull request, and the Project status
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          REPOSITORY: ${{ needs.config.outputs.repository }}
+          PROJECT_OWNER: ${{ needs.config.outputs.owner }}
+          PROJECT_NUMBER: ${{ needs.config.outputs.project }}
+          SENDER: ${{ github.event.sender.login }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          permission="$(gh api "repos/$REPOSITORY/collaborators/$SENDER/permission" --jq .permission)"
+          case "$permission" in admin|maintain|write) ;; *) echo "$SENDER cannot accept for merge."; exit 1 ;; esac
+          [ "$DRAFT" = "false" ] || { echo "The pull request is still a draft."; exit 1; }
+          issue="$(printf '%s' "$BRANCH" | sed -nE 's#^[a-z]+/([0-9]+)-.*#\1#p')"
+          [ -n "$issue" ] || { echo "Branch $BRANCH is not an ELIMS leaf branch."; exit 1; }
+          url="$(gh issue view "$issue" --repo "$REPOSITORY" --json url --jq .url)"
+          status="$(uv run --no-project --python 3.13 python \
+            .claude/skills/06-verification-and-validation-orchestrator/scripts/github_project.py \
+            --owner "$PROJECT_OWNER" --project "$PROJECT_NUMBER" --url "$url" | python3 -c 'import json,sys; print(json.load(sys.stdin)["current"])')"
+          [ "$status" = "Ready to merge" ] || { echo "Issue #$issue is '$status', not 'Ready to merge'."; exit 1; }
+
+      - name: Wait for CI and squash-merge
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          REPOSITORY: ${{ needs.config.outputs.repository }}
+        run: |
+          for attempt in {1..70}; do
+            conclusion="$(
+              gh api --method GET "repos/$REPOSITORY/actions/workflows/ci.yml/runs" \
+                -f event=pull_request \
+                -f head_sha="$HEAD_SHA" \
+                -f per_page=10 \
+                --jq '.workflow_runs[0] | if .status == "completed" then .conclusion else "" end'
+            )"
+
+            case "$conclusion" in
+              success)
+                gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+                exit 0
+                ;;
+              failure|cancelled|timed_out|action_required|stale)
+                echo "CI completed with conclusion: $conclusion"
+                exit 1
+                ;;
+            esac
+
+            echo "CI has not completed for $HEAD_SHA; waiting 30 seconds (attempt $attempt/70)."
+            sleep 30
+          done
+
+          echo "Timed out waiting for CI to complete for $HEAD_SHA."
+          exit 1
