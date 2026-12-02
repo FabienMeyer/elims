@@ -1,0 +1,42 @@
+name: ELIMS label waves
+
+# The human approval of an issue plan authorizes all of its label waves. When a
+# leaf closes as completed, this workflow adds `rdy-to-implement` to every open
+# leaf of an approved, published plan whose dependencies are all completed.
+# The label (added with a maintainer's token) starts the delivery workflow.
+#
+# Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml).
+
+on:
+  issues:
+    types: [closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elims-label-waves
+  cancel-in-progress: false
+
+jobs:
+  config:
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.event.issue.state_reason == 'completed'
+    uses: ./.github/workflows/elims-config.yml
+
+  label:
+    needs: config
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with: { version: "0.13.7" }
+
+      - name: Label the next wave
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+        run: uv run --no-project --python 3.13 python .claude/skills/shared/scripts/flow.py waves --apply

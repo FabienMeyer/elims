@@ -6,6 +6,7 @@ disable-model-invocation: false
 context: fork
 agent: Explore
 background: false
+model: opus
 ---
 
 # Code Reviewer

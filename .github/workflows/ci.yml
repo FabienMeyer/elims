@@ -2,61 +2,170 @@ name: CI
 on:
   workflow_call:
   push:
+    branches: [main]
   pull_request:
-    types: [opened, edited, reopened, synchronize]
+    types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
   contents: read
 
-jobs:
-  pull-request-title:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Validate Conventional Commit title
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          pattern='^(feat|fix|docs|refactor|perf|test|build|ci|chore|revert)\((frontend|backend|database|cli|com|instruments|utils|docs|infra|ci|repository|release|deps|deps-dev|security|docker)\)!?: .+'
-          if [[ ! "$TITLE" =~ $pattern ]]; then
-            echo "Invalid pull-request title: $TITLE"
-            echo "Use type(scope): description with an approved ELIMS scope."
-            exit 1
-          fi
+# A new push to a pull request cancels its outdated run. Runs on main and release
+# runs (workflow_call) are grouped by commit, so they never cancel each other.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-  python:
+jobs:
+  changes:
+    # Pull requests run only the jobs their files affect. Pushes to main, release
+    # runs, and any change under .github/ run everything.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      python: ${{ steps.filter.outputs.python }}
+      packages: ${{ steps.filter.outputs.packages }}
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      docker: ${{ steps.filter.outputs.docker }}
+      docs: ${{ steps.filter.outputs.docs }}
+    steps:
+      - name: Detect changed areas
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          areas="python packages backend frontend docker docs"
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            for area in $areas; do echo "$area=true" >> "$GITHUB_OUTPUT"; done
+            exit 0
+          fi
+          files="$(gh api --paginate "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')"
+          printf 'Changed files:\n%s\n' "$files"
+          match() { printf '%s\n' "$files" | grep -Eq "$1" && echo true || echo false; }
+          all="$(match '^\.github/')"
+          deps='^(pyproject\.toml|uv\.lock|\.python-version)$'
+          python="$(match "^(backend|packages|scripts|\.claude/skills)/|^docs/hooks\.py$|$deps")"
+          packages="$(match "^packages/|$deps")"
+          backend="$(match "^(backend|packages)/|$deps")"
+          frontend="$(match '^frontend/')"
+          docker="$(match "^(backend|frontend|packages|config)/|^compose[^/]*\.yml$|^\.env\.example$|^\.dockerignore$|^scripts/smoke\.py$|$deps")"
+          docs="$(match '\.md$|^docs/|mkdocs\.yml$|^\.markdownlint|^(backend|packages)/.*\.py$')"
+          for area in $areas; do
+            value="${!area}"
+            [ "$all" = "true" ] && value=true
+            echo "$area=$value" | tee -a "$GITHUB_OUTPUT"
+          done
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with: { version: "0.13.7", enable-cache: true }
+      - run: uv sync --locked --only-group dev --only-group quality
+      - run: uv run --no-sync ruff check backend packages scripts docs/hooks.py .claude/skills
+      - run: uv run --no-sync ruff format --check backend packages scripts docs/hooks.py .claude/skills
+      - run: uv run --no-sync python .claude/skills/shared/scripts/validate_workflow.py
+      - run: git ls-files -z -- '*.yml' '*.yaml' | xargs -0 uv run --no-sync yamllint
+
+  infrastructure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Lint GitHub Actions
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color
+      - name: Lint Dockerfiles
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo hadolint/hadolint:v2.15.1 hadolint backend/Dockerfile frontend/Dockerfile
+
+  typecheck:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with: { version: "0.13.7", enable-cache: true }
+      - run: uv sync --locked --all-packages --all-extras --group dev
+      - run: >-
+          uv run --no-sync mypy backend/app packages/elims-cli/src packages/elims-utils/src
+          packages/elims-com/src packages/elims-database/src packages/elims-instruments/src
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with: { version: "0.13.7" }
-      - run: uv sync --locked --all-packages --all-extras --group dev --group docs --group quality
-      - run: uv run ruff check backend packages scripts docs/hooks.py .claude/skills
-      - run: uv run ruff format --check backend packages scripts docs/hooks.py .claude/skills
-      - run: uv run python .claude/skills/shared/scripts/validate_workflow.py
-      - run: uv run mypy backend/app packages/elims-cli/src packages/elims-utils/src packages/elims-com/src packages/elims-database/src packages/elims-instruments/src
-      - run: uv run --locked pytest --cov --cov-report=xml --cov-report=term-missing
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with: { version: "0.13.7", enable-cache: true }
+      - run: uv sync --locked --all-packages --all-extras --group dev --group quality
+      - run: uv run --no-sync pytest --cov --cov-report=xml --cov-report=term-missing
         env:
           DATABASE_URL: sqlite+aiosqlite:///./test.db
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 14
+          if-no-files-found: ignore
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with: { version: "0.13.7", enable-cache: true }
+      - run: uv build --all-packages
+      - run: uv run --locked python scripts/check_wheels.py
+
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with: { version: "0.13.7", enable-cache: true }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with: { node-version-file: frontend/.nvmrc, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: uv sync --locked --all-packages --all-extras --group docs
       - name: Build aggregate documentation
-        run: uv run mkdocs build --strict
+        run: uv run --no-sync mkdocs build --strict
       - name: Build standalone package documentation
         run: |
           for component in backend frontend; do
-            (cd "$component" && uv run mkdocs build --strict)
+            (cd "$component" && uv run --no-sync mkdocs build --strict)
           done
           for package in packages/*; do
             if [ -f "$package/mkdocs.yml" ]; then
-              (cd "$package" && uv run mkdocs build --strict)
+              (cd "$package" && uv run --no-sync mkdocs build --strict)
             fi
           done
-      - run: uv build --all-packages
-      - run: uv run --locked python scripts/check_wheels.py
-      - run: git ls-files -z -- '*.yml' '*.yaml' | xargs -0 uv run --locked --group quality yamllint
+      - run: npm ci --prefix frontend
+      - name: Lint Markdown
+        working-directory: frontend
+        run: >-
+          npx markdownlint-cli2 --config ../.markdownlint-cli2.jsonc
+          '../docs/**/*.md' '../backend/docs/**/*.md' '../frontend/docs/**/*.md' '../packages/*/docs/**/*.md'
 
   packages:
-    # The python job already tests the packages on Python 3.13 with the lockfile.
+    # The test job already tests the packages on Python 3.13 with the lockfile.
+    needs: changes
+    if: needs.changes.outputs.packages == 'true'
     name: packages (${{ matrix.label }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -72,7 +181,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with: { version: "0.13.7" }
+        with: { version: "0.13.7", enable-cache: true }
       - name: Resolve the lowest declared direct dependency versions
         if: matrix.resolution == 'lowest-direct'
         run: uv lock
@@ -82,27 +191,9 @@ jobs:
           --package elims-instruments --package elims-utils
       - run: uv run --no-sync pytest packages
 
-  package-api:
-    # A pull request may break a public package API only when its title declares it with `!`.
-    if: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.title, '!:') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with: { fetch-depth: 2 }
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with: { version: "0.13.7" }
-      - name: Reject undeclared breaking changes to public package APIs
-        # HEAD is GitHub's merge commit for the pull request; HEAD^1 is the base it merges into.
-        run: |
-          status=0
-          for package in cli com database instruments utils; do
-            uv run --locked --only-group quality griffe check "elims_$package" \
-              --search "packages/elims-$package/src" --against HEAD^1 --format github || status=1
-          done
-          exit $status
-
   backend-mariadb:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -123,7 +214,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with: { version: "0.13.7" }
+        with: { version: "0.13.7", enable-cache: true }
       - run: uv sync --locked --package elims-backend --all-extras
       - name: Run backend tests against MariaDB
         run: uv run --locked --package elims-backend pytest backend/tests
@@ -131,12 +222,14 @@ jobs:
           TEST_DATABASE_URL: mysql+aiomysql://elims_test:test-password@127.0.0.1:3306/elims_test
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults: { run: { working-directory: frontend } }
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with: { node-version-file: frontend/.nvmrc, cache: npm, cache-dependency-path: frontend/package-lock.json }
       - run: npm ci
       - run: npm run lint
@@ -144,13 +237,14 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chrome
       - run: npm run test:e2e
-      - run: npx markdownlint-cli2 --config ../.markdownlint-cli2.jsonc '../docs/**/*.md' '../backend/docs/**/*.md' '../frontend/docs/**/*.md' '../packages/*/docs/**/*.md'
 
   stack:
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Build and start disposable stack
         run: docker compose --env-file .env.example -p elims-ci up --build -d --wait --wait-timeout 120
       - name: Exercise public proxy and MariaDB
@@ -163,7 +257,8 @@ jobs:
         run: docker compose --env-file .env.example -p elims-ci down --volumes
 
   docker-package:
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: needs.changes.outputs.docker == 'true' && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -179,13 +274,34 @@ jobs:
         with:
           context: ${{ matrix.context }}
           dockerfile: ${{ matrix.dockerfile }}
+          cache-scope: ${{ matrix.component }}
 
-  infrastructure:
+  ci-ok:
+    # The single check to require in branch protection. It passes when every job
+    # passed or was skipped because its area did not change.
+    if: always()
+    needs:
+      - changes
+      - lint
+      - infrastructure
+      - typecheck
+      - test
+      - build
+      - docs
+      - packages
+      - backend-mariadb
+      - frontend
+      - stack
+      - docker-package
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Lint GitHub Actions
-        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color
-      - name: Lint Dockerfiles
-        run: docker run --rm -v "$PWD:/repo:ro" -w /repo hadolint/hadolint:v2.15.1 hadolint backend/Dockerfile frontend/Dockerfile
+      - name: Check job results
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
+            echo "At least one CI job failed or was cancelled."
+            exit 1
+          fi

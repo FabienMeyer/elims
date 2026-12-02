@@ -14,10 +14,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  config:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    uses: ./.github/workflows/elims-config.yml
+
   patch-update:
-    if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.repository == 'FabienMeyer/elims'
+    needs: config
+    if: needs.config.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

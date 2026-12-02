@@ -97,7 +97,14 @@ impact:documentation
 
 Keep the exact `rdy-to-implement` label as the implementation authorization
 gate. Apply it only to an approved implementation leaf after independent issue
-review and explicit human approval. Use `blocked` or `needs-decision` only for
+review and explicit human approval. The approval of an issue plan authorizes all
+of its label waves: the publisher labels the first wave, and the `ELIMS label
+waves` workflow labels each later leaf when all its dependencies close as
+completed. The label starts the `ELIMS delivery` workflow for that leaf.
+
+The `auto-merge` label marks a leaf pull request that may merge when CI passes.
+Only `/accept` (after a recorded `human-accepted` result) or the delivery runner
+(for a `risk:low` leaf) adds it, after the issue moves to `Ready to merge`. Use `blocked` or `needs-decision` only for
 exceptional states.
 
 The GitHub Project `Status` field is the source of truth for normal workflow

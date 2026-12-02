@@ -22,4 +22,5 @@ playwright-report/
 test-results/
 *.db
 artifacts/afk-implementation/
+artifacts/afk-delivery/
 .claude/settings.local.json

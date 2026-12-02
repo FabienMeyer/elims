@@ -46,7 +46,7 @@ Read all three files and the minimum repository documentation needed to understa
 7. Propose a specification identifier, title, and path under the applicable `specifications/proposed/` directory.
 8. Write or revise the specification after the user confirms that the answers are sufficient for a proposal.
 9. Set `status: proposed`. Do not set approval fields or move the document unless a human explicitly approves it.
-10. Report open questions, assumption states, uncovered PRD requirements, and the next gate: human specification approval.
+10. Report open questions, assumption states, uncovered PRD requirements, and the next step: architecture shaping of the proposed specification. The human approves the specification together with its architecture result in one definition approval (`/approve <specification> <ADR or assessment>`).
 11. Append the required context report to the task result and each specification created or revised.
 
 ## Boundaries
@@ -62,4 +62,4 @@ Apply `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`, especially to
 
 ## Handoff
 
-After explicit human approval, the next stage is `/architecture-shaper <approved-prd-path> <approved-specification-path>`.
+When the user confirms that the proposed specification is complete, the next stage is `/architecture-shaper <approved-prd-path> <proposed-specification-path>`. The specification stays `proposed` until the definition approval.

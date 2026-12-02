@@ -1,0 +1,100 @@
+name: ELIMS delivery
+
+# A maintainer (or the label-wave workflow, acting with the maintainer's token)
+# adds `rdy-to-implement` to an approved leaf. This workflow then runs the leaf
+# through Chapters 5 to 7 unattended, opens the draft pull request, and stops at
+# the human acceptance gate. A `risk:low` leaf goes to `Ready to merge` instead,
+# and the merge workflow merges it when CI passes.
+#
+# Required secrets:
+#   CLAUDE_CODE_OAUTH_TOKEN  Claude Code authentication with the owner's Claude plan.
+#                            Create it with `claude setup-token`. Runs share the plan's
+#                            usage limits with interactive sessions; no API billing.
+#   ELIMS_AUTOMATION_TOKEN  Fine-grained token of a maintainer: contents, issues,
+#                           and pull requests (read and write) on this repository,
+#                           and Projects (read and write) for Project 14. Pushes made
+#                           with it start CI on the pull request.
+# Optional variables: CLAUDE_CODE_VERSION (default: latest), ELIMS_AFK_PERMISSION_MODE (default: auto).
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Leaf issue number that carries rdy-to-implement
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elims-delivery-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+jobs:
+  config:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'rdy-to-implement' && github.event.sender.type == 'User')
+    uses: ./.github/workflows/elims-config.yml
+
+  deliver:
+    needs: config
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+    steps:
+      - name: Verify that a maintainer started the run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SENDER: ${{ github.event.sender.login || github.actor }}
+        run: |
+          permission="$(gh api "repos/$REPOSITORY/collaborators/$SENDER/permission" --jq .permission)"
+          case "$permission" in
+            admin|maintain|write) echo "$SENDER has $permission permission." ;;
+            *) echo "$SENDER has '$permission' permission. Only maintainers can start a delivery run."; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with: { version: "0.13.7" }
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with: { node-version: "24" }
+
+      - name: Install Claude Code
+        env:
+          VERSION: ${{ vars.CLAUDE_CODE_VERSION || 'latest' }}
+        run: npm install --global "@anthropic-ai/claude-code@$VERSION"
+
+      - name: Configure Git
+        run: |
+          git config user.name "ELIMS delivery runner"
+          git config user.email "elims-delivery@users.noreply.github.com"
+
+      - name: Deliver the leaf
+        id: deliver
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          ELIMS_AFK_PERMISSION_MODE: ${{ vars.ELIMS_AFK_PERMISSION_MODE || 'auto' }}
+          ELIMS_NOTIFY: "0"
+        run: uv run python .claude/skills/shared/scripts/afk_delivery.py --issue "$ISSUE" --in-place --publish
+
+      - name: Keep the chapter logs and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: elims-delivery-${{ env.ISSUE }}
+          path: artifacts/afk-delivery/
+          retention-days: 30
+          if-no-files-found: ignore

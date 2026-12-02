@@ -3,7 +3,7 @@ name: implementation-orchestrator
 description: Orchestrate one approved ELIMS leaf issue through TDD, Green implementation, refactoring, independent code review, correction loops, and implementation traceability.
 argument-hint: "<approved leaf issue path or identifier> <approved PRD path> <approved specification path> <approved ADR or assessment path>"
 disable-model-invocation: true
-model: sonnet
+model: haiku
 ---
 
 # Implementation Orchestrator
@@ -92,7 +92,9 @@ phase.
 When the issue Project status is `Ready to implement`, plan the transition to
 `Implementation` with `${CLAUDE_SKILL_DIR}/../06-verification-and-validation-orchestrator/scripts/github_project.py`
 (`--from-status "Ready to implement" --to Implementation`). Run it without
-`--apply` first. Apply it only with explicit authorization. If the status is
+`--apply` first. Apply it only with explicit authorization. In an AFK delivery run
+(`shared/scripts/afk_delivery.py`), the runner applies this transition and
+every later one; do not apply them yourself. If the status is
 already `Implementation`, continue. If the status is any other value, return
 `implementation-blocked`. After a Chapter 6 or Chapter 8 rejection, the
 responsible chapter moves the issue back to `Implementation`.

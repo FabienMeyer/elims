@@ -75,8 +75,8 @@ The hook gives one of three results:
 
 | Result | Effect | Commands |
 | --- | --- | --- |
-| Deny | Claude Code does not run the command. | `gh pr merge` and merge requests through `gh api`; adding, removing, or deleting the `rdy-to-implement` label directly; `git push` with `--force`, `--force-with-lease`, `--delete`, `--mirror`, or a `+` or `:` refspec; `git push` to `main` or `master`; `git push` without a refspec from `main`, `master`, or an unknown branch; `gh issue delete` and `gh issue transfer`; `gh repo delete`, `archive`, and `rename`; `gh release delete`; `gh secret` and `gh variable` changes; `gh auth token`. |
-| Ask | Claude Code shows a permission prompt. A person must approve the command. | `git push` of a work branch; `gh pr`, `gh issue`, `gh label`, `gh release`, `gh project`, `gh repo`, `gh workflow`, `gh run`, and `gh ruleset` subcommands that change GitHub state; `gh api` requests that use a method other than `GET` or a GraphQL mutation; a Python script started with `--apply`. |
+| Deny | Claude Code does not run the command. | `gh pr merge` and merge requests through `gh api`; adding, removing, or deleting the `rdy-to-implement` or `auto-merge` label directly; `git push` with `--force`, `--force-with-lease`, `--delete`, `--mirror`, or a `+` or `:` refspec; `git push` to `main` or `master`; `git push` without a refspec from `main`, `master`, or an unknown branch; `gh issue delete` and `gh issue transfer`; `gh repo delete`, `archive`, and `rename`; `gh release delete`; `gh secret` and `gh variable` changes; `gh auth token`. |
+| Ask | Claude Code shows a permission prompt. A person must approve the command. | `git push` of a work branch; `gh pr`, `gh issue`, `gh label`, `gh release`, `gh project`, `gh repo`, `gh workflow`, `gh run`, and `gh ruleset` subcommands that change GitHub state; `gh api` requests that use a method other than `GET` or a GraphQL mutation; a Python script started with `--apply` or `--publish`. |
 | None | The normal permission rules apply. | Read-only commands, such as `gh issue view`, `gh pr view`, and `git status`, and local commands. |
 
 When one command line contains several commands, the strictest result
@@ -152,3 +152,87 @@ After the work merges, remove the worktree and the Red-state ref:
 git worktree remove <worktree path>
 git update-ref -d refs/elims/red/<leaf identifier>
 ```
+
+## AFK delivery: Chapters 5 to 8 in one run
+
+`.claude/skills/shared/scripts/afk_delivery.py` takes one labelled leaf from
+Chapter 5 to the human gate. It resolves the approved plan, PRD,
+specification, architecture result, risk, and branch from the issue number,
+then starts each chapter orchestrator in its own headless Claude Code session:
+
+```text
+Ch.05 implementation -> Ch.06 verification and validation -> Ch.07 documentation
+  risk:low      -> Ready to merge -> merge workflow merges after CI
+  other risks   -> Ch.08 preparation -> ready-for-human-acceptance
+```
+
+The runner continues only when a chapter returns its success verdict. On any
+other verdict it stops and moves the issue to `Blocked`.
+
+```powershell
+uv run python .claude/skills/shared/scripts/afk_delivery.py --issue 42 --dry-run
+uv run python .claude/skills/shared/scripts/afk_delivery.py --issue 42 --publish
+```
+
+| Option | Purpose |
+| --- | --- |
+| `--publish` | The runner commits, pushes, opens the draft pull request, marks it ready, and moves Project status between chapters. Without it, work stays local and the runner prints the planned operations. |
+| `--dry-run` | Print every step. Run neither Claude Code nor Git. |
+| `--in-place` | Use the current checkout instead of a worktree (CI). |
+| `--max-turns` | Maximum Claude Code turns for each chapter (default `200`). |
+| `--permission-mode` | Claude Code permission mode (default `auto`, or `ELIMS_AFK_PERMISSION_MODE`). |
+
+Agents inside the run never push, open pull requests, or change Project status.
+The gate hook refuses those commands because no human answers a prompt. The
+runner applies them itself; `--publish` and the `rdy-to-implement` label are the
+human authorization. Logs and chapter reports are in `artifacts/afk-delivery/<issue>/`.
+
+## Workflows
+
+| Workflow | Trigger | Effect |
+| --- | --- | --- |
+| `ELIMS delivery` | `rdy-to-implement` added by a maintainer, or manual run | Runs `afk_delivery.py --publish` for the leaf. |
+| `ELIMS label waves` | An issue closes as completed, or manual run | Adds `rdy-to-implement` to every open leaf of an approved, published plan whose dependencies are all completed. |
+| `ELIMS status` | Issue, pull-request, and workflow events; pushes to `main`; daily | Updates the pinned **ELIMS status** issue: what needs you, what agents are doing, next tasks, and the leaf board. |
+| `ELIMS merge` | `auto-merge` added to a ready leaf pull request | Checks that the issue is `Ready to merge`, waits for CI on the head commit, and squash-merges. |
+
+Each workflow, and the Dependabot auto-merge workflow, first calls the
+reusable `ELIMS config` workflow. It reads `repository`, `project.owner`, and
+`project.number` from `.github/elims-project.yml` with `flow.py config`, and the
+workflow continues only in the repository that the file names. A fork or a copy
+of this repository does nothing until its own file names it. The scripts read
+the same file, so it is the only place that names the repository and Project.
+
+The workflows need the `ELIMS_AUTOMATION_TOKEN` secret (a maintainer's
+fine-grained token with contents, issues, pull requests, and Project access)
+and `CLAUDE_CODE_OAUTH_TOKEN` (created with `claude setup-token`). The runs use
+the owner's Claude plan and share its usage limits with interactive sessions. Events made with the token
+start the next workflow; events made with the default workflow token do not.
+
+## Human gates
+
+| Gate | Command | Replaces |
+| --- | --- | --- |
+| PRD approval | `/approve <PRD>` | — |
+| Definition approval | `/approve <specification> <ADR or assessment>` | Separate specification and architecture approvals |
+| Issue-plan approval | `/approve <issue plan>`, then `/github-issue-publisher` | One approval for each label wave |
+| Human acceptance (above `risk:low`) | `/acceptance-result-recorder`, then `/accept <pull request>` | Separate acceptance and manual merge |
+
+`/next` prints the pending gate or the exact next command with resolved paths.
+`/status` shows the full report of `.claude/skills/shared/scripts/status.py`, the
+same report as the pinned **ELIMS status** issue. Mark an open question in a
+draft or proposed artifact with a trailing `?`, `[OPEN]`, or `TBD` so that the
+report lists it.
+
+## Models
+
+Each skill sets its model in its `SKILL.md` frontmatter, so a run spends the
+plan's usage where it matters most:
+
+| Model | Skills |
+| --- | --- |
+| `haiku` | Chapter 5 to 8 orchestrators, issue publisher, acceptance result recorder: routing, scripts, and verdicts. |
+| `sonnet` | Shapers (idea, specification, issue), TDD, implementation, refactor, KiCad design, system validation, documentation writer and reviewers, E2E test author. |
+| `opus` | Architecture shaper, product and issue reviewers, code reviewer, diagnostic engineer, technical and KiCad design verifiers: the independent checks that stop costly correction loops. |
+
+If an orchestrator on `haiku` misroutes a correction, set it back to `sonnet`.
