@@ -143,6 +143,26 @@ Project status changes must follow the implementation gates. A script must
 verify the current status before changing it and must not claim human
 acceptance automatically.
 
+## Planning orchestrators
+
+Two orchestrators take product work from a PRD to published GitHub issues:
+
+- `/product-workflow-orchestrator <PRD path> <owner/repository>` (Chapter 1)
+  takes one review-ready PRD from `/idea-shaper` through specification,
+  architecture, independent product review, and issue planning. It records its
+  progress in `docs/product/workflows/<PRD-ID>/workflow.md` and asks for one
+  consolidated human approval before publication.
+- `/delivery-planning-orchestrator` (Chapter 4) takes an approved PRD,
+  specification, and ADR or no-ADR assessment through issue shaping,
+  independent issue review, issue-plan approval, and authorized GitHub
+  publication. The product workflow orchestrator also calls it in
+  consolidated-approval mode.
+
+Both orchestrators preview every GitHub change before asking for authorization,
+and only `/github-issue-publisher` changes GitHub. Neither one implements work.
+The next command for a published implementation leaf is
+`/implementation-orchestrator`.
+
 ## Delivery chapters
 
 The delivery skills are organized as follows:
