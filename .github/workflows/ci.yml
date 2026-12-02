@@ -55,11 +55,17 @@ jobs:
           frontend="$(match '^frontend/')"
           docker="$(match "^(backend|frontend|packages|config)/|^compose[^/]*\.yml$|^\.env\.example$|^\.dockerignore$|^scripts/smoke\.py$|$deps")"
           docs="$(match '\.md$|^docs/|mkdocs\.yml$|^\.markdownlint|^(backend|packages)/.*\.py$')"
-          for area in $areas; do
-            value="${!area}"
+          emit() {
+            value="$2"
             [ "$all" = "true" ] && value=true
-            echo "$area=$value" | tee -a "$GITHUB_OUTPUT"
-          done
+            echo "$1=$value" | tee -a "$GITHUB_OUTPUT"
+          }
+          emit python "$python"
+          emit packages "$packages"
+          emit backend "$backend"
+          emit frontend "$frontend"
+          emit docker "$docker"
+          emit docs "$docs"
 
   lint:
     runs-on: ubuntu-latest

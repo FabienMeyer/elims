@@ -13,7 +13,8 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=build /app/.venv /app/.venv
 COPY backend/alembic.ini ./
 COPY backend/app ./app
-RUN /usr/local/bin/python -m pip uninstall --yes pip \
+RUN apk upgrade --no-cache \
+    && /usr/local/bin/python -m pip uninstall --yes pip \
     && addgroup -S -g 10001 elims \
     && adduser -S -D -H -u 10001 -G elims elims
 USER 10001:10001
