@@ -1,5 +1,4 @@
 schema-version: 1
-repository: FabienMeyer/elims
 
 labels:
   - { name: "type:feature", color: "1D76DB", description: "New product behavior" }

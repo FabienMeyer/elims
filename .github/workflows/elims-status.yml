@@ -1,0 +1,68 @@
+name: ELIMS status
+
+# Keeps one pinned issue, "ELIMS status", up to date: what needs the owner,
+# what agents are doing, the next tasks, and the leaf board. It runs after each
+# workflow event that can change the state, after pushes to main, and daily.
+#
+# Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml). Reading the
+# user-owned Project needs it.
+
+on:
+  issues:
+    types: [opened, closed, reopened, labeled, unlabeled]
+  pull_request:
+    types: [opened, closed, ready_for_review, labeled]
+  workflow_run:
+    workflows: [ELIMS delivery, ELIMS merge, ELIMS label waves]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: [docs/**]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elims-status
+  cancel-in-progress: true
+
+jobs:
+  config:
+    if: >-
+      !(github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'elims-status'))
+    uses: ./.github/workflows/elims-config.yml
+
+  update:
+    needs: config
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with: { version: "0.13.7" }
+
+      - name: Build the report
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+        run: uv run --no-project --python 3.13 python .claude/skills/shared/scripts/status.py > status.md
+
+      - name: Update the pinned status issue
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          REPOSITORY: ${{ needs.config.outputs.repository }}
+        run: |
+          cat status.md >> "$GITHUB_STEP_SUMMARY"
+          number="$(gh issue list --repo "$REPOSITORY" --label elims-status --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -z "$number" ]; then
+            gh label create elims-status --repo "$REPOSITORY" --color 5319E7 \
+              --description "Pinned ELIMS status report" 2>/dev/null || true
+            url="$(gh issue create --repo "$REPOSITORY" --title "ELIMS status" --label elims-status --body-file status.md)"
+            gh issue pin "$url" --repo "$REPOSITORY"
+          else
+            gh issue edit "$number" --repo "$REPOSITORY" --body-file status.md
+          fi

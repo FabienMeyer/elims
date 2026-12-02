@@ -244,6 +244,7 @@ def main() -> int:
     args = parser.parse_args()
     labels = load_yaml(ROOT / ".github" / "labels.yml")
     project = load_yaml(ROOT / ".github" / "elims-project.yml")
+    labels.setdefault("repository", project["repository"])
     operations = reconcile_labels(labels, args.apply)
     operations.extend(reconcile_project(project, args.apply))
     manual = any(

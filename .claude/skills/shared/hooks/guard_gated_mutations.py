@@ -5,10 +5,10 @@ reads the tool input from stdin and prints a permission decision:
 
 - ``deny``: the action is never an agent action in the ELIMS workflow, such as
   merging a pull request, force-pushing, pushing to the default branch, or
-  changing the ``rdy-to-implement`` label directly.
+  changing the ``rdy-to-implement`` or ``auto-merge`` gate label directly.
 - ``ask``: the action mutates GitHub or a remote and needs explicit human
   authorization, such as ``git push``, ``gh pr create``, or a bundled script
-  run with ``--apply``. In a headless run with no human, the call is refused.
+  run with ``--apply`` or ``--publish``. In a headless run with no human, the call is refused.
 - no output: the command is not gated.
 
 The guard is a deterministic backstop for the skill instructions, not a
@@ -27,6 +27,8 @@ import sys
 from collections.abc import Iterator
 
 READY_LABEL = "rdy-to-implement"
+MERGE_LABEL = "auto-merge"
+GATE_LABELS = (READY_LABEL, MERGE_LABEL)
 DEFAULT_BRANCHES = frozenset({"main", "master"})
 MAX_NESTING = 3
 
@@ -141,7 +143,14 @@ def skip_options(words: list[str], with_value: frozenset[str]) -> list[str]:
 
 
 def mentions_ready_label(words: list[str]) -> bool:
-    return any(READY_LABEL in word for word in words)
+    return any(label in word for word in words for label in GATE_LABELS)
+
+
+def label_reason() -> str:
+    return (
+        f"`{READY_LABEL}` and `{MERGE_LABEL}` are gate labels. Only the issue publisher, the label-wave "
+        "workflow, the AFK delivery runner, or `flow.py accept` may apply them, after human approval."
+    )
 
 
 def current_branch() -> str | None:
@@ -201,8 +210,8 @@ def check_gh_api(args: list[str]) -> Decision | None:
         mutating = (method or ("POST" if has_fields else "GET")) != "GET"
     if not mutating:
         return None
-    if READY_LABEL in text:
-        return "deny", f"Only the issue publisher script may apply `{READY_LABEL}`, after review and human approval."
+    if any(label in text for label in GATE_LABELS):
+        return "deny", label_reason()
     if is_graphql and "mergePullRequest" in text:
         return "deny", "Merging is a separate human gate. Merge the pull request yourself."
     if re.search(r"/pulls/\d+/merge\b", text):
@@ -222,22 +231,23 @@ def check_gh(args: list[str]) -> Decision | None:
     if (group, action) in GH_DENY:
         return "deny", GH_DENY[(group, action)]
     if group in {"issue", "pr"} and action == "edit" and mentions_ready_label(args):
-        return "deny", f"Only the issue publisher script may apply `{READY_LABEL}`, after review and human approval."
+        return "deny", label_reason()
     if group == "label" and action == "delete" and mentions_ready_label(args):
-        return "deny", f"`{READY_LABEL}` is a workflow gate label. Do not delete it."
+        return "deny", "Gate labels are part of the workflow. Do not delete them."
     if action in GH_ASK.get(group, set()):
         return "ask", f"`gh {group} {action}` changes GitHub state. It needs explicit human authorization."
     return None
 
 
 def check_script(words: list[str]) -> Decision | None:
-    if "--apply" not in words:
+    flag = next((word for word in words if word in {"--apply", "--publish"}), None)
+    if flag is None:
         return None
     scripts = [word for word in words if word.lower().endswith(".py")]
     if not scripts:
         return None
     name = program_name(scripts[0])
-    return "ask", f"`{name} --apply` mutates GitHub state. It needs explicit human authorization."
+    return "ask", f"`{name} {flag}` mutates GitHub state. It needs explicit human authorization."
 
 
 def check_segment(words: list[str], depth: int) -> Decision | None:
@@ -259,9 +269,11 @@ def check_segment(words: list[str], depth: int) -> Decision | None:
 
 def fallback(command: str) -> Decision | None:
     """Judge a command that could not be tokenized, erring towards a decision."""
-    if re.search(r"\bgh\s+pr\s+merge\b", command) or re.search(r"--(add|remove)-label\W+" + READY_LABEL, command):
+    if re.search(r"\bgh\s+pr\s+merge\b", command) or re.search(
+        r"--(add|remove)-label\W+(" + "|".join(GATE_LABELS) + ")", command
+    ):
         return "deny", "The command could not be parsed and contains a denied ELIMS action."
-    if re.search(r"\b(git\s+push|gh\s+(pr|issue|label|release|project|api)\b)|--apply\b", command):
+    if re.search(r"\b(git\s+push|gh\s+(pr|issue|label|release|project|api)\b)|--(apply|publish)\b", command):
         return "ask", "The command could not be parsed and may change remote state. Confirm it explicitly."
     return None
 

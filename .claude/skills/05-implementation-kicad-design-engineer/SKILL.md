@@ -6,6 +6,7 @@ disable-model-invocation: false
 context: fork
 agent: general-purpose
 background: false
+model: sonnet
 ---
 
 # KiCad Design Engineer

@@ -20,8 +20,23 @@ or materially changed product behavior with `/idea-shaper`. Follow the skill
 handoffs and approval gates in order. Do not bypass human approval, independent
 review, issue-label, verification, documentation, or acceptance gates.
 
-Do not infer `rdy-to-implement`, add it, or begin Chapter 5 implementation
-without the evidence required by the implementation skill. Do not mutate
+The human gates are: PRD approval, definition approval (the specification and
+its ADR or no-ADR assessment together), issue-plan approval (it authorizes every
+label wave), and human acceptance for leaves above `risk:low`. The human records
+approvals with `/approve` and acceptance with `/accept`. Never run either, or
+`flow.py approve --apply` or `flow.py accept --apply`, on your own initiative.
+`/next` shows the pending gate or the next command, and `/status` shows the
+full report (also kept in the pinned "ELIMS status" issue).
+
+After a leaf receives `rdy-to-implement`, the AFK delivery runner
+(`.claude/skills/shared/scripts/afk_delivery.py`, also started by the
+`ELIMS delivery` workflow) runs Chapters 5 to 7 in fresh sessions and stops at
+human acceptance. A `risk:low` leaf skips Chapter 8 and the merge workflow merges
+it after CI. Inside a runner session, the runner owns commits, pushes, pull
+requests, and Project status: plan them, but do not apply them.
+
+Do not infer `rdy-to-implement` or `auto-merge`, add them, or begin Chapter 5
+implementation without the evidence required by the implementation skill. Do not mutate
 GitHub issues, Projects, pull requests, branches, or releases unless the user
 explicitly authorizes that mutation. Inspect or dry-run first when a bundled
 script supports it.

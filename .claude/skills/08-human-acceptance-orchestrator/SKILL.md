@@ -3,7 +3,7 @@ name: human-acceptance-orchestrator
 description: Prepare and gate human E2E acceptance for one verified and documented ELIMS feature, then route an explicitly supplied human result.
 argument-hint: "<leaf> <approved artifacts> <Chapter 7 report> [traceability matrix]"
 disable-model-invocation: true
-model: sonnet
+model: haiku
 ---
 
 # Human Acceptance Orchestrator
@@ -15,7 +15,10 @@ record only an explicitly supplied result.
 
 Require Chapter 6 `verified-and-agent-validated`, Chapter 7
 `documentation-complete`, the exact candidate commit, the current draft pull
-request, and a complete traceability matrix. The candidate commit must have the
+request, and a complete traceability matrix. A `risk:low` leaf does not enter
+Chapter 8: after Chapter 7 the AFK delivery runner moves it to `Ready to merge`,
+and the merge workflow merges it when CI passes. Return
+`human-acceptance-not-required` for a `risk:low` leaf. The candidate commit must have the
 same review anchor as the final Chapter 7 anchor
 (`${CLAUDE_SKILL_DIR}/../shared/rules/review-anchor.md`). Return
 `human-acceptance-blocked` when any gate is missing.
@@ -41,8 +44,10 @@ the workflow environment.
    Plan the Project transition back to `Implementation` and apply it only with
    explicit authorization.
 7. For `human-blocked`, preserve the blocker and stop.
-8. For `human-accepted`, plan the Project transition to `Ready to merge` and
-   apply it only with explicit authorization.
+8. For `human-accepted`, tell the human to run `/accept <pull request>`. It
+   moves the issue to `Ready to merge` and adds the `auto-merge` label; the
+   merge workflow squash-merges when CI passes on the accepted head commit.
+   Do not run `/accept` or `flow.py accept --apply` yourself.
 
 Human execution is a hard gate. Neither this orchestrator nor another agent
 may simulate the human, infer missing results, or convert a rejection or
@@ -50,11 +55,12 @@ blocker to acceptance.
 
 ## Completion report
 
-Return `human-accepted`, `human-rejected`, `human-blocked`, or
+Return `human-accepted`, `human-rejected`, `human-blocked`,
+`human-acceptance-not-required` (risk:low only), or
 `ready-for-human-acceptance`. Include the plan revision, candidate commit,
 human-supplied evidence when available, traceability, pull-request state,
 Project state, defects, limitations, and next authorized action.
 
 Even after `human-accepted`, do not merge, deploy, close issues, or claim those
-actions occurred. Final CI, required reviews, and merge authorization remain
-separate gates.
+actions occurred. The human's `/accept` is the merge authorization, and the
+merge workflow merges only after CI passes.

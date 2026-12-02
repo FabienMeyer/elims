@@ -3,7 +3,7 @@ name: verification-and-validation-orchestrator
 description: Coordinate independent technical verification and agent system validation for one implementation-complete ELIMS leaf issue, including correction routing and draft pull-request preparation.
 argument-hint: "<leaf> <PRD> <specification> <architecture result> <Chapter 5 report> [traceability matrix]"
 disable-model-invocation: true
-model: sonnet
+model: haiku
 ---
 
 # Verification and Validation Orchestrator
@@ -31,7 +31,10 @@ Treat findings as gate failures; validation does not substitute for review.
 Use the bundled `scripts/github_project.py` and `scripts/github_pr.py` for
 read-only inspection and planned mutations. Run without `--apply` first.
 Opening a draft pull request or changing Project status requires explicit
-authorization and `--apply`. Never pass credentials to scripts.
+authorization and `--apply`. Never pass credentials to scripts. In an AFK
+delivery run (`shared/scripts/afk_delivery.py`), the runner commits, pushes,
+opens the draft pull request, and moves Project status after your verdict;
+plan these steps and record the plan, but do not apply them.
 
 ## Workflow
 

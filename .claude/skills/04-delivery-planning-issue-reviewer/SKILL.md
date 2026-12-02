@@ -6,7 +6,7 @@ disable-model-invocation: false
 context: fork
 agent: Explore
 background: false
-model: sonnet
+model: opus
 ---
 
 # Issue Reviewer
