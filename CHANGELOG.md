@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0](https://github.com/FabienMeyer/elims/compare/elims-v1.0.3...elims-v1.1.0) (2026-11-29)
+
+
+### Features
+
+* **repository:** strengthen Claude delivery workflow ([e2bdfdb](https://github.com/FabienMeyer/elims/commit/e2bdfdb3960775100e4ff5d5f802be02db291b06))
+* **workflow:** strengthen Claude delivery skills ([b7a10bc](https://github.com/FabienMeyer/elims/commit/b7a10bccab7ca77135eeadc27598e1143a094f61))
+
 ## [1.0.3](https://github.com/FabienMeyer/elims/compare/elims-v1.0.2...elims-v1.0.3) (2026-11-27)
 
 
