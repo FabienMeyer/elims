@@ -1,0 +1,12 @@
+rules:
+  dangerous-triggers:
+    ignore:
+      # This workflow never checks out or executes pull-request code. It reads
+      # pinned Dependabot metadata, waits for CI on the exact head SHA, and
+      # merges with --match-head-commit. The privileged trigger is required for
+      # a write-capable token on Dependabot pull requests.
+      - dependabot-auto-merge.yml:4
+      # workflow_run checks out only the default branch and does not consume
+      # artifacts, code, outputs, or string fields from the triggering run.
+      # It rebuilds the status report from authoritative GitHub queries.
+      - elims-status.yml:15

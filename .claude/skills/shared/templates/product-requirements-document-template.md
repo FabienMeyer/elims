@@ -15,6 +15,9 @@ language_standard: ASD-STE100 Issue 9
 ste_status: not-formally-verified
 related_specifications: []
 related_prds: []
+related_change_brief: null
+policy_version: 1.5.0
+workflow_profile: critical
 ---
 
 ## Executive summary

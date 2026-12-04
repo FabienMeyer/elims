@@ -59,10 +59,12 @@ trusting stale state. Do not copy full artifact content into the record.
    issue-review pass, target repository, and exact GitHub operation list.
 7. Pause for one explicit human decision that approves the complete artifact
    bundle and authorizes that exact operation list in that repository.
-8. After approval, let each owning shaper record approval metadata and move its
-   artifact to the canonical approved or accepted location. Run the workflow
-   validator and confirm that content and paths still identify the exact
-   reviewed revisions.
+8. Ask the human to record the decision with `/approve`: the PRD first when it
+   is still a draft, then the specification, architecture result, and issue
+   plan in one call. `/approve` writes the approval metadata and moves each
+   artifact to its approved or accepted location. Do not write approval
+   metadata or move artifacts yourself. Run the workflow validator and confirm
+   that content and paths still identify the exact reviewed revisions.
 9. Continue GitHub Issue Publisher with `--apply`. If approval recording or an
    external change alters the preview, present the changed bundle and operation
    list for a new consolidated decision.
@@ -73,8 +75,8 @@ publication mapping to the workflow record. A record entry is evidence of a
 decision only when it includes the human, time, exact revisions, repository,
 and preview identity.
 
-Do not ask the user to invoke another workflow command between successful
-steps. Questions that resolve material content decisions are not approval
+Apart from `/approve` at the consolidated gate, do not ask the user to invoke
+another workflow command between successful steps. Questions that resolve material content decisions are not approval
 gates; answer them during shaping and continue the same workflow.
 
 ## Existing artifacts and restart behavior

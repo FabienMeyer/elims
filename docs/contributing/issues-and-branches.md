@@ -83,6 +83,19 @@ risk:critical
 - `risk:critical`: plausible data loss, security exposure, or system-wide
   outage.
 
+Assign exactly one workflow-profile label to each implementation leaf:
+
+```text
+workflow:trivial
+workflow:standard
+workflow:significant
+workflow:critical
+```
+
+Copy the approved package profile unless the leaf introduces a stricter factor.
+Never lower the package profile during issue decomposition. A missing or
+unknown workflow profile fails closed to `workflow:critical`.
+
 Add impact labels only when applicable:
 
 ```text

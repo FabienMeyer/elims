@@ -25,6 +25,9 @@ If an artifact is missing or not approved, return `review-blocked` and identify 
 
 Canonical resources:
 
+- Change assessment: `${CLAUDE_SKILL_DIR}/../shared/scripts/assess_change.py`
+- Workflow policy evaluations: `${CLAUDE_SKILL_DIR}/../shared/scripts/workflow_evals.py`
+- Change brief template: `${CLAUDE_SKILL_DIR}/../shared/templates/change-brief-template.md`
 - PRD template: `${CLAUDE_SKILL_DIR}/../shared/templates/product-requirements-document-template.md`
 - Specification template: `${CLAUDE_SKILL_DIR}/../shared/templates/specification-template.md`
 - ADR template: `${CLAUDE_SKILL_DIR}/../shared/templates/architecture-decision-requirements-template.md`
@@ -38,6 +41,13 @@ Canonical resources:
 
 Read the artifacts, all canonical resources, existing relevant accepted ADRs, and only the repository documentation needed to verify claims.
 
+For workflow policy `1.0.0` or later, also require the linked change brief.
+Confirm that the brief, PRD, specification, and architecture result contain the
+same policy version and selected profile. Re-run the deterministic change
+assessment from the brief's recorded factors. Never trust a profile merely
+because every artifact copied the same value. For a legacy package without
+policy metadata, review it as `critical`; do not infer a lower profile.
+
 Apply the frozen-artifact rule when the PRD has `frozen: true`. Put wording,
 optional detail, and downstream design improvements in non-blocking findings.
 If evidence shows a material PRD contradiction, safety defect, or impossible
@@ -49,6 +59,22 @@ frozen PRD.
 
 Check that:
 
+- The selected workflow profile is not lower than the deterministic
+  recommendation unless the brief records a complete human override. The
+  override does not waive mandatory evidence caused directly by security,
+  privacy, authorization, migration, destructive-data, infrastructure,
+  production, hardware, or user-interface factors.
+- The specification's evidence contract contains every minimum requirement
+  produced by the policy and maps every acceptance criterion to observable
+  evidence. Additional evidence is allowed; silent reductions are blocking.
+- Security and authorization behavior has security-review evidence; stored-data
+  or schema change has migration and rollback evidence; user-interface behavior
+  has browser evidence; performance claims have measurement evidence; and
+  deployment, infrastructure, or production effects have operational and
+  rollback evidence.
+- The ADR or no-ADR assessment provides credible reversibility, rollback,
+  failure-containment, recovery, observability, and security support for every
+  applicable contract item. A no-ADR verdict does not waive this coverage.
 - The PRD passes the small-PRD gate, or records a valid human-approved numeric
   size exception, and does not bundle independently valuable outcomes.
 - Every in-scope PRD requirement and quality expectation maps to specification behavior and acceptance criteria.
@@ -92,8 +118,9 @@ Return only a review report with:
 5. Scope additions, contradictions, and uncovered requirements.
 6. PRD size-gate result and any unsupported size exception.
 7. Missing or unsupported architecture decisions.
-8. ASD-STE100-assisted language findings.
-9. Exact restart or revision target and questions the responsible shaper must reopen.
-10. Context report in the required shared format.
+8. Workflow profile result, factor coverage, override validity, and evidence-contract gaps.
+9. ASD-STE100-assisted language findings.
+10. Exact restart or revision target and questions the responsible shaper must reopen.
+11. Context report in the required shared format.
 
 Do not edit artifacts, invoke another skill, approve the package, or recommend implementation. Only the human can give final approval.

@@ -1,0 +1,14 @@
+{
+  "policy_version": "1.5.0",
+  "workflow_profile": "critical",
+  "factors": [],
+  "review_anchor": "TREE_SHA",
+  "changed_files": [],
+  "verifier": "independent-session-id",
+  "scanners": [],
+  "exceptions": [],
+  "active_scan": {
+    "enabled": false
+  },
+  "limitations": []
+}

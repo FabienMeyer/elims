@@ -1,0 +1,21 @@
+{
+  "policy_version": "1.5.0",
+  "workflow_profile": "critical",
+  "factors": [],
+  "review_anchor": "TREE_SHA",
+  "actors": {
+    "implementation": ["implementation-session-id", "review-session-id"],
+    "technical_verifier": "technical-verifier-session-id",
+    "system_validator": "system-validator-session-id"
+  },
+  "evidence": {
+    "focused_tests": {
+      "result": "pass",
+      "anchor": "TREE_SHA",
+      "command": "exact command",
+      "artifact": "path or CI URL",
+      "reason": ""
+    }
+  },
+  "limitations": []
+}

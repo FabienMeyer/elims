@@ -10,6 +10,9 @@ related_specifications: [SPEC-000]
 related_decisions: []
 branch: null
 base_commit: null
+policy_version: 1.5.0
+workflow_profile: critical
+run_manifest: artifacts/afk-delivery/ISSUE-NUMBER/run-manifest.json
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
 ---
@@ -104,6 +107,7 @@ verifier replays that command in the Red tree.
 | 5 | refactor-engineer | 1 | | | | | |
 | 5 | code-reviewer | 1 | | | | | |
 | 6 | technical-verifier | 1 | | | | | |
+| 6 | security-verifier | 1 | n/a unless security_review is required | | | | |
 | 6 | system-validator | 1 | | | | | |
 | 7 | technical-writer | 1 | | | | | |
 | 7 | documentation-reviewer | 1 | | | | | |
@@ -121,5 +125,43 @@ that the correction invalidates; those phases must run again.
 | --- | --- | --- | --- | --- | --- |
 
 ## Skipped checks and limitations
+
+## Verification confidence
+
+- Evidence receipt:
+- Assessment:
+- Confidence: high, medium, or low
+- Action: pass, escalate, or block
+- Escalation owner and decision, when required:
+
+## Documentation impact
+
+- Chapter 6 implementation anchor:
+- Chapter 7 documentation anchor:
+- Documentation receipt:
+- Documentation assessment:
+- Inferred audiences and deliverables:
+- Validated commands and examples:
+
+## Acceptance and merge readiness
+
+- Candidate commit:
+- Human acceptance required: yes or no, with policy reason
+- Human acceptance plan:
+- Human acceptance receipt:
+- Chapter 6 assessment:
+- Chapter 7 assessment:
+- Merge-readiness assessment:
+- CI result for candidate commit:
+
+## Security verification
+
+- Required by evidence contract: yes or no
+- Security receipt:
+- Security assessment:
+- Passive scanners and versions:
+- Advisory database timestamps:
+- Exceptions, owners, and expiry dates:
+- Active validation required: no, or authorization request only
 
 ## Residual risks

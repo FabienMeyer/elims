@@ -1,0 +1,201 @@
+"""Append-only delivery run manifest with a derived recovery snapshot."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+
+class ManifestError(RuntimeError):
+    """Manifest identity, recovery, or retry validation failed."""
+
+
+def file_hash(path: Path) -> str:
+    """Return a SHA-256 digest, failing when an authoritative artifact is absent."""
+    if not path.is_file():
+        raise ManifestError(f"authoritative artifact is missing: {path}")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def artifact_hashes(root: Path, paths: list[str]) -> dict[str, str]:
+    return {path: file_hash(root / path) for path in sorted(paths)}
+
+
+@dataclass
+class RunManifest:
+    directory: Path
+    identity: dict[str, Any]
+    events: list[dict[str, Any]]
+
+    @property
+    def event_path(self) -> Path:
+        return self.directory / "events.jsonl"
+
+    @property
+    def snapshot_path(self) -> Path:
+        return self.directory / "run-manifest.json"
+
+    @classmethod
+    def open(cls, directory: Path, identity: dict[str, Any]) -> RunManifest:
+        directory.mkdir(parents=True, exist_ok=True)
+        event_path = directory / "events.jsonl"
+        events = []
+        if event_path.exists():
+            for line_number, line in enumerate(event_path.read_text(encoding="utf-8").splitlines(), 1):
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise ManifestError(f"invalid manifest event at line {line_number}: {error}") from error
+                if not isinstance(event, dict):
+                    raise ManifestError(f"manifest event at line {line_number} is not an object")
+                events.append(event)
+        manifest = cls(directory, identity, events)
+        if events:
+            recorded = events[0].get("data", {}).get("identity")
+            if recorded != identity:
+                raise ManifestError("run identity changed; start a new run or restore the approved artifacts")
+        else:
+            manifest.append("run-started", {"identity": identity})
+        manifest._write_snapshot()
+        return manifest
+
+    @classmethod
+    def load(cls, directory: Path) -> RunManifest:
+        event_path = directory / "events.jsonl"
+        if not event_path.is_file():
+            raise ManifestError(f"manifest events are missing: {event_path}")
+        try:
+            first = json.loads(event_path.read_text(encoding="utf-8").splitlines()[0])
+            identity = first["data"]["identity"]
+        except (IndexError, KeyError, TypeError, json.JSONDecodeError) as error:
+            raise ManifestError("manifest start event has no valid identity") from error
+        return cls.open(directory, identity)
+
+    def append(self, kind: str, data: dict[str, Any]) -> None:
+        event = {
+            "sequence": len(self.events) + 1,
+            "timestamp": datetime.now(UTC).isoformat(),
+            "kind": kind,
+            "data": data,
+        }
+        with self.event_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(event, sort_keys=True) + "\n")
+        self.events.append(event)
+        self._write_snapshot()
+
+    def snapshot(self) -> dict[str, Any]:
+        completed: list[str] = []
+        attempts: dict[str, int] = {}
+        evidence: dict[str, str] = {}
+        operations: set[str] = set()
+        blocker = None
+        outcome = None
+        head = None
+        next_chapter = None
+        for event in self.events:
+            kind, data = event["kind"], event.get("data", {})
+            if kind == "chapter-started":
+                chapter = data["chapter"]
+                attempts[chapter] = attempts.get(chapter, 0) + 1
+                next_chapter = chapter
+            elif kind == "chapter-completed":
+                chapter = data["chapter"]
+                if chapter not in completed:
+                    completed.append(chapter)
+                evidence[chapter] = data["report"]
+                head = data["head"]
+                next_chapter = None
+                blocker = None
+            elif kind == "chapter-blocked":
+                blocker = data
+                next_chapter = data["chapter"]
+            elif kind == "blocker-resolved":
+                blocker = None
+            elif kind == "operation-completed":
+                operations.add(data["key"])
+            elif kind == "run-finished":
+                outcome = data["outcome"]
+        return {
+            "identity": self.identity,
+            "completed_chapters": completed,
+            "attempts": attempts,
+            "evidence": evidence,
+            "completed_operations": sorted(operations),
+            "last_head": head,
+            "next_chapter": next_chapter,
+            "blocker": blocker,
+            "outcome": outcome,
+            "event_count": len(self.events),
+        }
+
+    def _write_snapshot(self) -> None:
+        temporary = self.snapshot_path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(self.snapshot(), indent=2, sort_keys=True), encoding="utf-8")
+        temporary.replace(self.snapshot_path)
+
+    def assert_resumable(self, current_head: str) -> None:
+        state = self.snapshot()
+        if state["blocker"]:
+            raise ManifestError("the previous run is blocked; record a human resolution before retrying")
+        if state["last_head"] and state["last_head"] != current_head:
+            raise ManifestError(f"candidate head changed since the checkpoint: {state['last_head']} != {current_head}")
+        if state["outcome"]:
+            return
+
+    def start_chapter(self, chapter: str, retry_budget: int) -> None:
+        attempts = self.snapshot()["attempts"].get(chapter, 0)
+        if attempts >= retry_budget:
+            raise ManifestError(f"{chapter} exhausted its retry budget of {retry_budget}")
+        self.append("chapter-started", {"chapter": chapter, "attempt": attempts + 1})
+
+    def complete_chapter(self, chapter: str, head: str, report: str) -> None:
+        self.append("chapter-completed", {"chapter": chapter, "head": head, "report": report})
+
+    def block_chapter(self, chapter: str, verdict: str) -> None:
+        self.append("chapter-blocked", {"chapter": chapter, "verdict": verdict})
+
+    def resolve_blocker(self, by: str, reason: str) -> None:
+        if not self.snapshot()["blocker"]:
+            raise ManifestError("the run has no active blocker")
+        if not by.strip() or not reason.strip():
+            raise ManifestError("blocker resolution requires a human identity and reason")
+        self.append("blocker-resolved", {"by": by.strip(), "reason": reason.strip()})
+
+    def operation_completed(self, key: str) -> bool:
+        return key in self.snapshot()["completed_operations"]
+
+    def complete_operation(self, key: str) -> None:
+        if not self.operation_completed(key):
+            self.append("operation-completed", {"key": key})
+
+    def finish(self, outcome: str) -> None:
+        if not self.snapshot()["outcome"]:
+            self.append("run-finished", {"outcome": outcome})
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    resolve = subparsers.add_parser("resolve", help="record an explicit human resolution for a blocked run")
+    resolve.add_argument("--directory", type=Path, required=True)
+    resolve.add_argument("--by", required=True)
+    resolve.add_argument("--reason", required=True)
+    args = parser.parse_args(argv)
+    try:
+        run = RunManifest.load(args.directory)
+        run.resolve_blocker(args.by, args.reason)
+    except ManifestError as error:
+        print(f"blocked: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps(run.snapshot(), indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

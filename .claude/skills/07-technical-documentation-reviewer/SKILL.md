@@ -20,6 +20,9 @@ Require approved artifacts, the final verified implementation, the Chapter 6
 report, documentation diff, repository guidance, and traceability matrix.
 Return `blocked` when the exact implementation or documentation revision is
 unclear.
+Require the implementation anchor, final documentation anchor, inferred
+deliverables, exact documentation file list, and writer identity. Use a
+distinct reviewer identity and verify the receipt fields against the diff.
 Read `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md` before review.
 Read `${CLAUDE_SKILL_DIR}/../shared/rules/review-convergence.md` and apply its
 materiality threshold, adaptive depth, and re-review rules.

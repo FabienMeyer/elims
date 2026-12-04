@@ -18,6 +18,13 @@ Require approved source artifacts, the final implementation state, Chapter 6
 the draft pull request when one is used. Return `documentation-blocked` when a
 gate or required documentation environment is unavailable.
 
+Require the policy version, approved workflow profile, change factors, Chapter
+6 anchor, and implementation file list. Use
+`../shared/templates/documentation-evidence-receipt-template.json` to write the
+receipt requested by the caller. Run
+`${CLAUDE_SKILL_DIR}/../shared/scripts/assess_documentation.py`; missing,
+malformed, stale, incomplete, or non-independent evidence fails closed.
+
 Documentation needed for technical operation—schemas, inline help,
 configuration definitions, migrations, and generated interfaces—belongs to
 implementation and must already exist. Chapter 7 produces and reviews the
@@ -33,7 +40,12 @@ complete reader-facing documentation set.
 5. If documentation exposes incorrect or undocumented product behavior, route
    it to the responsible earlier chapter rather than documenting the defect.
 6. Add documentation evidence to every applicable matrix row.
-7. Confirm the documentation changes belong to the existing draft pull
+7. Record the implementation and final documentation anchors, exact
+   implementation and documentation file lists, audience/deliverable coverage,
+   distinct writer and reviewer identities, and validation commands in the
+   documentation receipt. A `not-applicable` result requires no inferred
+   deliverable, no documentation diff, and criterion-level rationale.
+8. Confirm the documentation changes belong to the existing draft pull
    request and correspond to the verified implementation diff. Compute the
    final review anchor (`${CLAUDE_SKILL_DIR}/../shared/rules/review-anchor.md`) and
    confirm that `git diff --name-only <Chapter 6 tree> <final tree>` lists
@@ -45,7 +57,8 @@ Return `documentation-complete` only when `/technical-writer` returns
 `documented` or justified `not-applicable` and `/documentation-reviewer`
 returns `pass` for the final documentation diff. Report deliverables,
 criterion mappings, review findings and resolutions, commands and examples
-tested, limitations, and residual risks.
+tested, limitations, residual risks, receipt path, inferred deliverables, and
+assessment action.
 
 The next eligible command is `/human-acceptance-orchestrator`.
 

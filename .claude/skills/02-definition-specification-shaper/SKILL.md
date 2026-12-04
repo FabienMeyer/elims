@@ -24,13 +24,23 @@ human-approved exception, stop and return it to Idea Shaper for decomposition.
 
 Canonical resources:
 
+- Change assessment: `${CLAUDE_SKILL_DIR}/../shared/scripts/assess_change.py`
+- Change brief template: `${CLAUDE_SKILL_DIR}/../shared/templates/change-brief-template.md`
 - Specification template: `${CLAUDE_SKILL_DIR}/../shared/templates/specification-template.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
 - Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
 - Assumption lifecycle: `${CLAUDE_SKILL_DIR}/../shared/rules/assumption-lifecycle.md`
 - Domain language: `${CLAUDE_SKILL_DIR}/../shared/rules/domain-language.md`
 
-Read all three files and the minimum repository documentation needed to understand affected behavior.
+Read all canonical resources and the minimum repository documentation needed
+to understand affected behavior.
+
+For artifacts governed by workflow policy `1.0.0` or later, require the linked
+change brief. Confirm that its selected profile, factors, policy version, and
+profile-override attribution match the PRD. Re-run `assess_change.py` with the
+recorded inputs and stop with `specification-blocked` when they do not match.
+For a legacy PRD without this metadata, use `critical` as the effective profile
+and do not infer a lower profile.
 
 ## Workflow
 
@@ -40,14 +50,27 @@ Read all three files and the minimum repository documentation needed to understa
 4. Refine feature terms with normal and boundary scenarios. Keep business
    concepts distinct from their model, API, and UI representations.
 5. Keep a traceability matrix from PRD requirement IDs to specification sections and acceptance criteria.
-6. Record uncertain external facts under Assumption lifecycle. Do not approve a
+6. Copy the computed minimum evidence contract from the validated change brief.
+   The specification may strengthen it but cannot weaken it. Map every
+   acceptance criterion to one or more evidence types and name the environment
+   or system boundary needed to observe the result. Require security evidence
+   for authorization, privacy, or security behavior; migration and rollback
+   evidence for schema or stored-data change; browser evidence for applicable
+   user-interface behavior; performance evidence for thresholds; and
+   operational evidence for deployment, infrastructure, or production effects.
+7. Record uncertain external facts under Assumption lifecycle. Do not approve a
    specification while an `[UNVERIFIED]` item that must resolve at this gate
    remains.
-7. Propose a specification identifier, title, and path under the applicable `specifications/proposed/` directory.
-8. Write or revise the specification after the user confirms that the answers are sufficient for a proposal.
-9. Set `status: proposed`. Do not set approval fields or move the document unless a human explicitly approves it.
-10. Report open questions, assumption states, uncovered PRD requirements, and the next step: architecture shaping of the proposed specification. The human approves the specification together with its architecture result in one definition approval (`/approve <specification> <ADR or assessment>`).
-11. Append the required context report to the task result and each specification created or revised.
+8. Propose a specification identifier, title, and path under the applicable `specifications/proposed/` directory.
+9. Write or revise the specification after the user confirms that the answers are sufficient for a proposal.
+10. Set `status: proposed`. Copy the brief path, policy version, and selected
+    profile into frontmatter. Do not set approval fields or move the document
+    unless a human explicitly approves it.
+11. Report open questions, assumption states, uncovered PRD requirements,
+    evidence-contract gaps, and the next step: architecture shaping of the
+    proposed specification. The human approves the specification together with
+    its architecture result in one definition approval (`/approve <specification> <ADR or assessment>`).
+12. Append the required context report to the task result and each specification created or revised.
 
 ## Boundaries
 
@@ -55,6 +78,8 @@ Read all three files and the minimum repository documentation needed to understa
 - Do not select architecture, dependencies, vendors, frameworks, or persistence strategies. Record choices that need architecture shaping.
 - Do not create an ADR, implementation plan, task list, estimate, code, or test implementation.
 - Do not approve your own specification.
+- Do not reduce the workflow profile or evidence contract. Return a requested
+  reduction to Idea Shaper for a revised, human-attributed assessment.
 
 ## Language
 

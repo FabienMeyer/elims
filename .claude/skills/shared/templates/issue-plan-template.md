@@ -17,6 +17,9 @@ github_publication: pending
 language_standard: ASD-STE100 Issue 9
 ste_status: not-formally-verified
 planned_labels: []
+related_change_brief: docs/product/changes/CHANGE-000/brief.md
+policy_version: 1.5.0
+workflow_profile: critical
 ---
 
 ## Delivery outcome
@@ -47,6 +50,15 @@ Main issue
 | Issue | Depends on | Reason |
 | --- | --- | --- |
 
+## Parallel ownership
+
+List stable repository-relative resources or exclusive external boundaries.
+Two otherwise eligible leaves with any shared resource run in separate waves.
+Use `unknown` to serialize a leaf until ownership is resolved.
+
+| Issue | Exclusive resources or boundaries | Rationale |
+| --- | --- | --- |
+
 ## Issue drafts
 
 ### ISSUE-001: Replace with a concise outcome
@@ -62,6 +74,14 @@ Main issue
 - **ADR constraints:**
 - **Completion criteria:**
 - **Verification evidence:**
+- **Workflow profile:**
+- **Change factors:** comma-separated canonical factors from the approved change brief
+- **Risk:**
+- **Evidence contract:**
+- **Exclusive resources or boundaries:**
+- **Retry budget:**
+- **Human gate:**
+- **Evidence receipt:** `artifacts/afk-delivery/<issue>/delivery-receipt.md`
 - **Planned labels:**
 - **Documentation impact:**
 - **Migration and rollout impact:**

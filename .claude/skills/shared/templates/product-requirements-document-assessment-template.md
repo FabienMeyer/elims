@@ -7,6 +7,9 @@ assessed_at: YYYY-MM-DD
 approved_by: null
 approved_at: null
 result: adr-not-required
+related_change_brief: docs/product/changes/CHANGE-000/brief.md
+policy_version: 1.5.0
+workflow_profile: critical
 ---
 
 ## Assessment
@@ -16,6 +19,15 @@ result: adr-not-required
 ## Rationale
 
 ## Existing decisions that apply
+
+## Reversibility, rollback, and failure containment
+
+## Security, privacy, operations, and observability
+
+## Evidence-contract coverage
+
+| Required evidence | Existing decision or routine constraint | Verification boundary |
+| --- | --- | --- |
 
 ## Conditions that require reassessment
 

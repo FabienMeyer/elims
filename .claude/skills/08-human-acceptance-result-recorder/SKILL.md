@@ -24,6 +24,13 @@ Return `blocked` when the submission is incomplete, internally inconsistent,
 or refers to a different commit. Never fill gaps from agent QA, CI, code,
 conversation context, or intuition.
 
+Use `../shared/templates/human-acceptance-receipt-template.json`. Write the
+structured result to
+`docs/product/traceability/ISSUE-<GitHub-number>-acceptance.json`. Set
+`source` to `human-supplied`; never use an agent identity as executor. Preserve
+the human's words in evidence, defects, and limitations. Validate the receipt
+against the exact issue and candidate commit before returning a verdict.
+
 ## Recording
 
 Verify that the evidence refers to the plan and candidate commit. Record each

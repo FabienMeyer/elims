@@ -1,0 +1,20 @@
+{
+  "policy_version": "1.5.0",
+  "issue": 0,
+  "candidate_commit": "HEAD_SHA",
+  "source": "human-supplied",
+  "executor": "human identity",
+  "executed_at": "YYYY-MM-DDTHH:MM:SSZ",
+  "environment": "environment identity and revision",
+  "outcome": "human-accepted",
+  "scenarios": [
+    {
+      "id": "H01",
+      "result": "pass",
+      "evidence": "durable evidence reference"
+    }
+  ],
+  "evidence": "overall evidence reference",
+  "defects": [],
+  "limitations": []
+}
