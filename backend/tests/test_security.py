@@ -5,16 +5,43 @@ import json
 import pytest
 from app.application import create_app
 from app.config import Settings
+from app.security import require_application_access
+from fastapi import Depends
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+# Liveness, readiness and metrics must answer before authentication exists; nothing else may.
+PUBLIC_PATHS = frozenset({"/health", "/ready", "/api/health", "/api/ready", "/metrics"})
 
-def test_production_access_is_closed() -> None:
-    """No business endpoint is usable in production before identity integration."""
-    settings = Settings(environment="production", database_url="mysql+aiomysql://configured@localhost/app")
-    with TestClient(create_app(settings)) as client:
+
+@pytest.mark.parametrize(("environment", "expected"), [("production", 503), ("development", 200)])
+def test_business_access_is_closed_in_production(environment: str, expected: int) -> None:
+    """A route behind the access check is refused in production before identity integration."""
+    settings = Settings(environment=environment, database_url="mysql+aiomysql://configured@localhost/app")
+    app = create_app(settings)
+
+    @app.get("/api/v1/probe", dependencies=[Depends(require_application_access)])
+    async def probe() -> dict[str, str]:
+        """Stand in for a business endpoint."""
+        return {}
+
+    with TestClient(app) as client:
         assert client.get("/health").status_code == 200
-        assert client.get("/api/v1/items/").status_code == 503
+        assert client.get("/api/v1/probe").status_code == expected
+
+
+def test_every_non_public_route_requires_application_access() -> None:
+    """A business route added without the access check would be open in production."""
+    app = create_app(Settings(environment="test"))
+    open_routes = [
+        route.path
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        and route.path not in PUBLIC_PATHS
+        and require_application_access not in {dependency.call for dependency in route.dependant.dependencies}
+    ]
+    assert open_routes == []
 
 
 def test_production_rejects_development_database() -> None:
@@ -59,14 +86,15 @@ def test_cors_never_grants_credentialed_access(client: TestClient) -> None:
 def test_logs_omit_sensitive_request_data(client: TestClient, capsys: pytest.CaptureFixture[str]) -> None:
     """Correlation is retained without logging headers, query strings or bodies."""
     capsys.readouterr()
-    response = client.post(
-        "/api/v1/items/?token=private-query",
+    response = client.request(
+        "GET",
+        "/api/health?token=private-query",
         json={"name": "private-body"},
         headers={"Authorization": "Bearer private-token"},
     )
     output = capsys.readouterr().out
-    assert response.status_code == 201
+    assert response.status_code == 200
     assert all(value not in output for value in ("private-query", "private-body", "private-token"))
     event = json.loads(output.strip().splitlines()[-1])
     assert event["request_id"] == response.headers["X-Request-ID"]
-    assert event["route"].endswith("/items/")
+    assert event["route"].endswith("/health")

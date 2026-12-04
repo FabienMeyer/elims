@@ -26,8 +26,8 @@ def test_readiness(client: TestClient) -> None:
     assert client.get("/api/ready").json() == {"status": "ready"}
 
 
-def test_readiness_does_not_depend_on_example_tables(client: TestClient, alembic_config: Config) -> None:
-    """A database at the migration head is ready even after the example item table is gone."""
+def test_readiness_does_not_depend_on_domain_tables(client: TestClient, alembic_config: Config) -> None:
+    """A database at the migration head is ready without any table: readiness checks the revision only."""
     command.downgrade(alembic_config, "base")
     command.stamp(alembic_config, "head")
     try:

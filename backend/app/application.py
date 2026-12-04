@@ -4,16 +4,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from elims_database import Database
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CollectorRegistry
 from prometheus_fastapi_instrumentator import Instrumentator
 
-from app.api.items.routes import router as items_router
 from app.api.system.routes import router as system_router
 from app.config import Settings, get_settings
 from app.logging import configure_logging, log_request
-from app.security import require_application_access
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -42,7 +40,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(system_router)
     app.include_router(system_router, prefix="/api", include_in_schema=False)
-    app.include_router(items_router, prefix="/api/v1", dependencies=[Depends(require_application_access)])
+    # Include business routers under /api/v1 with dependencies=[Depends(require_application_access)].
+    # tests/test_security.py fails for any other route that lacks it.
     Instrumentator(registry=CollectorRegistry(), excluded_handlers=["/metrics"]).instrument(app).expose(
         app,
         endpoint="/metrics",

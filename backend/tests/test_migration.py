@@ -26,7 +26,7 @@ def test_encoded_credentials_survive_migration_config(monkeypatch: pytest.Monkey
     try:
         command.upgrade(config, "head", sql=True)
         assert config.get_main_option("sqlalchemy.url") == url.replace("mysql+aiomysql", "mysql+pymysql")
-        assert "CREATE TABLE item" in output.getvalue()
+        assert "CREATE TABLE alembic_version" in output.getvalue()
     finally:
         get_settings.cache_clear()
 
