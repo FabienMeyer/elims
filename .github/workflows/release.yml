@@ -28,6 +28,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      pull-requests: read
     uses: ./.github/workflows/publish-images.yml
     with:
       release-sha: ${{ needs.release.outputs.sha }}

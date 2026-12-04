@@ -12,6 +12,9 @@ on:
         type: string
 permissions:
   contents: read
+  # ci.yml's changed-area job declares this permission. Reusable workflows
+  # cannot request a permission that was removed earlier in the caller chain.
+  pull-requests: read
 jobs:
   validate:
     uses: ./.github/workflows/ci.yml
