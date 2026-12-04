@@ -232,7 +232,7 @@ plan's usage where it matters most:
 | Model | Skills |
 | --- | --- |
 | `haiku` | Chapter 5 to 8 orchestrators, issue publisher, acceptance result recorder: routing, scripts, and verdicts. |
-| `sonnet` | Shapers (idea, specification, issue), TDD, implementation, refactor, KiCad design, system validation, documentation writer and reviewers, E2E test author. |
-| `opus` | Architecture shaper, product and issue reviewers, code reviewer, diagnostic engineer, technical and KiCad design verifiers: the independent checks that stop costly correction loops. |
+| `sonnet` | Shapers (idea, specification, issue), TDD, implementation, refactor, system validation, documentation writer and reviewers, E2E test author. |
+| `opus` | Architecture shaper, product and issue reviewers, code reviewer, diagnostic engineer, technical verifier: the independent checks that stop costly correction loops. |
 
 If an orchestrator on `haiku` misroutes a correction, set it back to `sonnet`.

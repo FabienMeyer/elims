@@ -1,1 +1,0 @@
-"""Example item domain."""

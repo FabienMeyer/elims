@@ -1,27 +1,14 @@
 """Exercise a running disposable stack through its public frontend proxy."""
 
-import json
 import os
 import re
 from email.message import Message
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
-from uuid import uuid4
 
 base = os.environ.get("SMOKE_URL", "http://127.0.0.1:8080")
 if not base.startswith(("http://127.0.0.1:", "http://localhost:")):
     raise ValueError("Smoke checks may only target a local disposable stack")
-
-
-def request(path: str, payload: dict[str, str] | None = None) -> tuple[int, object]:
-    """Send a local HTTP request and decode JSON responses."""
-    data = json.dumps(payload).encode() if payload is not None else None
-    req = Request(base + path, data=data, headers={"Content-Type": "application/json"})  # noqa: S310
-    try:
-        with urlopen(req, timeout=10) as response:  # noqa: S310
-            return response.status, json.load(response)
-    except HTTPError as error:
-        return error.code, json.load(error)
 
 
 def fetch(path: str, headers: dict[str, str] | None = None) -> tuple[int, Message, bytes]:
@@ -51,22 +38,15 @@ def redirect_location(path: str, headers: dict[str, str] | None = None) -> str |
 
 
 def api_checks() -> dict[str, bool]:
-    """Verify migrations, routing, validation, persistent item creation and proxy-built URLs."""
-    health = request("/api/health")[0] == 200
-    readiness = request("/api/ready")[0] == 200
-    status, item = request("/api/v1/items/", {"name": "smoke-" + str(uuid4())})
+    """Verify routing, the migrated database behind readiness, and proxy-built redirect URLs."""
     # Redirects must keep the public host, port and scheme. Traefik terminates TLS and sends X-Forwarded-Proto.
     secure_base = base.replace("http://", "https://", 1)
-    forwarded = redirect_location("/api/v1/items?limit=1", {"X-Forwarded-Proto": "https"})
+    forwarded = redirect_location("/api/ready/?probe=1", {"X-Forwarded-Proto": "https"})
     return {
-        "api health": health,
-        "api readiness": readiness,
-        "item creation": status == 201 and isinstance(item, dict) and "id" in item,
-        "empty item name rejected": request("/api/v1/items/", {"name": ""})[0] == 422,
-        "oversized limit rejected": request("/api/v1/items/?limit=101")[0] == 422,
-        "item listing": request("/api/v1/items/?limit=1")[0] == 200,
-        "redirect keeps public host": redirect_location("/api/v1/items?limit=1") == f"{base}/api/v1/items/?limit=1",
-        "redirect keeps forwarded scheme": forwarded == f"{secure_base}/api/v1/items/?limit=1",
+        "api health": fetch("/api/health")[0] == 200,
+        "api readiness": fetch("/api/ready")[0] == 200,
+        "redirect keeps public host": redirect_location("/api/ready/?probe=1") == f"{base}/api/ready?probe=1",
+        "redirect keeps forwarded scheme": forwarded == f"{secure_base}/api/ready?probe=1",
     }
 
 
@@ -95,7 +75,7 @@ def main() -> None:
     failed = [name for name, passed in checks.items() if not passed]
     if failed:
         raise RuntimeError(f"Stack checks failed: {', '.join(failed)}")
-    print("Proxy, migrations, database readiness, item creation, validation, redirects and frontend delivery passed.")
+    print("Proxy, migrations, database readiness, redirects and frontend delivery passed.")
 
 
 if __name__ == "__main__":

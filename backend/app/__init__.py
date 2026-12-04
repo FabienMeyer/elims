@@ -1,1 +1,1 @@
-"""Template backend package."""
+"""ELIMS backend application."""
