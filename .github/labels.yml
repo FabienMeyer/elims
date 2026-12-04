@@ -28,6 +28,11 @@ labels:
   - { name: "risk:high", color: "D93F0B", description: "Significant delivery or operational risk" }
   - { name: "risk:critical", color: "B60205", description: "Data-loss, security, or system-wide outage risk" }
 
+  - { name: "workflow:trivial", color: "EDEDED", description: "Brief-driven, isolated workflow" }
+  - { name: "workflow:standard", color: "C5DEF5", description: "Standard engineering workflow" }
+  - { name: "workflow:significant", color: "FBCA04", description: "Full product and validation workflow" }
+  - { name: "workflow:critical", color: "B60205", description: "Maximum governance and evidence workflow" }
+
   - { name: "impact:breaking", color: "B60205", description: "Breaks a supported interface or behavior" }
   - { name: "impact:migration", color: "E99695", description: "Requires a data or compatibility migration" }
   - { name: "impact:security", color: "D93F0B", description: "Affects security controls or exposure" }

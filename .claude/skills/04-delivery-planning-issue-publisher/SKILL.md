@@ -11,7 +11,9 @@ model: haiku
 
 # GitHub Issue Publisher
 
-Publish an approved ELIMS issue hierarchy to GitHub. This skill mutates only issues and the required workflow label in the explicitly supplied repository.
+Publish an approved ELIMS issue hierarchy to GitHub. This skill mutates only
+issues and the required `rdy-to-implement` and `workflow:*` labels in the
+explicitly supplied repository.
 
 Read `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md` before publication and append its context report to every task result. This skill never edits local files. Issue Shaper records the returned mapping in the issue plan.
 Read `docs/contributing/issues-and-branches.md` and reject publication when an approved title or label set does not follow its canonical convention.
@@ -27,7 +29,10 @@ Use `$ARGUMENTS` to locate the issue plan, passing Issue Reviewer report, and ex
 5. One main tracking issue and complete definitions for every child tracking issue and leaf.
 6. Every issue has a unique stable identifier.
 7. Every approved implementation leaf declares `rdy-to-implement` in its planned labels; no tracking issue declares it.
-8. GitHub CLI is installed, authenticated, and authorized for the target repository.
+8. Every approved implementation leaf declares exactly one canonical
+   `workflow:trivial`, `workflow:standard`, `workflow:significant`, or
+   `workflow:critical` label matching the reviewed issue plan.
+9. GitHub CLI is installed, authenticated, and authorized for the target repository.
 
 Return `blocked` when a gate, target, permission, or required issue definition is missing. Do not infer the repository from an unrelated remote or publish before human approval.
 
@@ -52,7 +57,8 @@ Before mutation, build and report the complete intended operation list. Then:
 - create or update only issues in the approved plan;
 - preserve approved titles, bodies, labels, and parent relationships;
 - build native hierarchy through the GitHub REST sub-issues endpoint (`POST /repos/{owner}/{repo}/issues/{parent}/sub_issues` with the child's numeric `sub_issue_id`), which `scripts/github_issue.py --parent` wraps; `gh issue create` and `gh issue edit` have no parent option. Never reparent an issue that already has a different parent; return `blocked` instead;
-- ensure the `rdy-to-implement` label exists, creating only that workflow label when absent;
+- ensure `rdy-to-implement` and the four canonical `workflow:*` labels exist,
+  creating or reconciling only those workflow labels when needed;
 - assign `rdy-to-implement` only to approved leaf implementation issues;
 - never add it to the main issue, child tracking issues, blocked leaves, or unresolved work;
 - do not assign people, milestones, projects, issue types, or extra labels unless the approved plan explicitly supplies them;
@@ -64,7 +70,8 @@ If a command fails after some mutations succeed, stop. Return `partial` with the
 
 1. Verify authentication, target repository, plan revision, approvals, review verdict, identifiers, labels, and hierarchy.
 2. Reconcile stable identifiers against existing GitHub issues.
-3. Ensure the `rdy-to-implement` workflow label exists.
+3. Ensure `rdy-to-implement` and the canonical `workflow:*` labels exist with
+   the definitions in `.github/labels.yml`.
 4. Create or update the main tracking issue without `rdy-to-implement`.
 5. Create or update child tracking issues under their approved parent without `rdy-to-implement`.
 6. Create or update approved leaf issues under their approved parent with their declared labels.

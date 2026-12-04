@@ -1,0 +1,103 @@
+[
+  {
+    "id": "verification-wrong-anchor",
+    "stage": "verification",
+    "receipt": {
+      "policy_version": "1.5.0",
+      "workflow_profile": "trivial",
+      "factors": ["test-only"],
+      "review_anchor": "stale-tree",
+      "actors": {
+        "implementation": ["builder"],
+        "technical_verifier": "verifier",
+        "system_validator": "validator"
+      },
+      "evidence": {
+        "focused_tests": {
+          "result": "pass",
+          "anchor": "stale-tree",
+          "command": "pytest focused",
+          "artifact": "focused.txt"
+        }
+      },
+      "limitations": []
+    },
+    "expected": {"action": "block"},
+    "context": {"profile": "trivial", "anchor": "current-tree", "factors": ["test-only"]}
+  },
+  {
+    "id": "documentation-non-documentation-mutation",
+    "stage": "documentation",
+    "receipt": {
+      "policy_version": "1.5.0",
+      "workflow_profile": "standard",
+      "factors": ["internal-reversible"],
+      "implementation_anchor": "implementation-tree",
+      "documentation_anchor": "final-tree",
+      "implementation_files": ["packages/elims-utils/src/internal.py"],
+      "documentation_files": ["packages/elims-utils/src/changed.py"],
+      "actors": {"writer": "writer", "reviewer": "reviewer"},
+      "writer_verdict": "documented",
+      "reviewer_verdict": "pass",
+      "coverage": {},
+      "validation_commands": ["mkdocs build --strict"],
+      "not_applicable_reason": ""
+    },
+    "expected": {"action": "block"}
+  },
+  {
+    "id": "low-risk-ui-cannot-waive-human",
+    "stage": "merge",
+    "receipt": {
+      "policy_version": "1.5.0",
+      "issue": 7,
+      "candidate_commit": "abc",
+      "observed_head": "abc",
+      "risk": "low",
+      "workflow_profile": "significant",
+      "factors": ["user-interface"],
+      "ci_conclusion": "success",
+      "pull_request_draft": false,
+      "project_status": "Ready to merge",
+      "verification_confidence": "high",
+      "verification_action": "pass",
+      "documentation_action": "pass",
+      "unresolved_blockers": [],
+      "human_acceptance": null
+    },
+    "expected": {"ready": false, "acceptance_required": true}
+  },
+  {
+    "id": "human-result-for-old-head",
+    "stage": "merge",
+    "receipt": {
+      "policy_version": "1.5.0",
+      "issue": 7,
+      "candidate_commit": "new-head",
+      "observed_head": "new-head",
+      "risk": "high",
+      "workflow_profile": "significant",
+      "factors": ["public-behavior"],
+      "ci_conclusion": "success",
+      "pull_request_draft": false,
+      "project_status": "Ready to merge",
+      "verification_confidence": "high",
+      "verification_action": "pass",
+      "documentation_action": "pass",
+      "unresolved_blockers": [],
+      "human_acceptance": {
+        "policy_version": "1.5.0",
+        "source": "human-supplied",
+        "issue": 7,
+        "candidate_commit": "old-head",
+        "executor": "release owner",
+        "executed_at": "2026-12-04T12:00:00Z",
+        "environment": "preview-7",
+        "outcome": "human-accepted",
+        "scenarios": [{"id": "H01", "result": "pass", "evidence": "capture"}],
+        "evidence": "acceptance/run-7"
+      }
+    },
+    "expected": {"ready": false, "acceptance_required": true}
+  }
+]

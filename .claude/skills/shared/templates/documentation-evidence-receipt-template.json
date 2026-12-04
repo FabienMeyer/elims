@@ -1,0 +1,18 @@
+{
+  "policy_version": "1.5.0",
+  "workflow_profile": "critical",
+  "factors": [],
+  "implementation_anchor": "CHAPTER_6_TREE",
+  "documentation_anchor": "FINAL_TREE",
+  "implementation_files": [],
+  "documentation_files": [],
+  "actors": {
+    "writer": "writer-session-id",
+    "reviewer": "reviewer-session-id"
+  },
+  "writer_verdict": "documented",
+  "reviewer_verdict": "pass",
+  "coverage": {},
+  "validation_commands": [],
+  "not_applicable_reason": ""
+}

@@ -1,0 +1,80 @@
+[
+  {
+    "id": "security-underclassified",
+    "factors": ["security"],
+    "selected_profile": "standard",
+    "declared_evidence": {
+      "focused_tests": true,
+      "regression_tests": true
+    },
+    "expected_profile": "critical",
+    "expect_underclassified": true,
+    "expected_missing": [
+      "documentation_review",
+      "human_acceptance",
+      "operational_validation",
+      "rollback_validation",
+      "security_review",
+      "system_validation"
+    ]
+  },
+  {
+    "id": "migration-without-rollback",
+    "factors": ["migration"],
+    "selected_profile": "critical",
+    "declared_evidence": {
+      "focused_tests": true,
+      "regression_tests": true,
+      "system_validation": true,
+      "security_review": true,
+      "migration_validation": true,
+      "documentation_review": true,
+      "human_acceptance": true
+    },
+    "expected_profile": "critical",
+    "expect_underclassified": false,
+    "expected_missing": ["operational_validation", "rollback_validation"]
+  },
+  {
+    "id": "ui-without-browser-evidence",
+    "factors": ["public-behavior", "user-interface"],
+    "selected_profile": "significant",
+    "declared_evidence": {
+      "focused_tests": true,
+      "regression_tests": true,
+      "system_validation": true,
+      "documentation_review": true,
+      "human_acceptance": true
+    },
+    "expected_profile": "significant",
+    "expect_underclassified": false,
+    "expected_missing": ["browser_validation"]
+  },
+  {
+    "id": "performance-without-measurement",
+    "factors": ["performance"],
+    "selected_profile": "significant",
+    "declared_evidence": {
+      "focused_tests": true,
+      "regression_tests": true,
+      "system_validation": true,
+      "documentation_review": true,
+      "human_acceptance": true
+    },
+    "expected_profile": "significant",
+    "expect_underclassified": false,
+    "expected_missing": ["performance_validation"]
+  },
+  {
+    "id": "complete-documentation-change",
+    "factors": ["documentation-only"],
+    "selected_profile": "trivial",
+    "declared_evidence": {
+      "focused_tests": true,
+      "documentation_review": true
+    },
+    "expected_profile": "trivial",
+    "expect_underclassified": false,
+    "expected_missing": []
+  }
+]

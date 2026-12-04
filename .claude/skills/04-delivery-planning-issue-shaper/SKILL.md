@@ -25,6 +25,7 @@ If evidence is missing, stop with `issue-planning-blocked` and identify the miss
 ## Canonical resources
 
 - Issue-plan template: `${CLAUDE_SKILL_DIR}/../shared/templates/issue-plan-template.md`
+- Workflow policy: `${CLAUDE_SKILL_DIR}/../shared/rules/workflow-policy.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
 - Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
 - Assumption lifecycle: `${CLAUDE_SKILL_DIR}/../shared/rules/assumption-lifecycle.md`
@@ -39,17 +40,30 @@ explicit human unfreeze decision.
 
 ## Workflow
 
-1. Build a list of every approved specification acceptance criterion and required verification outcome.
+1. Build a list of every approved specification acceptance criterion and
+   required evidence-contract outcome. Confirm that the product-review pass
+   covers the exact policy version, workflow profile, and contract.
 2. Question the user about delivery boundaries, sequencing constraints, release constraints, ownership boundaries, migration order, rollout needs, and issue-tracker conventions that materially affect decomposition.
 3. Propose one main tracking issue for the approved product outcome. The main issue must not contain implementation work.
 4. Decompose the work into vertical, independently verifiable leaf issues. Add a tracking child only when its work must be decomposed into a second level of leaf issues.
 5. Map every acceptance criterion to one primary leaf issue. Record supporting issues where necessary. Report duplicates and uncovered criteria.
 6. Identify dependencies and order constraints. Do not create dependency cycles.
+   Separately identify exclusive repository-relative resources and external
+   boundaries for every leaf. Put them in `Parallel ownership`; overlapping
+   leaves must not enter the same label wave. Use `unknown` until ownership is
+   resolved, which deliberately serializes the wave.
 7. Carry each unresolved `[UNVERIFIED]` or `[ACCEPTED-RISK]` item into the leaf
    that owns its verification, mitigation, or reassessment. Do not use an issue
    plan to accept a new risk implicitly.
 8. Apply the size gate to every leaf issue. Split any issue that fails before presenting the plan.
-9. Declare `rdy-to-implement` as a planned label on every implementation leaf intended for publication. Leave it off tracking-only, blocked, and unresolved issues. A planned label in the local plan does not make a leaf eligible; eligibility begins only when `/github-issue-publisher` applies the label to the authoritative GitHub issue after Issue Reviewer `pass` and explicit human approval.
+9. Declare exactly one `workflow:<profile>` label and one risk label on every
+   leaf, copying the approved package profile unless a stricter leaf-specific
+   profile is required. Declare `rdy-to-implement` as a planned label on every
+   implementation leaf intended for publication. Leave it off tracking-only,
+   blocked, and unresolved issues. A planned label in the local plan does not
+   make a leaf eligible; eligibility begins only when
+   `/github-issue-publisher` applies the label to the authoritative GitHub
+   issue after Issue Reviewer `pass` and explicit human approval.
    Apply the canonical title and label conventions to every issue.
 10. Write the proposed plan under `docs/product/issues/proposed/` from `issue-plan-template.md` after the user confirms the decomposition is ready for a draft.
 11. Present the hierarchy, traceability matrix, dependencies, labels, and all issue bodies for review.
@@ -113,6 +127,10 @@ Every leaf issue must include:
 - Implementation constraints from accepted ADRs.
 - Observable completion criteria.
 - Verification evidence required.
+- Workflow profile, risk, and applicable evidence-contract fields.
+- Exclusive resources or external boundaries used to schedule parallel waves.
+- Retry budget and the human gate, if any.
+- Expected delivery-receipt path.
 - Planned labels. Use `rdy-to-implement` for implementation leaves intended to become eligible after review, human approval, and verified GitHub publication. Never use it for tracking issues.
 - Documentation, migration, security, privacy, and rollout effects when applicable.
 
@@ -124,6 +142,8 @@ Do not copy the entire PRD or specification into an issue. Use stable identifier
 - Do not estimate duration unless the user explicitly requests estimation and supplies the team's estimation method.
 - Do not assign people, priorities, milestones, or releases without human input.
 - Do not write code, modify implementation files, approve the issue plan, or start implementation. GitHub publication is permitted only through `/github-issue-publisher` after the review and human-approval gates pass.
+- Do not lower the approved workflow profile. A leaf may use a stricter profile
+  when its own scope introduces a stricter factor.
 
 ## Language
 

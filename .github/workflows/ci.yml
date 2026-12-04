@@ -78,6 +78,9 @@ jobs:
       - run: uv run --no-sync ruff check backend packages scripts docs/hooks.py .claude/skills
       - run: uv run --no-sync ruff format --check backend packages scripts docs/hooks.py .claude/skills
       - run: uv run --no-sync python .claude/skills/shared/scripts/validate_workflow.py
+      - run: uv run --no-sync python .claude/skills/shared/scripts/workflow_evals.py
+      - run: uv run --no-sync python .claude/skills/shared/scripts/delivery_evals.py
+      - run: uv run --no-sync python .claude/skills/shared/scripts/audit_skills.py
       - run: git ls-files -z -- '*.yml' '*.yaml' | xargs -0 uv run --no-sync yamllint
 
   infrastructure:

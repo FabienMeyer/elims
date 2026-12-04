@@ -79,8 +79,9 @@ requests consolidated approval:
    inclusion in the consolidated review bundle.
 3. Treat the human's explicit approval of that exact bundle as approval of the
    issue plan and authorization of that exact GitHub operation list.
-4. After the owning shapers record all approval metadata, validate the artifacts
-   and confirm that the preview is unchanged.
+4. After the human records the decision with `/approve` (Product Workflow
+   Orchestrator step 8), validate the artifacts and confirm that the preview
+   is unchanged.
 5. Apply the authorized operations. Request a new consolidated decision if the
    preview changes.
 

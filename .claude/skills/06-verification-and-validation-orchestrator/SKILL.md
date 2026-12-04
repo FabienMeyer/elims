@@ -25,6 +25,11 @@ required environment is unavailable.
 Run `${CLAUDE_SKILL_DIR}/../shared/scripts/validate_workflow.py` against the
 approved artifacts and traceability matrix before invoking either verifier.
 Treat findings as gate failures; validation does not substitute for review.
+Require the policy version and approved workflow profile. Use
+`../shared/templates/verification-evidence-receipt-template.json` to write the
+receipt requested by the caller, then run
+`${CLAUDE_SKILL_DIR}/../shared/scripts/assess_verification.py` with the approved
+profile and exact review-anchor tree. Missing or malformed receipts fail closed.
 
 ## GitHub operations
 
@@ -40,6 +45,11 @@ plan these steps and record the plan, but do not apply them.
 
 1. Move the issue to `Technical verification` when authorized.
 2. Invoke `/technical-verifier` in a fresh context.
+   When the evidence contract requires `security_review`, also invoke
+   `/security-verifier` in a separate fresh context for the same anchor. A
+   security `findings`, `blocked`, or `active-authorization-required` verdict
+   prevents Chapter 6 from passing. Active authorization is never inferred
+   from the AFK run.
 3. On `fail`, route the exact finding to Chapter 5 and repeat every invalidated
    Chapter 5 check before starting a new verifier context. Move the issue back
    to `Implementation` when authorized.
@@ -49,7 +59,14 @@ plan these steps and record the plan, but do not apply them.
    correction requires new refactor consideration, code review, technical
    verification, and system validation.
 7. Record criterion-level verification and validation evidence in the matrix.
-8. After Chapter 6 passes, commit and push the work branch only with explicit
+   Record exact commands, durable artifacts, the common anchor, verifier
+   identities, applicable change factors, limitations, and every justified
+   `not-applicable` result in the evidence receipt.
+8. Accept `high/pass`. Treat `low/block` as
+   `verification-and-validation-blocked`. Treat `medium/escalate` as blocked
+   pending one explicit human decision; report each escalation reason and do
+   not silently convert it to a pass.
+9. After Chapter 6 passes, commit and push the work branch only with explicit
    authorization. Confirm that the pushed head commit has the same review
    anchor as both passes (`review_anchor.py --head <commit>`). Then plan or open
    one draft pull request when authorized and move the issue to
@@ -66,9 +83,11 @@ circuit breaker, to every correction route.
 
 Return `verified-and-agent-validated` only when `/technical-verifier` returns
 `pass` and `/system-validator` returns `pass` or justified `not-applicable` for
-the same final diff and review anchor. Report the anchor, commands, scenario evidence, defects and
-resolutions, traceability, draft pull-request state, Project state, skipped
-checks, limitations, and residual risks.
+the same final diff and review anchor, and every required security verification
+returns `pass`. Report the anchor, commands, scenario
+evidence, defects and resolutions, traceability, draft pull-request state,
+Project state, skipped checks, limitations, residual risks, receipt path,
+confidence, and assessment action.
 
 The next eligible command is `/technical-documentation-orchestrator`.
 

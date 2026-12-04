@@ -20,7 +20,10 @@ execute it or infer acceptance.
 Require approved artifacts, Chapter 6 pass, Chapter 7
 `documentation-complete`, the exact candidate commit, available environment
 guidance, and the traceability matrix. Return `blocked` when a safe,
-human-executable plan cannot be specified.
+human-executable plan cannot be specified. Require the exact candidate commit
+and current policy decision showing why human acceptance is required. A
+low-risk label does not waive scenarios when the approved workflow profile or
+factors require human evidence.
 
 ## Plan requirements
 

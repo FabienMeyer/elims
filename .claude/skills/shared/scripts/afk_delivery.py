@@ -5,8 +5,8 @@ session (a fresh context), checks its verdict, and continues only on success:
 
     Ch.05 implementation -> Ch.06 verification and validation
     -> Ch.07 technical documentation
-    -> risk:low: ready to merge (the merge workflow merges after CI)
-    -> other risks: Ch.08 preparation, stop at ready-for-human-acceptance
+    -> policy-approved waiver: ready to merge (the merge workflow merges after CI)
+    -> acceptance required: Ch.08 preparation, stop at ready-for-human-acceptance
 
 Agents never push, open or mark pull requests, or change Project status. With
 ``--publish``, the runner does those steps itself between chapters. The human
@@ -36,21 +36,28 @@ from types import ModuleType
 from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parent
+SHARED = SCRIPTS.parent
+if str(SHARED) not in sys.path:
+    sys.path.insert(0, str(SHARED))
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import assess_documentation as documentation_assessment  # noqa: E402
+import assess_verification as verification_assessment  # noqa: E402
+from review_anchor import anchored_tree_id  # noqa: E402
+from run_manifest import RunManifest, artifact_hashes  # noqa: E402
+from workflow_policy import (  # noqa: E402
+    CONVENTIONAL_TYPE,
+    MERGE_LABEL,
+    POLICY_VERSION,
+    delivery_chapters,
+    human_acceptance_required,
+    risk_policy,
+)
+
 SKILLS = SCRIPTS.parents[1]
 GITHUB_PR = SKILLS / "06-verification-and-validation-orchestrator" / "scripts" / "github_pr.py"
 GITHUB_PROJECT = SKILLS / "06-verification-and-validation-orchestrator" / "scripts" / "github_project.py"
-MERGE_LABEL = "auto-merge"
-CONVENTIONAL_TYPE = {
-    "feat": "feat",
-    "fix": "fix",
-    "refactor": "refactor",
-    "docs": "docs",
-    "test": "test",
-    "chore": "chore",
-    "security": "fix",
-    "perf": "perf",
-    "migration": "feat",
-}
 
 
 @dataclass(frozen=True)
@@ -152,6 +159,19 @@ def chapter_prompt(chapter: ChapterRun, leaf: dict[str, Any], reports: dict[str,
         "ch08": f'Chapter 7 report: "{reports.get("ch07", "")}". Traceability matrix: "{matrix}". '
         "Prepare the human E2E plan and stop at ready-for-human-acceptance. Never simulate the human.",
     }[chapter.key]
+    if chapter.key == "ch06":
+        extra += (
+            f' Write the machine-readable evidence receipt to "{leaf["verification_receipt"]}". '
+            f"Use policy {leaf['policy_version']}, approved profile {leaf['workflow_profile']}, "
+            f"approved factors {leaf.get('change_factors', [])}, and the exact review-anchor tree."
+        )
+    elif chapter.key == "ch07":
+        extra += (
+            f' Write the documentation receipt to "{leaf["documentation_receipt"]}". '
+            f"Use policy {leaf['policy_version']}, approved profile {leaf['workflow_profile']}, "
+            f"approved factors {leaf.get('change_factors', [])}, implementation anchor "
+            f"{leaf['implementation_anchor']}, and implementation files {leaf['implementation_files']}."
+        )
     previous = {"ch06": "ch05", "ch07": "ch06", "ch08": "ch07"}.get(chapter.key)
     args = package if previous is None else f'{package} "{reports.get(previous, "")}" "{matrix}"'
     return f"{chapter.command} {args}\n\nBranch: {leaf['branch']}. {extra}\n\n{AUTONOMY}"
@@ -165,9 +185,20 @@ class Runner:
     log_dir: Path
     log: list[str] = field(default_factory=list)
     execute: Callable[[list[str], Path], subprocess.CompletedProcess[str]] | None = None
+    manifest: RunManifest | None = None
 
-    def run(self, command: list[str], *, mutation: bool = False, check: bool = True) -> str:
+    def run(
+        self,
+        command: list[str],
+        *,
+        mutation: bool = False,
+        mutation_key: str | None = None,
+        check: bool = True,
+    ) -> str:
         shown = " ".join(command)
+        if mutation_key and self.manifest and self.manifest.operation_completed(mutation_key):
+            self.log.append(f"resumed: {mutation_key} already completed")
+            return ""
         if self.dry_run or (mutation and not self.publish):
             self.log.append(f"planned: {shown}")
             return ""
@@ -178,12 +209,14 @@ class Runner:
         self.log.append(f"ran: {shown} -> {result.returncode}")
         if check and result.returncode != 0:
             raise RuntimeError(f"{shown} failed: {result.stderr.strip() or result.stdout.strip()}")
+        if result.returncode == 0 and mutation_key and self.manifest:
+            self.manifest.complete_operation(mutation_key)
         return result.stdout
 
     def status(self, leaf: dict[str, Any], owner: str, project: int, from_status: str, to: str) -> None:
         command = [sys.executable, str(GITHUB_PROJECT), "--owner", owner, "--project", str(project)]
         command += ["--url", leaf["url"], "--to", to, "--from-status", from_status, "--apply"]
-        self.run(command, mutation=True)
+        self.run(command, mutation=True, mutation_key=f"status:{from_status}->{to}")
 
     def commit(self, message: str) -> None:
         if self.dry_run:
@@ -216,54 +249,162 @@ def deliver(args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], conf
         raise RuntimeError(f"#{leaf['issue']} must be open and carry rdy-to-implement")
     title = pr_title(leaf)
     base = runner.run(["git", "merge-base", "HEAD", args.base]).strip() or args.base
-    reports: dict[str, Path] = {}
-    current = "Ready to implement"
+    head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
+    identity = {
+        "issue": leaf["issue"],
+        "branch": leaf["branch"],
+        "base": base,
+        "policy_version": leaf["policy_version"],
+        "workflow_profile": leaf["workflow_profile"],
+        "risk": leaf["risk"],
+        "artifacts": artifact_hashes(
+            runner.root,
+            [leaf["plan"], leaf["prd"], leaf["specification"], leaf["architecture"]],
+        ),
+    }
+    runner.manifest = RunManifest.open(runner.log_dir, identity)
+    evidence_directory = runner.root / "docs" / "product" / "traceability"
+    evidence_stem = f"ISSUE-{leaf['issue']}"
+    leaf["verification_receipt"] = str(evidence_directory / f"{evidence_stem}-ch06.json")
+    leaf["documentation_receipt"] = str(evidence_directory / f"{evidence_stem}-ch07.json")
+    runner.manifest.assert_resumable(head)
+    state = runner.manifest.snapshot()
+    if state["outcome"]:
+        runner.log.append(f"resumed terminal outcome: {state['outcome']}")
+        return str(state["outcome"])
+    completed = set(state["completed_chapters"])
+    reports = {key: Path(path) for key, path in state["evidence"].items()}
+    current = {
+        "ch07": "Human acceptance",
+        "ch06": "Technical documentation",
+        "ch05": "Technical verification",
+    }.get(next((key for key in ("ch07", "ch06", "ch05") if key in completed), ""), "Ready to implement")
 
     def move(to: str) -> None:
         nonlocal current
         runner.status(leaf, owner, project, current, to)
         current = to
 
-    move("Implementation")
-    plan = ["ch05", "ch06", "ch07"] + ([] if leaf["risk"] == "low" else ["ch08"])
+    if not completed:
+        move("Implementation")
+    policy = risk_policy({f"risk:{leaf['risk']}"})
+    labels = {f"risk:{leaf['risk']}"}
+    factors = leaf.get("change_factors", [])
+    plan = delivery_chapters(labels, leaf["workflow_profile"], factors)
     for key in plan:
+        if key in completed:
+            runner.log.append(f"resumed: {key} already completed")
+            continue
         chapter = CHAPTERS[key]
+        runner.manifest.start_chapter(key, int(leaf.get("retry_budget", 3)))
+        phase_start_head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
+        if key == "ch07" and not runner.dry_run:
+            leaf["implementation_anchor"] = anchored_tree_id(runner.root, phase_start_head, include_working_tree=False)
+            changed = runner.run(["git", "diff", "--name-only", base, phase_start_head])
+            leaf["implementation_files"] = sorted(filter(None, changed.splitlines()))
+        elif key == "ch07":
+            leaf["implementation_anchor"] = "dry-run"
+            leaf["implementation_files"] = []
         verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)
         reports[key] = runner.log_dir / f"{key}-report.md"
+        if key == "ch06" and verdict == chapter.success and not runner.dry_run:
+            candidate_tree = anchored_tree_id(runner.root, "HEAD", include_working_tree=True)
+            try:
+                assessment = verification_assessment.load_and_assess(
+                    Path(leaf["verification_receipt"]),
+                    expected_profile=leaf["workflow_profile"],
+                    expected_anchor=candidate_tree,
+                    expected_factors=leaf.get("change_factors") or None,
+                )
+            except verification_assessment.VerificationReceiptError as error:
+                verdict = f"verification-evidence-invalid: {error}"
+            else:
+                (evidence_directory / f"{evidence_stem}-ch06-assessment.json").write_text(
+                    json.dumps(assessment.__dict__, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+                )
+                if assessment.action != "pass":
+                    verdict = f"verification-confidence-{assessment.action}"
+        elif key == "ch07" and verdict == chapter.success and not runner.dry_run:
+            tracked = runner.run(["git", "diff", "--name-only", phase_start_head])
+            untracked = runner.run(["git", "ls-files", "--others", "--exclude-standard"])
+            documentation_files = sorted(set(filter(None, (*tracked.splitlines(), *untracked.splitlines()))))
+            documentation_anchor = anchored_tree_id(runner.root, "HEAD", include_working_tree=True)
+            try:
+                assessment = documentation_assessment.load_and_assess(
+                    Path(leaf["documentation_receipt"]),
+                    expected_profile=leaf["workflow_profile"],
+                    expected_factors=leaf.get("change_factors") or None,
+                    expected_implementation_anchor=leaf["implementation_anchor"],
+                    expected_documentation_anchor=documentation_anchor,
+                    expected_documentation_files=documentation_files,
+                )
+            except documentation_assessment.DocumentationReceiptError as error:
+                verdict = f"documentation-evidence-invalid: {error}"
+            else:
+                (evidence_directory / f"{evidence_stem}-ch07-assessment.json").write_text(
+                    json.dumps(assessment.__dict__, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+                )
+                if assessment.action != "pass":
+                    verdict = "documentation-drift-blocked"
         if verdict != chapter.success:
+            runner.manifest.block_chapter(key, verdict)
             runner.status(leaf, owner, project, current, "Blocked")
             return f"{key}: {verdict}"
         runner.commit(f"{title} ({key} evidence, #{leaf['issue']})")
         if key == "ch05":
             move("Technical verification")
         elif key == "ch06":
-            runner.run(["git", "push", "-u", "origin", leaf["branch"]], mutation=True)
+            runner.run(
+                ["git", "push", "-u", "origin", leaf["branch"]],
+                mutation=True,
+                mutation_key="push:ch06",
+            )
             body = runner.log_dir / "pr-body.md"
             if not runner.dry_run:
                 body.parent.mkdir(parents=True, exist_ok=True)
                 body.write_text(
                     f"Closes #{leaf['issue']}\n\nDelivered by the ELIMS AFK delivery runner.\n\n"
-                    f"- Plan: `{leaf['plan']}`\n- Risk: `risk:{leaf['risk']}`\n",
+                    f"- Plan: `{leaf['plan']}`\n- Risk: `risk:{leaf['risk']}`\n"
+                    f"- Workflow profile: `{leaf['workflow_profile']}`\n- Policy: `{leaf['policy_version']}`\n",
                     encoding="utf-8",
                 )
             pr = [sys.executable, str(GITHUB_PR), "--repo", repo, "--branch", leaf["branch"], "--open-draft"]
             pr += ["--title", title, "--body-file", str(body), "--base", args.base.removeprefix("origin/"), "--apply"]
-            runner.run(pr, mutation=True)
+            runner.run(pr, mutation=True, mutation_key="pull-request:open-draft")
             move("Agent system validation")
             move("Technical documentation")
         elif key == "ch07":
-            runner.run(["git", "push", "origin", leaf["branch"]], mutation=True)
+            runner.run(
+                ["git", "push", "origin", leaf["branch"]],
+                mutation=True,
+                mutation_key="push:ch07",
+            )
             ready = [sys.executable, str(GITHUB_PR), "--repo", repo, "--branch", leaf["branch"], "--ready", "--apply"]
-            runner.run(ready, mutation=True)
+            runner.run(ready, mutation=True, mutation_key="pull-request:ready")
             move("Human acceptance")
-            if leaf["risk"] == "low":
+            acceptance_required = human_acceptance_required(labels, leaf["workflow_profile"], factors)
+            if not acceptance_required and policy.automatic_merge:
                 move("Ready to merge")
                 label = ["gh", "pr", "edit", leaf["branch"], "--repo", repo, "--add-label", MERGE_LABEL]
-                runner.run(label, mutation=True)
-                return "ready-to-merge (risk:low, human acceptance not required)"
+                runner.run(label, mutation=True, mutation_key="pull-request:auto-merge-label")
+                outcome = "ready-to-merge (policy permits human-acceptance waiver)"
+                final_head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
+                runner.manifest.complete_chapter(key, final_head, str(reports[key]))
+                runner.manifest.finish(outcome)
+                return outcome
         elif key == "ch08":
-            runner.run(["git", "push", "origin", leaf["branch"]], mutation=True)
-            return "ready-for-human-acceptance"
+            runner.run(
+                ["git", "push", "origin", leaf["branch"]],
+                mutation=True,
+                mutation_key="push:ch08",
+            )
+            outcome = "ready-for-human-acceptance"
+            final_head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
+            runner.manifest.complete_chapter(key, final_head, str(reports[key]))
+            runner.manifest.finish(outcome)
+            return outcome
+        final_head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
+        runner.manifest.complete_chapter(key, final_head, str(reports[key]))
     return "unknown"
 
 
@@ -320,7 +461,14 @@ def main(argv: list[str] | None = None) -> int:
         outcome = deliver(args, runner, leaf, config)
     except RuntimeError as error:
         outcome = f"error: {error}"
-    summary = {"issue": leaf["issue"], "branch": leaf["branch"], "risk": leaf["risk"], "outcome": outcome}
+    summary = {
+        "issue": leaf["issue"],
+        "branch": leaf["branch"],
+        "risk": leaf["risk"],
+        "workflow_profile": leaf["workflow_profile"],
+        "policy_version": leaf.get("policy_version", POLICY_VERSION),
+        "outcome": outcome,
+    }
     summary["log"] = runner.log
     print(json.dumps(summary, indent=2))
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")

@@ -6,6 +6,9 @@ date: YYYY-MM-DD
 decision_makers: []
 related_prd: PRD-000
 related_specifications: [SPEC-000]
+related_change_brief: docs/product/changes/CHANGE-000/brief.md
+policy_version: 1.5.0
+workflow_profile: critical
 language_standard: ASD-STE100 Issue 9
 ste_status: not-formally-verified
 ---
@@ -31,7 +34,16 @@ ste_status: not-formally-verified
 
 ## Migration and compatibility
 
+## Failure containment, rollback, and recovery
+
 ## Security and operations
+
+## Observability
+
+## Evidence-contract coverage
+
+| Required evidence | Architectural support or constraint | Verification boundary |
+| --- | --- | --- |
 
 ## Verification
 

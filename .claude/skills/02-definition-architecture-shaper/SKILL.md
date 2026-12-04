@@ -24,6 +24,7 @@ before you write the architecture result.
 
 Canonical resources:
 
+- Change assessment: `${CLAUDE_SKILL_DIR}/../shared/scripts/assess_change.py`
 - ADR template: `${CLAUDE_SKILL_DIR}/../shared/templates/architecture-decision-requirements-template.md`
 - No-ADR assessment template: `${CLAUDE_SKILL_DIR}/../shared/templates/product-requirements-document-assessment-template.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
@@ -31,6 +32,13 @@ Canonical resources:
 - Claim provenance: `${CLAUDE_SKILL_DIR}/../shared/rules/claim-provenance.md`
 
 Read these files, the approved artifacts, existing relevant ADRs, and only the architecture documentation needed for the decision.
+
+For workflow policy `1.0.0` or later, require the specification's linked change
+brief and complete minimum evidence contract. Confirm that the brief, PRD, and
+specification name the same policy version and selected profile. Re-run the
+assessment from its recorded factors. Return behavioral or evidence gaps to
+Specification Shaper before producing an architecture result. Treat a legacy
+package without this metadata as `critical`; do not infer a lower profile.
 
 ## ADR decision test
 
@@ -45,12 +53,24 @@ Do not create an ADR for routine implementation detail or a decision already gov
    unverified. Verify inferred cross-cutting dependencies in source before they
    become decision premises.
 2. If no ADR is required, question the user about any uncertain classification. After confirmation, write a short assessment under `docs/decisions/assessments/` using `product-requirements-document-assessment-template.md` from the canonical resources.
-3. If an ADR is required, question the user about context, constraints, decision drivers, viable alternatives, tradeoffs, consequences, reversibility, compatibility, security, operations, migration, and verification.
+3. If an ADR is required, question the user about context, constraints,
+   decision drivers, viable alternatives, tradeoffs, consequences,
+   reversibility, compatibility, security, operations, migration, rollback,
+   failure containment, recovery, observability, and verification.
 4. Do not select an alternative when the human has not made the material decision.
 5. Propose an ADR identifier, title, and path under `docs/decisions/proposed/`.
-6. Write the ADR with `status: proposed`. Do not accept it or move it unless a human explicitly approves it.
-7. Report unresolved decisions and the next gate: the definition approval, in which the human approves the specification and the ADR or no-ADR assessment together (`/approve <specification> <ADR or assessment>`).
-8. Append the required context report to the task result and each ADR or assessment created or revised.
+6. For either result, map every required evidence type to the architectural
+   support, accepted constraint, existing decision, or routine boundary that
+   makes the evidence possible. A no-ADR result still records reversibility,
+   rollback, failure containment, security, operations, and observability when
+   the contract requires them.
+7. Write the ADR with `status: proposed`, or the assessment with its existing
+   proposed status. Copy the brief path, policy version, and selected profile.
+   Do not accept or move it unless a human explicitly approves it.
+8. Report unresolved decisions, uncovered evidence, and the next gate: the
+   definition approval, in which the human approves the specification and the
+   ADR or no-ADR assessment together (`/approve <specification> <ADR or assessment>`).
+9. Append the required context report to the task result and each ADR or assessment created or revised.
 
 ## Boundaries
 
@@ -58,6 +78,7 @@ Do not create an ADR for routine implementation detail or a decision already gov
 - Return product ambiguity to Idea Shaper and behavioral ambiguity to Specification Shaper.
 - Do not create implementation plans, tasks, estimates, code, tests, or configuration.
 - Do not approve your own architecture result.
+- Do not weaken the evidence contract or selected profile.
 
 ## Language
 

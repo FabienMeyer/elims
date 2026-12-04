@@ -5,9 +5,7 @@ on:
     types: [opened, reopened, synchronize]
 
 permissions:
-  actions: read
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: dependabot-auto-merge-${{ github.event.pull_request.number }}
@@ -16,11 +14,17 @@ concurrency:
 jobs:
   config:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
+    permissions:
+      contents: read
     uses: ./.github/workflows/elims-config.yml
 
   patch-update:
     needs: config
     if: needs.config.outputs.enabled == 'true'
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

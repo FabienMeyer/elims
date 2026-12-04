@@ -25,39 +25,20 @@ import re
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 
+SHARED = Path(__file__).resolve().parents[1]
+if str(SHARED) not in sys.path:
+    sys.path.insert(0, str(SHARED))
+
+from workflow_policy import CHAPTERS, READY_LABEL, ChapterPolicy  # noqa: E402
+
 CACHE_TTL_SECONDS = 300
 TRANSCRIPT_TAIL_BYTES = 2_000_000
-READY_LABEL = "rdy-to-implement"
 BRANCH_PATTERN = re.compile(r"^(?:feat|fix|refactor|docs|test|chore|security|perf|migration)/(\d+)-")
 
-
-@dataclass(frozen=True)
-class Chapter:
-    number: int
-    title: str
-    statuses: tuple[str, ...]
-    gate: str
-
-
-CHAPTERS: tuple[Chapter, ...] = (
-    Chapter(1, "Discovery", (), "Human PRD approval (/approve)"),
-    Chapter(2, "Definition", (), "Human definition approval (/approve spec + architecture)"),
-    Chapter(3, "Product validation", (), "Independent product review"),
-    Chapter(4, "Delivery planning", ("Backlog", "Ready to implement"), "Human plan approval (covers label waves)"),
-    Chapter(5, "Implementation", ("Implementation",), "Independent code review"),
-    Chapter(
-        6,
-        "Verification & validation",
-        ("Technical verification", "Agent system validation"),
-        "Verification evidence",
-    ),
-    Chapter(7, "Technical documentation", ("Technical documentation",), "Documentation review"),
-    Chapter(8, "Human acceptance", ("Human acceptance", "Ready to merge"), "/accept (skipped for risk:low)"),
-)
+Chapter = ChapterPolicy
 
 RESET, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
 CYAN, GREEN, YELLOW, RED = "\033[36m", "\033[32m", "\033[33m", "\033[31m"

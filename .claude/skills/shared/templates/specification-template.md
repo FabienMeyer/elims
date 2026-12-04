@@ -11,6 +11,9 @@ language_standard: ASD-STE100 Issue 9
 ste_status: not-formally-verified
 related_prd: PRD-000
 related_decisions: []
+related_change_brief: docs/product/changes/CHANGE-000/brief.md
+policy_version: 1.5.0
+workflow_profile: critical
 ---
 
 ## Summary
@@ -49,6 +52,32 @@ related_decisions: []
 | --- | --- | --- | --- | --- |
 
 ## Verification plan
+
+### Minimum evidence contract
+
+| Evidence | Required | Specification rationale | Acceptance criteria |
+| --- | --- | --- | --- |
+| Focused tests | yes | | |
+| Regression tests | | | |
+| System validation | | | |
+| Browser validation | | | |
+| Security review | | | |
+| Migration validation | | | |
+| Rollback validation | | | |
+| Performance validation | | | |
+| Operational validation | | | |
+| Documentation review | | | |
+| Human acceptance | | | |
+
+The contract is the minimum computed from the linked change brief. The
+specification may strengthen it. A reduction requires a revised change brief
+and its recorded human profile exception; specification text alone cannot
+weaken the contract.
+
+### Acceptance-to-evidence mapping
+
+| Acceptance criterion | Evidence types | Environment or boundary | Required artifact |
+| --- | --- | --- | --- |
 
 ## Architecture questions
 

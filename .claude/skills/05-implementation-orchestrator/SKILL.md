@@ -47,6 +47,14 @@ Run `${CLAUDE_SKILL_DIR}/../shared/scripts/validate_workflow.py` against the
 source PRD, specification, issue plan, and existing traceability matrix. Treat
 any finding as an entry-gate failure; the script does not replace human approval.
 
+Require the leaf's policy version, workflow profile, evidence contract, retry
+budget, and exclusive ownership. In an AFK run, treat
+`artifacts/afk-delivery/<issue>/run-manifest.json` and its append-only
+`events.jsonl` as recovery state. Resume only when the issue, branch, base,
+policy, profile, risk, approved artifact hashes, and candidate head match. A
+blocked manifest requires a recorded human resolution; never delete or rewrite
+events to force a retry.
+
 ## Traceability ownership
 
 Create one bidirectional implementation traceability matrix from
@@ -98,6 +106,12 @@ every later one; do not apply them yourself. If the status is
 already `Implementation`, continue. If the status is any other value, return
 `implementation-blocked`. After a Chapter 6 or Chapter 8 rejection, the
 responsible chapter moves the issue back to `Implementation`.
+
+Before each phase attempt, record the checkpoint and attempt count. Enforce the
+leaf's retry budget. A restart skips only a phase whose successful verdict,
+report, and exact head are recorded in the manifest. Use idempotency keys for
+remote status, push, and pull-request operations; evidence that a command was
+planned is not evidence that a live mutation succeeded.
 
 ### 1. Red
 

@@ -162,8 +162,8 @@ then starts each chapter orchestrator in its own headless Claude Code session:
 
 ```text
 Ch.05 implementation -> Ch.06 verification and validation -> Ch.07 documentation
-  risk:low      -> Ready to merge -> merge workflow merges after CI
-  other risks   -> Ch.08 preparation -> ready-for-human-acceptance
+  eligible low-risk trivial/standard change -> Ready to merge -> CI -> merge
+  acceptance-required change -> Ch.08 preparation -> ready-for-human-acceptance
 ```
 
 The runner continues only when a chapter returns its success verdict. On any
@@ -186,6 +186,61 @@ Agents inside the run never push, open pull requests, or change Project status.
 The gate hook refuses those commands because no human answers a prompt. The
 runner applies them itself; `--publish` and the `rdy-to-implement` label are the
 human authorization. Logs and chapter reports are in `artifacts/afk-delivery/<issue>/`.
+
+Chapter 6 also writes `ISSUE-<number>-ch06.json` and
+`ISSUE-<number>-ch06-assessment.json` under `docs/product/traceability/`. The
+assessment checks the approved profile, current policy, verifier independence,
+candidate tree, required evidence, commands, artifacts, exceptions, and
+limitations. Only `high/pass` continues unattended. `medium/escalate` stops for
+an explicit human decision, while `low/block` stops for correction. A numeric
+confidence percentage is deliberately not used because the evidence categories
+are gates, not interchangeable weighted signals.
+
+Chapter 7 writes `ISSUE-<number>-ch07.json` and
+`ISSUE-<number>-ch07-assessment.json` in the same directory. The runner
+infers minimum reader-facing deliverables from the implementation paths and
+approved change factors. It binds the documentation to the Chapter 6 and final
+anchors, checks exact file coverage, requires distinct writer and reviewer
+identities plus validation commands, and rejects non-documentation changes. A
+`not-applicable` verdict is accepted only when no deliverable is inferred, no
+documentation file changed, and the receipt gives a reason.
+
+Chapter 8 uses a structured human-supplied receipt at
+`docs/product/traceability/ISSUE-<number>-acceptance.json`. It records the
+executor, time, environment, exact candidate commit, every scenario result,
+and durable evidence. `/accept` rejects legacy prose containing only the words
+`human-accepted`, a receipt for another commit, and missing or non-passing
+Chapter 6 or Chapter 7 assessments. A low-risk label waives this gate only for
+trivial or standard changes whose approved factors do not independently require
+human acceptance. CI and the merge workflow still recheck the exact PR head.
+
+### Recovery manifest
+
+Each delivery writes append-only events to
+`artifacts/afk-delivery/<issue>/events.jsonl` and derives
+`run-manifest.json` from them. The identity binds the issue, branch, base,
+policy version, workflow profile, risk, and approved artifact hashes. Chapter
+checkpoints additionally bind the candidate head and report.
+
+On restart, the runner skips only completed chapters whose identity and head
+still match. It also skips remote mutations with completed idempotency keys.
+Changed artifacts, branch, base, policy, profile, risk, or candidate head stop
+recovery. A blocked run requires a recorded human resolution; do not delete or
+edit manifest events to make it resumable. Each leaf's retry budget limits
+interrupted attempts before the runner blocks further execution.
+
+After resolving the reported cause, a human records that decision explicitly:
+
+```powershell
+py .claude/skills/shared/scripts/run_manifest.py resolve `
+  --directory artifacts/afk-delivery/<issue-number> `
+  --by "Release owner" `
+  --reason "Reviewed the blocker and corrected its external dependency"
+```
+
+The runner may then be started again. It must not invoke this resolution
+command itself, and dry-run or unpublished operations remain planned rather
+than being recorded as completed remote mutations.
 
 ## Workflows
 
@@ -227,7 +282,7 @@ prompts for the value and keeps it out of the shell history.
 | PRD approval | `/approve <PRD>` | — |
 | Definition approval | `/approve <specification> <ADR or assessment>` | Separate specification and architecture approvals |
 | Issue-plan approval | `/approve <issue plan>`, then `/github-issue-publisher` | One approval for each label wave |
-| Human acceptance (above `risk:low`) | `/acceptance-result-recorder`, then `/accept <pull request>` | Separate acceptance and manual merge |
+| Human acceptance (unless policy explicitly permits a low-risk waiver) | `/acceptance-result-recorder`, then `/accept <pull request>` | Separate acceptance and manual merge |
 
 `/next` prints the pending gate or the exact next command with resolved paths.
 `/status` shows the full report of `.claude/skills/shared/scripts/status.py`, the

@@ -15,13 +15,15 @@ record only an explicitly supplied result.
 
 Require Chapter 6 `verified-and-agent-validated`, Chapter 7
 `documentation-complete`, the exact candidate commit, the current draft pull
-request, and a complete traceability matrix. A `risk:low` leaf does not enter
-Chapter 8: after Chapter 7 the AFK delivery runner moves it to `Ready to merge`,
-and the merge workflow merges it when CI passes. Return
-`human-acceptance-not-required` for a `risk:low` leaf. The candidate commit must have the
-same review anchor as the final Chapter 7 anchor
+request, and a complete traceability matrix. Recompute
+`human_acceptance_required` from the risk, approved workflow profile, and
+change factors. When it is false, return `human-acceptance-not-required`; the
+AFK delivery runner handles the waiver after Chapter 7. The candidate commit
+must have the same review anchor as the final Chapter 7 anchor
 (`${CLAUDE_SKILL_DIR}/../shared/rules/review-anchor.md`). Return
-`human-acceptance-blocked` when any gate is missing.
+`human-acceptance-blocked` when any gate is missing. A `risk:low` label is not
+enough to waive acceptance: the approved profile and factors must also make
+human acceptance unnecessary under the versioned workflow policy.
 
 ## Workflow
 
@@ -39,6 +41,12 @@ the workflow environment.
    environment, and candidate commit the human must test.
 5. After a human supplies results, invoke `/acceptance-result-recorder` in a
    fresh context.
+   Require the structured receipt at
+   `docs/product/traceability/ISSUE-<GitHub-number>-acceptance.json` and validate
+   it with `../shared/scripts/merge_readiness.py --acceptance-issue <number>
+   --acceptance-commit <sha>`. The receipt must preserve the
+   human identity, execution time, environment, scenario results, evidence,
+   overall decision, and exact candidate commit.
 6. For `human-rejected`, route each defect to the responsible chapter and
    repeat every invalidated downstream gate before requesting a new human run.
    Plan the Project transition back to `Implementation` and apply it only with
@@ -56,7 +64,7 @@ blocker to acceptance.
 ## Completion report
 
 Return `human-accepted`, `human-rejected`, `human-blocked`,
-`human-acceptance-not-required` (risk:low only), or
+`human-acceptance-not-required` (policy-approved waiver only), or
 `ready-for-human-acceptance`. Include the plan revision, candidate commit,
 human-supplied evidence when available, traceability, pull-request state,
 Project state, defects, limitations, and next authorized action.

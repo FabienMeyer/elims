@@ -300,6 +300,11 @@ npm audit --prefix frontend --audit-level=high
 docker run --rm -v "${PWD}:/repo:ro" aquasec/trivy:0.76.2 fs /repo --severity HIGH,CRITICAL --exit-code 1 --scanners vuln,secret,misconfig
 
 docker run --rm -v "${PWD}:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
+
+uvx 'zizmor==1.32.0' --offline --format=plain .
+
+# OSV-Scanner is initially a non-blocking CI pilot. It scans resolved lockfiles
+# recursively through the pinned reusable workflow in security.yml.
 ```
 
 ## Infrastructure checks

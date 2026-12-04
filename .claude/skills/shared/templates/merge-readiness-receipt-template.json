@@ -1,0 +1,17 @@
+{
+  "policy_version": "1.5.0",
+  "issue": 0,
+  "candidate_commit": "HEAD_SHA",
+  "observed_head": "HEAD_SHA",
+  "risk": "high",
+  "workflow_profile": "significant",
+  "factors": [],
+  "ci_conclusion": "success",
+  "pull_request_draft": false,
+  "project_status": "Ready to merge",
+  "verification_confidence": "high",
+  "verification_action": "pass",
+  "documentation_action": "pass",
+  "unresolved_blockers": [],
+  "human_acceptance": null
+}

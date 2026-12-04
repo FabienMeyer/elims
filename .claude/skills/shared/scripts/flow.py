@@ -40,23 +40,26 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-READY_LABEL = "rdy-to-implement"
-MERGE_LABEL = "auto-merge"
 SCRIPTS = Path(__file__).resolve().parent
+SHARED = SCRIPTS.parent
+for import_root in (SCRIPTS, SHARED):
+    if str(import_root) not in sys.path:
+        sys.path.insert(0, str(import_root))
+
+from merge_readiness import valid_human_acceptance  # noqa: E402
+from workflow_policy import (  # noqa: E402
+    MERGE_LABEL,
+    POLICY_VERSION,
+    READY_LABEL,
+    TYPE_TO_BRANCH,
+    profile_name,
+    risk_label,
+)
+
 SKILLS = SCRIPTS.parents[1]
 PROJECT_SCRIPT = SKILLS / "06-verification-and-validation-orchestrator" / "scripts" / "github_project.py"
 GH = shutil.which("gh") or "gh"
 
-TYPE_TO_BRANCH = {
-    "feature": "feat",
-    "bug": "fix",
-    "refactor": "refactor",
-    "maintenance": "chore",
-    "documentation": "docs",
-    "security": "security",
-    "performance": "perf",
-    "migration": "migration",
-}
 STOPWORDS = frozenset({"a", "an", "the", "of", "to", "and", "or", "for", "with", "without", "on", "in", "by", "from"})
 
 
@@ -392,6 +395,7 @@ class PlanGraph:
     numbers: dict[str, int]
     tracking: set[str]
     depends: dict[str, list[str]]
+    ownership: dict[str, set[str]]
 
 
 def plan_graph(plan: Artifact) -> PlanGraph:
@@ -404,7 +408,12 @@ def plan_graph(plan: Artifact) -> PlanGraph:
             if len(row) > 4 and "type:tracking" in row[4]:
                 tracking.add(row[0])
     depends = {row[0]: expand_ids(row[1]) for row in table_rows(body, "Dependency order") if len(row) > 1}
-    return PlanGraph(plan, numbers, tracking, depends)
+    ownership = {
+        row[0]: {item.strip().lower() for item in row[1].split(",") if item.strip()}
+        for row in table_rows(body, "Parallel ownership")
+        if len(row) > 1
+    }
+    return PlanGraph(plan, numbers, tracking, depends, ownership)
 
 
 def published_plans(root: Path) -> list[PlanGraph]:
@@ -438,10 +447,19 @@ def resolve_leaf(root: Path, number: int, issue: dict[str, Any] | None = None) -
     if architecture is None:
         raise FlowError(f"{specs[0].ident}: no architecture result")
 
-    issue = issue or gh_json("issue", "view", str(number), "--json", "number,title,url,state,labels")
+    issue = issue or gh_json("issue", "view", str(number), "--json", "number,title,url,state,labels,body")
     labels = [label["name"] for label in issue.get("labels", [])]
     type_label = next((label.split(":", 1)[1] for label in labels if label.startswith("type:")), "feature")
-    risk = next((label.split(":", 1)[1] for label in labels if label.startswith("risk:")), "medium")
+    risk = risk_label(labels).removeprefix("risk:")
+    profile = profile_name(labels)
+    retry_match = re.search(r"^- \*\*Retry budget:\*\*\s*(\d+)\s*$", str(issue.get("body") or ""), re.MULTILINE)
+    retry_budget = int(retry_match.group(1)) if retry_match else 3
+    factors_match = re.search(r"^- \*\*Change factors:\*\*\s*(.+?)\s*$", str(issue.get("body") or ""), re.MULTILINE)
+    change_factors = (
+        [item.strip().strip("`") for item in factors_match.group(1).split(",") if item.strip()] if factors_match else []
+    )
+    if retry_budget < 1:
+        raise FlowError(f"#{number}: retry budget must be at least 1")
     scope_match = re.match(r"\[([a-z]+)\]", issue["title"])
     scope = scope_match.group(1) if scope_match else "repository"
     branch_type = TYPE_TO_BRANCH.get(type_label, "feat")
@@ -453,6 +471,10 @@ def resolve_leaf(root: Path, number: int, issue: dict[str, Any] | None = None) -
         "state": issue.get("state"),
         "ready": READY_LABEL in labels,
         "risk": risk,
+        "workflow_profile": profile,
+        "policy_version": POLICY_VERSION,
+        "retry_budget": retry_budget,
+        "change_factors": change_factors,
         "scope": scope,
         "type": branch_type,
         "branch": f"{branch_type}/{number}-{scope}-{slug(issue['title'])}"[:60].rstrip("-"),
@@ -464,8 +486,8 @@ def resolve_leaf(root: Path, number: int, issue: dict[str, Any] | None = None) -
 
 
 def eligible_wave(graph: PlanGraph, states: dict[int, dict[str, Any]]) -> list[int]:
-    """Return open leaves without the label whose dependencies are all closed as completed."""
-    eligible = []
+    """Return dependency-ready leaves with non-overlapping exclusive ownership."""
+    candidates: list[tuple[int, set[str]]] = []
     for local_id, number in graph.numbers.items():
         if local_id in graph.tracking:
             continue
@@ -474,8 +496,19 @@ def eligible_wave(graph: PlanGraph, states: dict[int, dict[str, Any]]) -> list[i
             continue
         deps = [graph.numbers[d] for d in graph.depends.get(local_id, []) if d in graph.numbers]
         if all(states.get(dep, {}).get("done") for dep in deps):
-            eligible.append(number)
-    return sorted(eligible)
+            resources = graph.ownership.get(local_id) or {"unknown"}
+            candidates.append((number, resources))
+
+    eligible = []
+    claimed: set[str] = set()
+    for number, resources in sorted(candidates):
+        if eligible and ("unknown" in resources or "unknown" in claimed):
+            continue
+        if claimed & resources:
+            continue
+        eligible.append(number)
+        claimed.update(resources)
+    return eligible
 
 
 def issue_states(numbers: list[int]) -> dict[int, dict[str, Any]]:
@@ -548,10 +581,15 @@ def project_config(root: Path) -> tuple[str, int, str]:
     return config.owner, config.number, config.repository
 
 
-def recorded_acceptance(root: Path, issue: int, url: str) -> Path | None:
-    for path in sorted((root / "docs" / "product" / "traceability").glob("*.md")):
-        text = path.read_text(encoding="utf-8")
-        if (url in text or re.search(rf"#{issue}\b", text)) and "human-accepted" in text:
+def recorded_acceptance(root: Path, issue: int, commit: str) -> Path | None:
+    directory = root / "docs" / "product" / "traceability"
+    for path in sorted(directory.glob(f"ISSUE-{issue}-acceptance.json")):
+        try:
+            receipt = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            continue
+        valid, _ = valid_human_acceptance(receipt, issue, commit)
+        if valid:
             return path
     return None
 
@@ -564,9 +602,19 @@ def accept(root: Path, pr: int, apply: bool) -> list[str]:
         raise FlowError(f"PR #{pr} is not an open ELIMS leaf pull request")
     issue = int(match.group(1))
     url = gh_json("issue", "view", str(issue), "--repo", repo, "--json", "url")["url"]
-    evidence = recorded_acceptance(root, issue, url)
+    evidence = recorded_acceptance(root, issue, data["headRefOid"])
     if evidence is None:
         raise FlowError(f"no recorded human-accepted result for #{issue}. Run /acceptance-result-recorder first.")
+    evidence_directory = root / "docs" / "product" / "traceability"
+    try:
+        verification = json.loads((evidence_directory / f"ISSUE-{issue}-ch06-assessment.json").read_text())
+        documentation = json.loads((evidence_directory / f"ISSUE-{issue}-ch07-assessment.json").read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        raise FlowError(f"missing or malformed merge-readiness evidence for #{issue}: {error}") from error
+    if verification.get("confidence") != "high" or verification.get("action") != "pass":
+        raise FlowError(f"#{issue}: Chapter 6 evidence is not high/pass")
+    if documentation.get("action") != "pass":
+        raise FlowError(f"#{issue}: Chapter 7 evidence is not pass")
     command = [
         sys.executable,
         str(SKILLS / "08-human-acceptance-orchestrator" / "scripts" / "github_acceptance.py"),

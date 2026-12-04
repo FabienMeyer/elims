@@ -13,17 +13,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { fetch-depth: 0 }
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with: { version: "0.13.7" }
+      - name: Report all GitHub Actions security findings offline
+        run: uvx 'zizmor==1.32.0' --offline --no-exit-codes --format=github .
+      - name: Block high-severity GitHub Actions findings
+        run: uvx 'zizmor==1.32.0' --offline --min-severity high --format=github .
       - run: uv audit
       - name: Scan repository history for secrets
         run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with: { node-version-file: frontend/.nvmrc }
       - run: npm audit --prefix frontend --audit-level=high
-      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
           version: v0.76.2
           scan-type: fs
@@ -31,3 +35,17 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
           scanners: vuln,secret,misconfig
+
+  osv-pilot:
+    name: OSV dependency pilot
+    permissions:
+      actions: read
+      contents: read
+    # yamllint disable-line rule:line-length
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932  # v2.7.1
+    with:
+      scan-args: |-
+        --recursive
+        ./
+      upload-sarif: false
+      fail-on-vuln: false

@@ -34,16 +34,18 @@ jobs:
             context: frontend
             dockerfile: frontend/Dockerfile
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ inputs.release-sha }}
+          persist-credentials: false
       - name: Select release target
         id: target
         env:
           COMPONENT: ${{ matrix.name }}
+          RELEASE_TAG: ${{ inputs.release-tag }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}-$COMPONENT"
-          tag="${{ inputs.release-tag }}"
+          tag="$RELEASE_TAG"
           [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]
           echo "ref=$image:$tag" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/build-scan-image

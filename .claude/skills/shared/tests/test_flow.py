@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -192,6 +193,17 @@ def test_issue_plan_gate_and_publication(repo: Path) -> None:
     assert flow.next_step(repo).command.startswith("/github-issue-publisher docs/product/issues/approved/")
 
 
+def test_consolidated_approval_records_the_bundle_in_one_call(repo: Path) -> None:
+    approve(repo, prd(repo))
+    spec, assessment = add_definition(repo)
+    plan = add_plan(repo, status="proposed", review="pass", published="pending")
+    approve(repo, spec, assessment, plan)
+    assert (repo / "docs/specifications/approved/SPEC-009-x.md").is_file()
+    assert flow.read_meta(assessment)["status"] == "approved"
+    assert flow.read_meta(repo / "docs/product/issues/approved/ISSUE-PLAN-005-x.md")["status"] == "approved"
+    assert flow.next_step(repo).command.startswith("/github-issue-publisher docs/product/issues/approved/")
+
+
 def test_waves_follow_completed_dependencies(repo: Path) -> None:
     graph = flow.plan_graph(flow.load(add_plan(repo)))
     assert graph.tracking == {"ISSUE-001"}
@@ -215,7 +227,13 @@ def leaf(repo: Path, risk: str) -> dict[str, object]:
         "title": "[utils] Write the events to standard output",
         "url": "https://github.com/owner/repo/issues/12",
         "state": "OPEN",
-        "labels": [{"name": "type:feature"}, {"name": f"risk:{risk}"}, {"name": "rdy-to-implement"}],
+        "body": "- **Change factors:** `internal-reversible`\n- **Retry budget:** 4",
+        "labels": [
+            {"name": "type:feature"},
+            {"name": f"risk:{risk}"},
+            {"name": "workflow:standard"},
+            {"name": "rdy-to-implement"},
+        ],
     }
     return flow.resolve_leaf(repo, 12, issue)
 
@@ -225,6 +243,8 @@ def test_resolve_leaf(repo: Path) -> None:
     assert data["branch"] == "feat/12-utils-write-events-standard-output"
     assert data["architecture"] == "docs/decisions/assessments/SPEC-009-assessment.md"
     assert data["local_id"] == "ISSUE-003"
+    assert data["change_factors"] == ["internal-reversible"]
+    assert data["retry_budget"] == 4
     with pytest.raises(flow.FlowError, match="tracking"):
         flow.resolve_leaf(repo, 10, {"title": "x", "url": "u", "labels": []})
 
@@ -240,6 +260,31 @@ def test_delivery_plan(repo: Path, risk: str, outcome: str, chapters: int) -> No
     assert result.startswith(outcome)
     assert sum("claude -p" in line for line in runner.log) == chapters
     assert any("auto-merge" in line for line in runner.log) is (risk == "low")
+
+
+def test_recorded_acceptance_requires_structured_exact_commit_receipt(repo: Path) -> None:
+    directory = repo / "docs/product/traceability"
+    directory.mkdir(parents=True, exist_ok=True)
+    receipt = {
+        "policy_version": flow.POLICY_VERSION,
+        "source": "human-supplied",
+        "issue": 12,
+        "candidate_commit": "head-1",
+        "executor": "release owner",
+        "executed_at": "2026-12-04T12:00:00Z",
+        "environment": "preview-12",
+        "outcome": "human-accepted",
+        "scenarios": [{"id": "H01", "result": "pass", "evidence": "capture"}],
+        "evidence": "acceptance/run-12",
+    }
+    path = directory / "ISSUE-12-acceptance.json"
+    path.write_text(json.dumps(receipt), encoding="utf-8")
+    assert flow.recorded_acceptance(repo, 12, "head-1") == path
+    assert flow.recorded_acceptance(repo, 12, "head-2") is None
+
+    (directory / "legacy.md").write_text("#12 human-accepted", encoding="utf-8")
+    path.unlink()
+    assert flow.recorded_acceptance(repo, 12, "head-1") is None
 
 
 def test_delivery_stops_on_blocked_chapter(repo: Path) -> None:

@@ -89,6 +89,7 @@ nav:
           - API: packages/elims-instruments/api.md
           - Changelog: packages/elims-instruments/changelog.md
   - Operations:
+      - Workflow reference: operations/workflow-reference.md
       - Command reference: operations/command-reference.md
       - Releases and GitHub packages: operations/releases.md
       - AFK implementation: operations/afk-implementation.md

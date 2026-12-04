@@ -25,11 +25,14 @@ import shlex
 import subprocess
 import sys
 from collections.abc import Iterator
+from pathlib import Path
 
-READY_LABEL = "rdy-to-implement"
-MERGE_LABEL = "auto-merge"
-GATE_LABELS = (READY_LABEL, MERGE_LABEL)
-DEFAULT_BRANCHES = frozenset({"main", "master"})
+SHARED = Path(__file__).resolve().parents[1]
+if str(SHARED) not in sys.path:
+    sys.path.insert(0, str(SHARED))
+
+from workflow_policy import DEFAULT_BRANCHES, GATE_LABELS, MERGE_LABEL, READY_LABEL  # noqa: E402
+
 MAX_NESTING = 3
 
 SHELL_WRAPPERS = frozenset({"bash", "sh", "zsh", "pwsh", "powershell", "cmd"})

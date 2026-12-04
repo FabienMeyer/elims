@@ -22,8 +22,14 @@ review, issue-label, verification, documentation, or acceptance gates.
 
 The human gates are: PRD approval, definition approval (the specification and
 its ADR or no-ADR assessment together), issue-plan approval (it authorizes every
-label wave), and human acceptance for leaves above `risk:low`. The human records
-approvals with `/approve` and acceptance with `/accept`. Never run either, or
+label wave), and human acceptance for leaves above `risk:low`. The standalone
+phase commands ask for each approval separately. `/product-workflow-orchestrator`
+asks for the PRD (when it is a draft), definition, and issue-plan approvals in
+one consolidated decision immediately before publication, together with the
+authorization of the previewed GitHub operations. In both paths the human
+records approvals with `/approve` and acceptance with `/accept`. For a
+consolidated decision, `/approve` a draft PRD first, then the specification,
+architecture result, and issue plan in one call. Never run either, or
 `flow.py approve --apply` or `flow.py accept --apply`, on your own initiative.
 `/next` shows the pending gate or the next command, and `/status` shows the
 full report (also kept in the pinned "ELIMS status" issue).

@@ -29,6 +29,7 @@ If an input or gate is missing, return `review-blocked` and identify it. Do not 
 Canonical resources:
 
 - Issue-plan template: `${CLAUDE_SKILL_DIR}/../shared/templates/issue-plan-template.md`
+- Workflow policy: `${CLAUDE_SKILL_DIR}/../shared/rules/workflow-policy.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
 - Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
 - Review convergence: `${CLAUDE_SKILL_DIR}/../shared/rules/review-convergence.md`
@@ -50,14 +51,20 @@ For each issue, check that:
 - its outcome, included scope, excluded scope, dependencies, constraints, completion criteria, and verification evidence agree with one another;
 - its title and body describe the same outcome;
 - its title, type, area, risk, impact, and workflow labels follow the canonical conventions;
+- its workflow profile is at least as strict as the approved package profile
+  and its risk is consistent with its factors and evidence contract;
 - every referenced requirement, acceptance criterion, and ADR constraint exists and is represented accurately;
 - completion criteria are atomic, observable, and sufficient to prove the defined outcome;
 - verification evidence covers success, relevant failure behavior, and applicable security, privacy, migration, rollout, documentation, and compatibility effects;
 - dependencies are necessary, correctly directed, and do not create a cycle;
+- exclusive resources and external boundaries are explicit; leaves in the same
+  dependency-ready wave do not overlap, and `unknown` ownership is serialized;
 - it does not duplicate, contradict, or silently absorb a sibling's scope;
 - its parent relationship is correct and its work contributes to the parent's defined outcome.
 - `rdy-to-implement` is absent from tracking issues, blocked leaves, and unresolved work. Treat it in the proposed plan as a planned publication label, not evidence that implementation is already authorized.
 - every implementation leaf intended for publication declares `rdy-to-implement`, and no plan text claims that the label is authoritative before review, human approval, and GitHub publication complete.
+- every leaf carries its applicable evidence contract, retry budget, human
+  gate, and expected evidence-receipt path;
 
 For each leaf, also check that it contains implementation work, passes every size-gate rule, can be delivered and verified independently, and is suitable for one focused change.
 
@@ -120,9 +127,11 @@ Return only a review report with:
 4. Acceptance-criteria coverage matrix showing the primary leaf and any supporting issues.
 5. ADR-constraint coverage matrix.
 6. Dependency-cycle and ordering result.
-7. Blocking findings with artifact, section, and evidence.
-8. Non-blocking findings and ASD-STE100-assisted language findings.
-9. Exact revision target and the questions the responsible shaper must reopen.
-10. Context report in the required shared format.
+7. Parallel-ownership conflict result and proposed safe waves.
+8. Workflow-profile, risk, and evidence-contract result for every leaf.
+9. Blocking findings with artifact, section, and evidence.
+10. Non-blocking findings and ASD-STE100-assisted language findings.
+11. Exact revision target and the questions the responsible shaper must reopen.
+12. Context report in the required shared format.
 
 Do not edit the issue plan, source artifacts, code, or external tracker. Do not invoke another skill or approve the hierarchy. Only a human can approve the reviewed issue plan.

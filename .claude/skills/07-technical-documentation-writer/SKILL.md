@@ -21,6 +21,10 @@ Require approved source artifacts, Chapter 6
 `verified-and-agent-validated` for the exact implementation, the final diff,
 repository documentation guidance, and the traceability matrix. Return
 `blocked` when the behavior or intended audience cannot be established.
+Require the caller's implementation anchor, implementation file list, approved
+change factors, and documentation receipt path. Derive the minimum deliverables
+with `../shared/scripts/assess_documentation.py`; do not omit an inferred
+surface without routing the contradiction to the orchestrator.
 Read `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md` before writing.
 Read `${CLAUDE_SKILL_DIR}/../shared/rules/claim-provenance.md`. When an
 illustration materially improves understanding, also read
@@ -61,3 +65,6 @@ Return exactly one verdict:
 
 Report files changed, audience and deliverable mapping, statements verified,
 commands and examples tested, skipped checks, limitations, and residual risks.
+Also report the writer identity, exact documentation file list, audience and
+deliverable coverage, validation commands, and final documentation anchor for
+the orchestrator's receipt.
