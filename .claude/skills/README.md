@@ -189,20 +189,22 @@ permissions:
   pull-requests: write
 ```
 
-Project operations may require a GitHub App token or a separate, narrowly
-scoped token. Store such a credential in GitHub, not in this repository:
+Project operations need a maintainer's token. The ELIMS workflows read it from
+the `ELIMS_AUTOMATION_TOKEN` secret; `docs/operations/afk-implementation.md`
+gives its type and scopes. A Project that a user account owns needs a personal
+access token (classic): a fine-grained token cannot access it. Store the token
+in GitHub, not in this repository:
 
 1. Open the repository on GitHub.
 2. Open **Settings**.
 3. Select **Secrets and variables**, then **Actions**.
-4. Create a repository secret such as `ELIMS_PROJECT_TOKEN`.
-5. Limit the token to the required repository and Project permissions.
+4. Create the repository secret `ELIMS_AUTOMATION_TOKEN`.
 
 Reference the secret only from a workflow environment or action input:
 
 ```yaml
 env:
-  GH_TOKEN: ${{ secrets.ELIMS_PROJECT_TOKEN }}
+  GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
 ```
 
 Use an organization-level secret when several repositories need the same
