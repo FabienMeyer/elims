@@ -203,11 +203,22 @@ workflow continues only in the repository that the file names. A fork or a copy
 of this repository does nothing until its own file names it. The scripts read
 the same file, so it is the only place that names the repository and Project.
 
-The workflows need the `ELIMS_AUTOMATION_TOKEN` secret (a maintainer's
-fine-grained token with contents, issues, pull requests, and Project access)
-and `CLAUDE_CODE_OAUTH_TOKEN` (created with `claude setup-token`). The runs use
-the owner's Claude plan and share its usage limits with interactive sessions. Events made with the token
-start the next workflow; events made with the default workflow token do not.
+The workflows need two repository secrets:
+
+- `ELIMS_AUTOMATION_TOKEN`: a maintainer's personal access token (classic)
+  with the `repo` and `project` scopes. The workflows read and update the
+  Project, and a fine-grained token cannot access a Project that a user
+  account owns. Add the `workflow` scope only if delivery runs must push
+  changes under `.github/workflows/`. The `repo` scope reaches every
+  repository of the maintainer, so give the token an expiration and renew the
+  secret before it expires. Events made with this token start the next
+  workflow; events made with the default workflow token do not.
+- `CLAUDE_CODE_OAUTH_TOKEN`: created with `claude setup-token`. Only
+  `ELIMS delivery` uses it. Its runs use the owner's Claude plan and share its
+  usage limits with interactive sessions.
+
+Set each secret with `gh secret set <name> --repo <owner>/<repository>`, which
+prompts for the value and keeps it out of the shell history.
 
 ## Human gates
 
