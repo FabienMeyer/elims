@@ -42,8 +42,9 @@ from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parent
 SHARED = SCRIPTS.parent
-if str(SHARED) not in sys.path:
-    sys.path.insert(0, str(SHARED))
+for import_root in (SCRIPTS, SHARED):
+    if str(import_root) not in sys.path:
+        sys.path.insert(0, str(import_root))
 
 from merge_readiness import valid_human_acceptance  # noqa: E402
 from workflow_policy import (  # noqa: E402

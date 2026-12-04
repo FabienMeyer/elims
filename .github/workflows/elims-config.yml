@@ -40,6 +40,8 @@ jobs:
           sparse-checkout: |
             .github/elims-project.yml
             .claude/skills/shared/scripts/flow.py
+            .claude/skills/shared/scripts/merge_readiness.py
+            .claude/skills/shared/workflow_policy.py
           sparse-checkout-cone-mode: false
 
       - name: Read .github/elims-project.yml
