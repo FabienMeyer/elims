@@ -31,9 +31,18 @@ production, or infrastructure changes.
 
 ## Durable evidence
 
+The [documentation structure](../structure.md) defines ownership, lifecycle
+directories, and the difference between planning artifacts and reader-facing
+component documentation.
+
 | Evidence | Location |
 | --- | --- |
 | Change brief and profile | `docs/product/changes/` |
+| Product requirement | `docs/product/requirements/<state>/` |
+| Cross-component specification | `docs/specifications/<state>/` |
+| System architecture decision | `docs/decisions/<state>/` |
+| Reviewed issue plan | `docs/product/issues/<state>/` |
+| Product workflow state | `docs/product/workflows/<PRD-ID>/workflow.md` |
 | Traceability matrix | `docs/product/traceability/` |
 | Chapter 6 receipt and assessment | `docs/product/traceability/ISSUE-<number>-ch06*.json` |
 | Required security receipt | `docs/product/traceability/ISSUE-<number>-security.json` |

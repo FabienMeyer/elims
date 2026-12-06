@@ -21,6 +21,30 @@ Wording preferences, speculative future flexibility, equivalent design
 preferences, and improvements without a concrete current impact are optional.
 They never prevent a pass or force another review cycle.
 
+## Finding classes and deferred work
+
+Classify each finding as `required` or `optional` before assigning severity.
+Severity communicates impact; the class controls the gate.
+
+- `critical`, `high`, and `medium` findings are required.
+- `low` findings are optional unless the evidence meets the materiality
+  threshold above. If it does, raise the severity to at least `medium` and
+  make the finding required.
+- A required finding must be corrected in the current work or explicitly
+  resolved by the applicable human decision gate.
+- An optional finding does not prevent a pass and does not trigger another
+  correction or review cycle.
+
+Record an optional finding as a deferred-work candidate only when it describes
+a concrete outcome, has current evidence, is outside the approved scope, and
+can be implemented without invalidating the reviewed work. Keep its source
+artifact and finding reference. It may become a separate, linked GitHub issue
+for future implementation after the normal issue review, approval, and
+publication authorization. Do not create or publish a GitHub issue merely
+because a reviewer mentioned an optional improvement. Discard wording
+preferences and speculative flexibility instead of filling the backlog with
+them.
+
 ## Adaptive depth
 
 Always check correctness, traceability, scope, and the applicable safety floor.
@@ -49,6 +73,11 @@ decisions or expand the target to unrelated cleanup.
 A repeated optional observation stays optional. A review passes when no
 required finding remains; optional findings and diagnostic drift do not create
 another mandatory loop.
+
+There is no fixed number of review loops. Perform one complete review. After a
+correction, re-review the prior required findings, changed material, and
+directly affected surfaces. Stop with `pass` as soon as no required finding
+remains.
 
 ## Circuit breaker
 

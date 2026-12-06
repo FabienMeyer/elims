@@ -41,6 +41,10 @@ Read these resources, all supplied artifacts, and only the repository documentat
 Apply the review-convergence rule. Use adaptive depth based on each issue's
 risk, and make only material findings required. Verify that assumption and risk
 items have an owner, resolution or reassessment step, and an appropriate leaf.
+Classify every finding as required or optional before assigning severity.
+Optional findings do not change an issue verdict. Mark only concrete,
+out-of-scope optional improvements as deferred-work candidates; this read-only
+review does not authorize or publish a separate GitHub issue.
 
 ## Review every non-main issue
 
@@ -130,7 +134,8 @@ Return only a review report with:
 7. Parallel-ownership conflict result and proposed safe waves.
 8. Workflow-profile, risk, and evidence-contract result for every leaf.
 9. Blocking findings with artifact, section, and evidence.
-10. Non-blocking findings and ASD-STE100-assisted language findings.
+10. Optional findings, concrete deferred-work candidates, and ASD-STE100-assisted
+    language findings.
 11. Exact revision target and the questions the responsible shaper must reopen.
 12. Context report in the required shared format.
 

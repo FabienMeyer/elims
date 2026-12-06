@@ -101,6 +101,13 @@ Report required findings first, ordered by severity:
 - `low`: an optional improvement that does not prevent approval.
 
 Every finding must include the affected file and line, evidence, impact, violated requirement or constraint when applicable, and the smallest responsible correction. Distinguish required corrections from optional improvements.
+Classify the finding before assigning severity. If a purported low finding
+meets the shared materiality threshold, classify it as required and raise it to
+at least `medium`. Optional low findings do not prevent a pass or trigger
+another review cycle. Mark an optional finding as a deferred-work candidate
+only when it is concrete, evidence-based, outside the approved leaf, and safe
+to implement independently. Do not create or publish GitHub issues from this
+read-only review.
 
 ## Verdict
 
@@ -114,7 +121,8 @@ Return a report containing:
 
 1. Verdict and concise rationale.
 2. Required findings in severity order.
-3. Optional improvements.
+3. Optional improvements, identifying concrete deferred-work candidates and
+   their source references.
 4. Bidirectional implementation traceability matrix result, including uncovered criteria and unsupported production changes.
 5. ADR and architecture-constraint coverage.
 6. Checks performed and their results.

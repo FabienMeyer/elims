@@ -281,7 +281,9 @@ def apply_approval(changes: list[Change], root: Path) -> list[str]:
     log = []
     for change in changes:
         source = change.artifact.path
-        source.write_text(set_frontmatter(source.read_text(encoding="utf-8"), change.fields), encoding="utf-8")
+        source.write_text(
+            set_frontmatter(source.read_text(encoding="utf-8"), change.fields), encoding="utf-8", newline="\n"
+        )
         log.append(f"approved {change.artifact.ident}: {', '.join(f'{k}={v}' for k, v in change.fields.items())}")
         if change.destination != source:
             old_rel = source.relative_to(root).as_posix()
@@ -295,7 +297,9 @@ def apply_approval(changes: list[Change], root: Path) -> list[str]:
             if moved.returncode != 0:
                 source.rename(change.destination)
             for path in references(root, source):
-                path.write_text(path.read_text(encoding="utf-8").replace(old_rel, new_rel), encoding="utf-8")
+                path.write_text(
+                    path.read_text(encoding="utf-8").replace(old_rel, new_rel), encoding="utf-8", newline="\n"
+                )
                 log.append(f"updated reference in {path.relative_to(root).as_posix()}")
             log.append(f"moved {old_rel} -> {new_rel}")
     return log
