@@ -5,7 +5,9 @@ on:
     types: [opened, reopened, synchronize]
 
 permissions:
-  contents: read
+  actions: read
+  contents: write
+  pull-requests: write
 
 concurrency:
   group: dependabot-auto-merge-${{ github.event.pull_request.number }}
