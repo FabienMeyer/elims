@@ -150,6 +150,16 @@ def test_moving_updates_references(repo: Path) -> None:
     assert "requirements/approved/PRD-007-x.md" in note.read_text(encoding="utf-8")
 
 
+def test_approval_writes_lf_line_endings(repo: Path) -> None:
+    draft = prd(repo)
+    draft.write_bytes(draft.read_bytes().replace(b"\r\n", b"\n"))
+    note = repo / "docs/notes.md"
+    note.write_bytes(b"See docs/product/requirements/draft/PRD-007-x.md.\n")
+    approve(repo, draft)
+    written = (repo / "docs/product/requirements/approved/PRD-007-x.md", note)
+    assert [path.name for path in written if b"\r\n" in path.read_bytes()] == []
+
+
 PLAN_BODY = """## Dependency order
 
 | Issue | Depends on | Reason |

@@ -3,20 +3,32 @@ hooks: [docs/hooks.py]
 theme:
   name: material
 nav:
-  - Home: index.md
-  - Product:
-      - Vision: product/vision.md
-      - Principles: product/principles.md
-      - Roadmap: product/roadmap.md
-  - Specifications:
-      - Overview: specifications/index.md
-  - Decisions:
-      - Overview: decisions/index.md
-  - Agents:
+  - README: index.md
+  - Configure:
+      - Overview: configure.md
+      - Command reference: operations/command-reference.md
+      - Development and checks: operations/development.md
+      - Deployment and recovery: operations/deployment.md
+      - Authentication: operations/authentication.md
+      - Observability: operations/observability.md
+  - Workflow:
+      - Overview: workflow.md
+      - Documentation structure: structure.md
+      - Workflow reference: operations/workflow-reference.md
       - Idea Shaper: agents/idea-shaper.md
-  - Architecture:
-      - Overview: architecture.md
-      - Components: components/index.md
+      - AFK implementation: operations/afk-implementation.md
+      - Releases: operations/releases.md
+  - Frontend:
+      - Overview: components/frontend/index.md
+      - Vision: components/frontend/product/vision.md
+      - Architecture: components/frontend/architecture.md
+      - Specifications: components/frontend/specifications/index.md
+      - Decisions: components/frontend/decisions/index.md
+      - Design system: components/frontend/design-system.md
+      - Accessibility: components/frontend/accessibility.md
+      - Configuration: components/frontend/configuration.md
+      - Development: components/frontend/development.md
+      - Testing: components/frontend/testing.md
   - Backend:
       - Overview: components/backend/index.md
       - Vision: components/backend/product/vision.md
@@ -29,20 +41,9 @@ nav:
       - Configuration: components/backend/configuration.md
       - Development: components/backend/development.md
       - Operations: components/backend/operations.md
-  - Frontend:
-      - Overview: components/frontend/index.md
-      - Vision: components/frontend/product/vision.md
-      - Architecture: components/frontend/architecture.md
-      - Specifications: components/frontend/specifications/index.md
-      - Decisions: components/frontend/decisions/index.md
-      - Design system: components/frontend/design-system.md
-      - Accessibility: components/frontend/accessibility.md
-      - Configuration: components/frontend/configuration.md
-      - Development: components/frontend/development.md
-      - Testing: components/frontend/testing.md
-  - Package architecture: packages/architecture.md
-  - Python packages:
+  - Packages:
       - Overview: packages/index.md
+      - Architecture: packages/architecture.md
       - elims-cli:
           - Overview: packages/elims-cli/index.md
           - Vision: packages/elims-cli/product/vision.md
@@ -88,17 +89,30 @@ nav:
           - Usage: packages/elims-instruments/usage.md
           - API: packages/elims-instruments/api.md
           - Changelog: packages/elims-instruments/changelog.md
-  - Operations:
-      - Workflow reference: operations/workflow-reference.md
-      - Command reference: operations/command-reference.md
-      - Releases and GitHub packages: operations/releases.md
-      - AFK implementation: operations/afk-implementation.md
-      - Development and checks: operations/development.md
-      - Deployment and recovery: operations/deployment.md
-      - Authentication: operations/authentication.md
-      - Observability: operations/observability.md
-  - Contributing:
-      - Issues and branches: contributing/issues-and-branches.md
+  - Project artifacts:
+      - Overview: project-artifacts.md
+      - Product:
+          - Overview: product/index.md
+          - Vision: product/vision.md
+          - Principles: product/principles.md
+          - Roadmap: product/roadmap.md
+          - Glossary: product/glossary.md
+      - PRDs:
+          - Overview: product/requirements/index.md
+      - Specifications:
+          - Overview: specifications/index.md
+      - ADRs:
+          - Overview: decisions/index.md
+      - Issue plans:
+          - Overview: product/issues/index.md
+          - Conventions: contributing/issues-and-branches.md
+      - Change briefs:
+          - Overview: product/changes/index.md
+      - Traceability: product/traceability/index.md
+      - System architecture:
+          - Overview: architecture.md
+          - Components: components/index.md
+  - Licenses: licenses.md
 
 plugins:
   - search

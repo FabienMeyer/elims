@@ -2,6 +2,10 @@
 
 Use this area for changes that affect multiple components or the whole product. A change isolated to one component belongs in that component's `docs/specifications/` directory.
 
+## Current specifications
+
+No system specification is currently active.
+
 ## Lifecycle
 
 1. Use `/specification-shaper` to create a document in `proposed/` from the canonical template in `.claude/skills/shared/templates/`.

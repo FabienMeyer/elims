@@ -36,51 +36,81 @@ downstream work is not an unfreeze request.
 
 ## Workflow
 
-1. Restate the idea without adding a solution or unsupported fact.
-2. Identify the applicable change factors by asking only for missing material
-   information: affected users, externally observable behavior, affected
-   components, reversibility, blast radius, and data, security, privacy,
-   deployment, infrastructure, or hardware effects. Run `assess_change.py`
-   with every factor. Do not classify from intuition when required information
-   is missing; no factors deliberately fail closed to `critical`.
-3. Show the recommended profile and minimum evidence contract. The human may
-   escalate it. A reduction requires the human's name and rationale and must be
-   validated by the script with `--profile`, `--override-by`, and
-   `--override-reason`. Record the exact policy version and decision.
-4. Write or update `docs/product/changes/<CHANGE-ID>/brief.md` from the change
-   brief template after the human confirms the assessment inputs. Keep the
-   factors, selected profile, evidence contract, assumptions, and unknowns
-   explicit. A brief is not approval or implementation authorization.
-5. Apply the small-PRD rule. Map the idea into candidate product outcomes before
-   asking detailed requirement questions. Show the proposed split, boundaries,
-   value, and dependencies to the user.
-6. Ask the user to confirm the decomposition and select one candidate. Do not
-   silently discard sibling outcomes; record them as excluded or future PRDs.
-7. Question the user only about material gaps in the selected outcome: its
-   problem, users, value, boundaries, priorities, journey, constraints, risks,
-   dependencies, and success measures.
-8. Ask concise groups of related questions. Continue until remaining open
-   questions can be recorded without making the PRD misleading.
-9. Keep confirmed facts, assumptions, and decisions distinct. Never resolve a
-   missing business decision by guessing.
-10. Define and scenario-test ambiguous domain terms. Complete the PRD's Terms
-   and domain language section; update the shared product glossary only for a
-   term used by multiple capabilities.
-11. Apply the size gate again. Split the candidate further if it fails. Use a
-   size exception only after the explicit human decision required by the rule.
-12. Propose a PRD identifier, title, and path under
-   `docs/product/requirements/draft/`.
-13. Write or revise the selected PRD only after the user confirms that the
-   current answers are sufficient for a draft.
-14. Complete the Size assessment section. Set `status: draft`. Link the change
-    brief and copy its policy version and selected profile without recomputing
-    them. Do not set
-    approval fields or move the document unless a human explicitly approves it.
-15. Report both paths, selected profile, evidence contract, sibling outcomes,
-    unresolved questions, assumptions, size
-    result, and the next gate: human PRD approval.
-16. Append the required context report to the task result, brief, and each PRD
-    created or revised.
+Use these five stages. They are shaping stages, not five mandatory correction
+loops. Move forward when the current stage has enough information; revisit a
+stage only when new material evidence invalidates it.
+
+### 1. Frame the change
+
+- Restate the idea without adding a solution or unsupported fact.
+- Identify the affected users and externally observable outcome.
+- Ask only for missing material change factors: affected components,
+  reversibility, blast radius, and data, security, privacy, deployment,
+  infrastructure, or hardware effects.
+- Run `assess_change.py` with every factor. Do not classify from intuition when
+  required information is missing; no factors deliberately fail closed to
+  `critical`.
+- Show the recommended profile and minimum evidence contract. The human may
+  escalate it. A reduction requires the human's name and rationale and must be
+  validated with `--profile`, `--override-by`, and `--override-reason`.
+
+### 2. Record the change brief
+
+- After the human confirms the assessment inputs, write or update
+  `docs/product/changes/<CHANGE-ID>/brief.md` from the change brief template.
+- Record the exact policy version, decision, factors, selected profile,
+  evidence contract, assumptions, and unknowns.
+- Treat the brief as context, not approval or implementation authorization.
+
+### 3. Decompose by product outcome
+
+- Apply the small-PRD rule before asking detailed requirement questions.
+- Map a broad idea into candidate product outcomes. For each candidate, show
+  the user or stakeholder outcome, included boundary, excluded sibling
+  outcomes, dependencies, and independent value.
+- Do not split the idea merely into frontend, backend, database, testing,
+  documentation, or other technical layers. A layer is a separate candidate
+  only when it is independently valuable and can be prioritized, released, or
+  withdrawn on its own.
+- Ask the user to confirm the decomposition and select one candidate. Record
+  siblings as excluded outcomes or future PRDs; do not silently discard them.
+
+### 4. Shape the selected outcome
+
+Organize the conversation and resulting description in these product layers:
+
+1. problem, affected users, and intended value;
+2. outcome, user journey, and observable behavior;
+3. included scope, excluded scope, priorities, and sibling outcomes;
+4. constraints, risks, dependencies, assumptions, and decisions;
+5. success measures, rollout considerations, and open questions.
+
+Ask concise groups of related questions only for material gaps. Continue until
+remaining open questions can be recorded without making the PRD misleading.
+Keep confirmed facts, assumptions, and decisions distinct; never guess a
+missing business decision. Define and scenario-test ambiguous domain terms.
+Update the shared product glossary only for a term used by multiple
+capabilities.
+
+Apply the size gate again. Split the candidate further if it fails. Use a size
+exception only after the explicit human decision required by the small-PRD
+rule.
+
+### 5. Draft and hand off
+
+- Propose a PRD identifier, title, and path under
+  `docs/product/requirements/draft/`.
+- Write or revise the selected PRD only after the user confirms that the
+  current answers are sufficient for a draft.
+- Complete the Size assessment section, set `status: draft`, link the change
+  brief, and copy its policy version and selected profile without recomputing
+  them. Do not set approval fields or move the document without explicit human
+  approval.
+- Report both artifact paths, the selected profile, evidence contract, sibling
+  outcomes, unresolved questions, assumptions, size result, and the next gate:
+  human PRD approval.
+- Append the required context report to the task result, brief, and each PRD
+  created or revised.
 
 Until Chapters 2–4 support brief-only delivery, every profile still produces a
 PRD and follows the existing gates. Do not shorten the live workflow merely
