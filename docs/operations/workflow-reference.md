@@ -16,6 +16,12 @@ status transitions, or minimum evidence.
 | 7. Documentation | Reviewed reader-facing documentation | Impact, freshness, and drift assessment | Required documentation findings |
 | 8. Acceptance | Accepted or explicitly waived candidate | Exact-commit acceptance and merge readiness | Human execution unless policy permits waiver |
 
+Hardware changes add two specialist passes to the same chapter gates:
+`/electronics-design-engineer` implements the approved KiCad/SPICE and
+manufacturing artifacts in Chapter 5, and `/electronics-verifier`
+independently checks datasheets, ERC/DRC, simulations, BOM, and fabrication
+outputs in Chapter 6. Hardware evidence cannot waive physical human acceptance.
+
 ## Automation boundary
 
 The AFK runner can execute Chapters 5–7 and prepare Chapter 8. It can continue

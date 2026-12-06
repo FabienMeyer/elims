@@ -33,6 +33,13 @@ Canonical resources:
 
 Read these files, the approved artifacts, existing relevant ADRs, and only the architecture documentation needed for the decision.
 
+For the `hardware` factor, read
+`${CLAUDE_SKILL_DIR}/../shared/rules/electronics-evidence.md`. Require the
+architecture result to identify electrical and mechanical constraints,
+datasheet provenance, editable design sources, simulation boundaries,
+manufacturing target, safety or compliance boundaries, and physical acceptance
+evidence. Route unresolved material choices to the human; do not invent them.
+
 For workflow policy `1.0.0` or later, require the specification's linked change
 brief and complete minimum evidence contract. Confirm that the brief, PRD, and
 specification name the same policy version and selected profile. Re-run the

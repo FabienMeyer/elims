@@ -10,7 +10,7 @@ related_specifications: [SPEC-000]
 related_decisions: []
 branch: null
 base_commit: null
-policy_version: 1.5.0
+policy_version: 1.6.0
 workflow_profile: critical
 run_manifest: artifacts/afk-delivery/ISSUE-NUMBER/run-manifest.json
 created: YYYY-MM-DD

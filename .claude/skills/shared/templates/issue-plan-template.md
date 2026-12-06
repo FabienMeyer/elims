@@ -18,7 +18,7 @@ language_standard: ASD-STE100 Issue 9
 ste_status: not-formally-verified
 planned_labels: []
 related_change_brief: docs/product/changes/CHANGE-000/brief.md
-policy_version: 1.5.0
+policy_version: 1.6.0
 workflow_profile: critical
 ---
 

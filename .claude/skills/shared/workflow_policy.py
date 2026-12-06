@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-POLICY_VERSION = "1.5.0"
+POLICY_VERSION = "1.6.0"
 READY_LABEL = "rdy-to-implement"
 MERGE_LABEL = "auto-merge"
 GATE_LABELS = (READY_LABEL, MERGE_LABEL)
@@ -177,6 +177,7 @@ class EvidenceContract:
     rollback_validation: bool
     performance_validation: bool
     operational_validation: bool
+    hardware_validation: bool
     documentation_review: bool
     human_acceptance: bool
 
@@ -198,6 +199,7 @@ def evidence_contract(profile: str, factors: list[str] | tuple[str, ...] | set[s
         rollback_validation=critical or bool(selected & {"deployment", "infrastructure", "migration", "production"}),
         performance_validation="performance" in selected,
         operational_validation=critical or bool(selected & {"deployment", "infrastructure", "production"}),
+        hardware_validation="hardware" in selected,
         documentation_review=profile != "trivial" or "documentation-only" in selected,
         human_acceptance=critical or significant or bool(selected & {"hardware", "user-interface"}),
     )
