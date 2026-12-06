@@ -22,6 +22,10 @@ for the production symbols and interfaces that the issue can change.
 Read `../shared/rules/claim-provenance.md` and label material impact-map edges.
 For a rendered frontend change, also read and apply
 `../shared/rules/frontend-quality.md`.
+For a `hardware` leaf or a change to KiCad, SPICE, BOM, or fabrication
+artifacts, invoke `/electronics-design-engineer` for that specialist portion
+and include its verdict and evidence in the Green report. A `blocked` specialist
+verdict blocks Green.
 
 Before changing code, confirm that:
 

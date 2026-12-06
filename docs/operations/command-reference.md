@@ -28,6 +28,26 @@ Start the Idea Shaper in the conversation:
 
 The skill asks about the idea and prepares a draft PRD for human review. See the [product definition workflow](../agents/idea-shaper.md) for the approval gates.
 
+For an approved hardware leaf, the implementation and verification
+orchestrators automatically route electronic design work through
+`/electronics-design-engineer` and `/electronics-verifier`. The reproducible
+checks use `kicad-cli` and the approved non-interactive SPICE simulator when
+available; record tool versions and treat missing required tools as blocked.
+The current Windows installation is KiCad 10 under
+`C:\Program Files\KiCad\10.0`; resolve `bin\kicad-cli.exe` there when it is not
+on `PATH`. Electronics sourcing prefers DigiKey, then Mouser. Manufacturing
+preparation targets PCBWay first and JLCPCB only as the fallback.
+Use `C:\Tools\ngspice\Spice64\bin\ngspice_con.exe` for local automated SPICE
+runs. The adjacent `ngspice.exe` is the GUI build; use the console executable
+with `-b -n` so batch execution returns a reliable exit code and log.
+
+The local `kicad` MCP provides placement and routing through
+`C:\Tools\kicad-mcp`, with FreeRouter 2.2.3 and portable Java 25 under
+`C:\Tools`. It is registered for this ELIMS project in Claude Code and in
+Codex. Restart the client after configuration changes so its KiCad tools are
+loaded. Serialize all board mutations, audit placement before routing, and run
+KiCad DRC plus human visual review after routing.
+
 ## Install dependencies
 
 ```powershell

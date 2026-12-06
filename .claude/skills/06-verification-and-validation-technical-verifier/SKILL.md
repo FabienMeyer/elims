@@ -17,6 +17,11 @@ Verify independently that one reviewed leaf issue was built correctly. Work in a
 
 Use `$ARGUMENTS` to locate the approved leaf issue, PRD, specification, ADR or no-ADR assessment, and optional persisted traceability matrix. Read the repository guidance and final diff.
 
+When the approved factors include `hardware` or the diff contains KiCad,
+SPICE, BOM, fabrication, or assembly artifacts, invoke `/electronics-verifier`
+in a separate fresh context for the same review anchor. Require `pass`; route
+`findings` to Chapter 5 and treat `blocked` as a blocked technical verdict.
+
 Require:
 
 1. Human-approved source artifacts and leaf issue.

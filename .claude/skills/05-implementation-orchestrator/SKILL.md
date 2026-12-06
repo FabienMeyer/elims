@@ -81,6 +81,12 @@ approved artifacts, repository guidance, the final diff, the review anchor, and
 the matrix path with the instruction to read only its Mapping and Reverse
 mapping sections. Withhold implementation rationale and prior conclusions.
 
+For a leaf with the `hardware` factor or electronic design artifacts, have
+`/implementation-engineer` delegate the specialist design work to
+`/electronics-design-engineer`. Record its datasheet, ERC, DRC, simulation,
+manufacturing, and physical-acceptance evidence in the matrix before code
+review. Its `blocked` verdict stops Chapter 5.
+
 Follow `${CLAUDE_SKILL_DIR}/../shared/rules/review-anchor.md`. Record the review
 anchor in the matrix before invoking `/code-reviewer`, and again after every
 production or test change.

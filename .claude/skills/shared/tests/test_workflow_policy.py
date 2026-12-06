@@ -113,6 +113,10 @@ def test_evidence_contract_strengthens_with_profile_and_factors() -> None:
     assert production_performance.operational_validation is True
     assert production_performance.rollback_validation is True
 
+    hardware = evidence_contract("critical", {"hardware"})
+    assert hardware.hardware_validation is True
+    assert hardware.human_acceptance is True
+
 
 def test_unknown_evidence_profile_fails_closed() -> None:
     contract = evidence_contract("unknown")

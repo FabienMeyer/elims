@@ -16,7 +16,7 @@ ste_status: not-formally-verified
 related_specifications: []
 related_prds: []
 related_change_brief: null
-policy_version: 1.5.0
+policy_version: 1.6.0
 workflow_profile: critical
 ---
 

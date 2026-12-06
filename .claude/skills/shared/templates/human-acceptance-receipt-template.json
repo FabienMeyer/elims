@@ -1,5 +1,5 @@
 {
-  "policy_version": "1.5.0",
+  "policy_version": "1.6.0",
   "issue": 0,
   "candidate_commit": "HEAD_SHA",
   "source": "human-supplied",

@@ -45,6 +45,10 @@ plan these steps and record the plan, but do not apply them.
 
 1. Move the issue to `Technical verification` when authorized.
 2. Invoke `/technical-verifier` in a fresh context.
+   When the evidence contract requires `hardware_validation`, also invoke
+   `/electronics-verifier` in a separate fresh context for the same anchor.
+   Its `findings` or `blocked` verdict prevents Chapter 6 from passing and must
+   be recorded under `hardware_validation` in the evidence receipt.
    When the evidence contract requires `security_review`, also invoke
    `/security-verifier` in a separate fresh context for the same anchor. A
    security `findings`, `blocked`, or `active-authorization-required` verdict
@@ -83,8 +87,8 @@ circuit breaker, to every correction route.
 
 Return `verified-and-agent-validated` only when `/technical-verifier` returns
 `pass` and `/system-validator` returns `pass` or justified `not-applicable` for
-the same final diff and review anchor, and every required security verification
-returns `pass`. Report the anchor, commands, scenario
+the same final diff and review anchor, and every required security and
+electronics verification returns `pass`. Report the anchor, commands, scenario
 evidence, defects and resolutions, traceability, draft pull-request state,
 Project state, skipped checks, limitations, residual risks, receipt path,
 confidence, and assessment action.
