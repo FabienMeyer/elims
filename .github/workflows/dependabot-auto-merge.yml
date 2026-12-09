@@ -1,7 +1,10 @@
 name: Dependabot auto-merge
 
+# `pull_request`, not `pull_request_target`: GitHub blocks `pull_request_target`
+# on public repositories by default. A workflow that Dependabot triggers can raise
+# its token with `permissions:`, so the merge step keeps its write access.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize]
 
 permissions:

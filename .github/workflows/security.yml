@@ -38,9 +38,12 @@ jobs:
 
   osv-pilot:
     name: OSV dependency pilot
+    # The reusable workflow's osv-scan job always requests security-events: write,
+    # even with upload-sarif: false. Without it, GitHub refuses to start the run.
     permissions:
       actions: read
       contents: read
+      security-events: write
     # yamllint disable-line rule:line-length
     uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932  # v2.7.1
     with:
