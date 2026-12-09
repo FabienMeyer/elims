@@ -13,7 +13,7 @@ related_decisions: [ADR-002]
 product_review: pass
 issue_review: pass
 github_repository: FabienMeyer/elims
-github_publication: pending
+github_publication: published
 language_standard: ASD-STE100 Issue 9
 ste_status: not-formally-verified
 planned_labels: [rdy-to-implement]
@@ -716,16 +716,21 @@ authorizes the reviewed plan, its publication, and every label wave.
 
 | Local identifier | GitHub issue | URL | Parent | Labels | Verification |
 | --- | --- | --- | --- | --- | --- |
-| ISSUE-PLAN-002 | pending | pending | None | type:tracking, area:database, area:backend, area:infrastructure, area:ci, area:documentation | pending |
-| ISSUE-201 | pending | pending | ISSUE-PLAN-002 | type:feature, area:database, risk:critical, workflow:critical, impact:security, rdy-to-implement | pending |
-| ISSUE-202 | pending | pending | ISSUE-PLAN-002 | type:feature, area:database, risk:medium, workflow:critical, impact:security, rdy-to-implement | pending |
-| ISSUE-203 | pending | pending | ISSUE-PLAN-002 | type:feature, area:database, risk:critical, workflow:critical, impact:security, rdy-to-implement | pending |
-| ISSUE-204 | pending | pending | ISSUE-PLAN-002 | type:feature, area:database, risk:critical, workflow:critical, impact:security, rdy-to-implement | pending |
-| ISSUE-205 | pending | pending | ISSUE-PLAN-002 | type:feature, area:database, risk:critical, workflow:critical, impact:security, rdy-to-implement | pending |
-| ISSUE-206 | pending | pending | ISSUE-PLAN-002 | type:feature, area:infrastructure, area:documentation, risk:high, workflow:critical, impact:operations, impact:security, rdy-to-implement | pending |
-| ISSUE-207 | pending | pending | ISSUE-PLAN-002 | type:feature, area:backend, risk:high, workflow:critical, impact:operations, impact:security, rdy-to-implement | pending |
-| ISSUE-208 | pending | pending | ISSUE-PLAN-002 | type:maintenance, area:ci, area:database, risk:medium, workflow:critical, rdy-to-implement | pending |
-| ISSUE-209 | pending | pending | ISSUE-PLAN-002 | type:documentation, area:documentation, area:database, risk:medium, workflow:critical, impact:documentation, impact:operations, rdy-to-implement | pending |
+| ISSUE-PLAN-002 | #87 | <https://github.com/FabienMeyer/elims/issues/87> | None | type:tracking, area:database, area:backend, area:infrastructure, area:ci, area:documentation | Verified 2026-12-09 |
+| ISSUE-201 | #88 | <https://github.com/FabienMeyer/elims/issues/88> | ISSUE-PLAN-002 | type:feature, area:database, risk:critical, workflow:critical, impact:security, rdy-to-implement | Verified 2026-12-09 |
+| ISSUE-202 | #89 | <https://github.com/FabienMeyer/elims/issues/89> | ISSUE-PLAN-002 | type:feature, area:database, risk:medium, workflow:critical, impact:security, rdy-to-implement | Verified 2026-12-09 |
+| ISSUE-203 | #90 | <https://github.com/FabienMeyer/elims/issues/90> | ISSUE-PLAN-002 | type:feature, area:database, risk:critical, workflow:critical, impact:security, rdy-to-implement | Verified 2026-12-09 |
+| ISSUE-204 | #91 | <https://github.com/FabienMeyer/elims/issues/91> | ISSUE-PLAN-002 | type:feature, area:database, risk:critical, workflow:critical, impact:security, rdy-to-implement | Verified 2026-12-09 |
+| ISSUE-205 | #92 | <https://github.com/FabienMeyer/elims/issues/92> | ISSUE-PLAN-002 | type:feature, area:database, risk:critical, workflow:critical, impact:security, rdy-to-implement | Verified 2026-12-09 |
+| ISSUE-206 | #93 | <https://github.com/FabienMeyer/elims/issues/93> | ISSUE-PLAN-002 | type:feature, area:infrastructure, area:documentation, risk:high, workflow:critical, impact:operations, impact:security, rdy-to-implement | Verified 2026-12-09 |
+| ISSUE-207 | #94 | <https://github.com/FabienMeyer/elims/issues/94> | ISSUE-PLAN-002 | type:feature, area:backend, risk:high, workflow:critical, impact:operations, impact:security, rdy-to-implement | Verified 2026-12-09 |
+| ISSUE-208 | #95 | <https://github.com/FabienMeyer/elims/issues/95> | ISSUE-PLAN-002 | type:maintenance, area:ci, area:database, risk:medium, workflow:critical, rdy-to-implement | Verified 2026-12-09 |
+| ISSUE-209 | #96 | <https://github.com/FabienMeyer/elims/issues/96> | ISSUE-PLAN-002 | type:documentation, area:documentation, area:database, risk:medium, workflow:critical, impact:documentation, impact:operations, rdy-to-implement | Verified 2026-12-09 |
+
+Published on 2026-12-09. A read-only check verified each title, stable
+marker, label set, open state, and parent relationship. The leaves have no
+`rdy-to-implement` yet. The label-wave workflow adds it to ISSUE-201 (#88) and
+ISSUE-206 (#93) when it runs after this table reaches `main`.
 
 Language: STE-assisted. ASD-STE100 compliance is not formally verified.
 
