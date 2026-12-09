@@ -470,6 +470,8 @@ None. On 2026-12-06, Fabien Meyer confirmed these items:
 On 2026-12-07, Fabien Meyer accepted these answers to the required findings of
 the product review:
 
+<!-- markdownlint-disable MD029 -- the numbers continue the list above; "item 11" refers to them -->
+
 9. **Invalid values (F-1).** An identifier, a state value, or a value of the
    wrong kind gives a validation failure. The capability does not convert
    values. The number 0 is not an identifier. It is not "not found".
@@ -482,6 +484,8 @@ the product review:
     The caller gets a failure that says so, and checks before it tries again.
     The same rule applies to a caller that is cancelled during a store. Found
     during architecture shaping.
+
+<!-- markdownlint-enable MD029 -->
 
 This revision also answers the optional findings O-1, O-3, O-4, and O-5. The
 definition approval confirms these changes: AC-39 and AC-40, the removed edge
