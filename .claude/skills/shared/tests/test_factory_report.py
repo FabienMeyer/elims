@@ -1,0 +1,98 @@
+"""Tests for the weekly factory report."""
+
+from __future__ import annotations
+
+import datetime as dt
+import importlib.util
+import json
+import sys
+from pathlib import Path
+from types import ModuleType
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "factory_report.py"
+
+
+def load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("factory_report_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+report = load()
+
+
+def comment(record: dict[str, object]) -> str:
+    return f"{report.MARKER}\n<details><summary>x</summary>\n\n```json\n{json.dumps(record)}\n```\n\n</details>\n"
+
+
+RECORDS = [
+    {
+        "issue": 7,
+        "outcome": "ready-to-merge (policy permits human-acceptance waiver)",
+        "duration_s": 1200,
+        "follow_ups": 2,
+        "finished": "2026-12-07T10:00:00Z",
+        "chapters": [
+            {"chapter": "ch05", "model": "opus", "duration_s": 600, "turns": 40, "rounds": 2, "output_tokens": 9000},
+            {"chapter": "ch07", "model": "sonnet", "duration_s": 120, "turns": 10, "output_tokens": 1000},
+        ],
+    },
+    {
+        "issue": 8,
+        "outcome": "ch06: verification-confidence-blocked",
+        "duration_s": 1800,
+        "finished": "2026-12-07T12:00:00Z",
+        "chapters": [{"chapter": "ch05", "model": "opus", "duration_s": 900, "turns": 60, "rounds": 4}],
+    },
+    {"issue": 9, "outcome": "ch05: session-transient", "duration_s": 60, "finished": "2026-12-08T00:00:00Z"},
+]
+
+
+def test_parse_comment_ignores_other_comments() -> None:
+    assert report.parse_comment(comment(RECORDS[0]))["issue"] == 7
+    assert report.parse_comment("Looks good") is None
+    assert report.parse_comment(report.MARKER + "\n```json\nnot json\n```") is None
+
+
+def test_aggregate_and_render() -> None:
+    summary = report.aggregate(RECORDS)
+    assert summary["outcomes"] == {
+        "merged automatically": 1,
+        "blocked": 1,
+        "transient stop (retried later)": 1,
+    }
+    assert summary["blocked"] == {"ch06: verification-confidence-blocked": 1}
+    assert summary["chapters"]["ch05"]["mean_rounds"] == 3
+    assert summary["chapters"]["ch05"]["median_minutes"] == 12.5
+    text = report.render(summary, dt.date(2026, 12, 1), {"in_delivery": 2, "follow_ups": 3, "lessons": 4})
+    assert "Most plan usage: **ch05**" in text
+    assert "| ch07 | 1 | 2.0 | 10 | n/a |" in text
+    assert "(`rdy-to-implement`): 2" in text
+
+
+def test_collect_reads_metrics_comments_since_the_date() -> None:
+    old = {**RECORDS[0], "finished": "2026-11-01T00:00:00Z"}
+
+    def gh(command: list[str]) -> str:
+        if "search/issues" in command:
+            return "[7]"
+        return json.dumps([comment(RECORDS[0]), "unrelated", comment(old)])
+
+    records = report.collect(gh, "o/r", dt.date(2026, 12, 1))
+    assert [r["finished"] for r in records] == ["2026-12-07T10:00:00Z"]
+
+
+def test_publish_replaces_the_existing_issue(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+    body = tmp_path / "body.md"
+    body.write_text("report", encoding="utf-8")
+
+    def gh(command: list[str]) -> str:
+        calls.append(command)
+        return "42\n" if command[:3] == ["gh", "issue", "list"] else ""
+
+    assert report.publish(gh, "o/r", body) == "42"
+    assert calls[-1][:4] == ["gh", "issue", "edit", "42"]

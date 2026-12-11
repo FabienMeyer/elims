@@ -97,17 +97,16 @@ Report required findings first, ordered by severity:
 
 - `critical`: unsafe to deliver because of data loss, security exposure, or systemic failure;
 - `high`: incorrect approved behavior or a material architecture violation;
-- `medium`: a real defect, uncovered failure path, or maintainability problem that must be corrected in this issue;
-- `low`: an optional improvement that does not prevent approval.
+- `medium`: a real defect or uncovered failure path in approved behavior that must be corrected in this issue;
+- `low`: a follow-up or optional improvement that does not prevent approval.
 
 Every finding must include the affected file and line, evidence, impact, violated requirement or constraint when applicable, and the smallest responsible correction. Distinguish required corrections from optional improvements.
 Classify the finding before assigning severity. If a purported low finding
 meets the shared materiality threshold, classify it as required and raise it to
-at least `medium`. Optional low findings do not prevent a pass or trigger
-another review cycle. Mark an optional finding as a deferred-work candidate
-only when it is concrete, evidence-based, outside the approved leaf, and safe
-to implement independently. Do not create or publish GitHub issues from this
-read-only review.
+at least `medium`. Follow-up and optional low findings do not prevent a pass or
+trigger another review cycle. Report concrete, evidence-based improvements as
+follow-ups; the runner or the human opens their issues. Do not create or
+publish GitHub issues from this read-only review.
 
 ## Verdict
 
@@ -121,8 +120,7 @@ Return a report containing:
 
 1. Verdict and concise rationale.
 2. Required findings in severity order.
-3. Optional improvements, identifying concrete deferred-work candidates and
-   their source references.
+3. Follow-ups in one `elims-follow-up` block, and the patterns of required findings in one `elims-observation` block (review-convergence rule). Optional observations may follow in one short list.
 4. Bidirectional implementation traceability matrix result, including uncovered criteria and unsupported production changes.
 5. ADR and architecture-constraint coverage.
 6. Checks performed and their results.

@@ -59,3 +59,76 @@ def test_terminal_delivery_resumes_without_repeating_chapters(tmp_path: Path) ->
     assert afk.deliver(args, resumed, data, ("owner", 1, "o/r")) == "ready-for-human-acceptance"
     assert not any("claude -p" in line for line in resumed.log)
     assert any("resumed terminal outcome" in line for line in resumed.log)
+
+
+def test_chapter_model_and_session_metrics(monkeypatch: object) -> None:
+    import json
+
+    import pytest
+
+    assert isinstance(monkeypatch, pytest.MonkeyPatch)
+    monkeypatch.setenv("ELIMS_AFK_MODEL_CH07", "sonnet")
+    assert afk.chapter_model("ch07", "opus") == "sonnet"
+    assert afk.chapter_model("ch05", "opus") == "opus"
+    assert afk.chapter_model("ch05", None) is None
+    stream = json.dumps(
+        {
+            "type": "result",
+            "duration_ms": 61500,
+            "num_turns": 42,
+            "result": "Done.\nROUNDS: 2\nVERDICT: implementation-complete",
+            "usage": {
+                "input_tokens": 10,
+                "cache_creation_input_tokens": 5,
+                "cache_read_input_tokens": 900,
+                "output_tokens": 70,
+            },
+        }
+    )
+    metrics = afk.session_metrics(stream, "ch05", "opus")
+    assert metrics == {
+        "chapter": "ch05",
+        "model": "opus",
+        "duration_s": 62,
+        "turns": 42,
+        "input_tokens": 15,
+        "cached_tokens": 900,
+        "output_tokens": 70,
+        "rounds": 2,
+    }
+
+
+def test_report_metrics_posts_one_comment(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def execute(command: list[str], cwd: Path) -> object:
+        calls.append(command)
+        return argparse.Namespace(returncode=0, stdout="", stderr="")
+
+    runner = afk.Runner(root=tmp_path, publish=True, dry_run=False, log_dir=tmp_path / "logs", execute=execute)  # type: ignore[arg-type]
+    runner.metrics = [{"chapter": "ch05", "verdict": "implementation-complete", "duration_s": 60}]
+    record = afk.report_metrics(runner, {"issue": 7, "risk": "low"}, "o/r", "ready-to-merge", 600, 2)
+    assert record["follow_ups"] == 2 and record["chapters"][0]["chapter"] == "ch05"
+    body = (tmp_path / "logs" / "metrics.md").read_text(encoding="utf-8")
+    assert body.startswith(afk.METRICS_MARKER) and '"outcome": "ready-to-merge"' in body
+    assert [c[:3] for c in calls] == [["gh", "issue", "comment"]]
+
+
+def test_audit_blocks_a_risky_agent_decision(tmp_path: Path) -> None:
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "ch05-report.md").write_text(
+        "[AGENT-DECISION] D-1: Library for SCPI\n- Options: a; b\n- Choice: Add a new dependency on pyvisa\n"
+        "- Reason: common\n- Reversal: remove it\n\nVERDICT: implementation-complete\n",
+        encoding="utf-8",
+    )
+
+    def execute(command: list[str], cwd: Path) -> object:
+        return argparse.Namespace(returncode=0, stdout="", stderr="")
+
+    runner = afk.Runner(root=tmp_path, publish=True, dry_run=False, log_dir=logs, execute=execute)  # type: ignore[arg-type]
+    violation = afk.audit_chapter(runner, "ch05", "abc")
+    assert violation is not None and violation.verdict() == "risky-agent-decision: D-1"
+    runner.metrics = [{"chapter": "ch05", "rounds": 7}]
+    (logs / "ch05-report.md").write_text("VERDICT: implementation-complete\n", encoding="utf-8")
+    assert afk.audit_chapter(runner, "ch05", "abc").kind == "round-limit-exceeded"  # type: ignore[union-attr]

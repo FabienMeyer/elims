@@ -1,0 +1,105 @@
+name: ELIMS planning
+
+# The owner approves the PRD and then the definition (the specification with its
+# ADR or no-ADR assessment). When that approved package reaches main, this
+# workflow runs Chapters 3 and 4 unattended: product review, issue shaping,
+# independent issue review, the policy approval of the reviewed plan (its basis
+# is the human definition approval), GitHub issue publication, and the merge of
+# the plan pull request. The plan on main starts the label-wave workflow.
+#
+# A decision that the agents may not take alone opens an issue labelled
+# `elims-planning`. Answer it in a comment. The hourly label-wave run finds the
+# answer and starts this workflow again (or start it by hand for that PRD); the
+# runner gives every maintainer comment of the issue to the next session.
+#
+# Required secrets: CLAUDE_CODE_OAUTH_TOKEN and ELIMS_AUTOMATION_TOKEN (see
+# elims-delivery.yml). Optional variables: CLAUDE_CODE_VERSION, ELIMS_AFK_PERMISSION_MODE,
+# ELIMS_AFK_MODEL, and ELIMS_AFK_MODEL_PLANNING (model of the planning sessions).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/product/requirements/approved/**
+      - docs/specifications/approved/**
+      - docs/decisions/accepted/**
+      - docs/decisions/assessments/**
+  workflow_dispatch:
+    inputs:
+      prd:
+        description: PRD identifier to plan (empty plans every waiting package)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elims-planning
+  cancel-in-progress: false
+
+jobs:
+  config:
+    uses: ./.github/workflows/elims-config.yml
+
+  plan:
+    needs: config
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Verify that a maintainer started the run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SENDER: ${{ github.event.sender.login || github.actor }}
+        run: |
+          permission="$(gh api "repos/$REPOSITORY/collaborators/$SENDER/permission" --jq .permission)"
+          case "$permission" in
+            admin|maintain|write) echo "$SENDER has $permission permission." ;;
+            *) echo "$SENDER has '$permission' permission. Only maintainers can start planning."; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with: { version: "0.13.7" }
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with: { node-version: "24" }
+
+      - name: Install Claude Code
+        env:
+          VERSION: ${{ vars.CLAUDE_CODE_VERSION || 'latest' }}
+        run: npm install --global "@anthropic-ai/claude-code@$VERSION"
+
+      - name: Configure Git
+        run: |
+          git config user.name "ELIMS planning runner"
+          git config user.email "elims-planning@users.noreply.github.com"
+
+      - name: Plan and publish
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          ELIMS_AFK_PERMISSION_MODE: ${{ vars.ELIMS_AFK_PERMISSION_MODE || 'auto' }}
+          ELIMS_AFK_MODEL: ${{ vars.ELIMS_AFK_MODEL }}
+          ELIMS_AFK_MODEL_PLANNING: ${{ vars.ELIMS_AFK_MODEL_PLANNING }}
+          ELIMS_NOTIFY: "0"
+          PRD: ${{ inputs.prd }}
+        run: |
+          args=(--publish)
+          if [ -n "$PRD" ]; then args+=(--prd "$PRD"); fi
+          uv run python .claude/skills/shared/scripts/afk_planning.py "${args[@]}"
+
+      - name: Keep the session logs and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: elims-planning-${{ github.run_id }}
+          path: artifacts/afk-planning/
+          retention-days: 30
+          if-no-files-found: ignore

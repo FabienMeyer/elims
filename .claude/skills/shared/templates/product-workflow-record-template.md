@@ -3,7 +3,7 @@ id: WORKFLOW-PRD-000
 status: shaping
 related_prd: docs/product/requirements/draft/PRD-000-example.md
 change_brief: docs/product/changes/CHANGE-000/brief.md
-policy_version: 1.6.0
+policy_version: 1.8.0
 workflow_profile: critical
 specification: null
 architecture_result: null
@@ -24,7 +24,7 @@ remain authoritative in their canonical directories.
 
 | Phase | Artifact or evidence | State | Latest result |
 | --- | --- | --- | --- |
-| Assessment | `docs/product/changes/CHANGE-000/brief.md` | complete | `critical` under policy `1.6.0` |
+| Assessment | `docs/product/changes/CHANGE-000/brief.md` | complete | `critical` under policy `1.8.0` |
 | PRD | `docs/product/requirements/draft/PRD-000-example.md` | review-ready | |
 | Specification | | pending | |
 | Architecture | | pending | |

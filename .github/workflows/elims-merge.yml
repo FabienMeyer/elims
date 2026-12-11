@@ -1,10 +1,19 @@
 name: ELIMS merge
 
-# The `auto-merge` label marks an accepted leaf pull request:
-# - `/accept <pr>` adds it after a recorded human-accepted result, or
-# - the delivery runner adds it to a `risk:low` leaf after Chapter 7.
-# Both first move the issue to `Ready to merge`. This workflow checks that state,
-# waits for CI on the exact head commit, and squash-merges.
+# The `auto-merge` label marks a pull request that may merge:
+# - a leaf pull request: the delivery runner adds it after Chapter 7 in feature
+#   mode (the leaf merges into the plan's integration branch) or to a waived
+#   `risk:low` leaf in leaf mode; `/accept <pr>` adds it after a recorded
+#   human-accepted result in leaf mode. Each first moves the issue to
+#   `Ready to merge`. The workflow squash-merges, and closes the leaf issue
+#   itself when the base is an integration branch (closing keywords only work
+#   on main).
+# - a feature pull request (head `integration/<tracking>-<slug>`, base main):
+#   `/accept <pr>` adds it after the recorded feature acceptance, or the feature
+#   runner adds it when no acceptance is required. Every leaf of the plan must be
+#   completed. The workflow merges with a merge commit so that Release Please
+#   reads each leaf commit.
+# The workflow waits for CI on the exact head commit before it merges.
 #
 # Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml). The merge uses it
 # so that the push to main starts the release workflow.
@@ -41,6 +50,7 @@ jobs:
         with: { version: "0.13.7" }
 
       - name: Check the maintainer, the pull request, and the Project status
+        id: check
         env:
           GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
           REPOSITORY: ${{ needs.config.outputs.repository }}
@@ -49,24 +59,34 @@ jobs:
           SENDER: ${{ github.event.sender.login }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          BASE: ${{ github.event.pull_request.base.ref }}
         run: |
           permission="$(gh api "repos/$REPOSITORY/collaborators/$SENDER/permission" --jq .permission)"
           case "$permission" in admin|maintain|write) ;; *) echo "$SENDER cannot accept for merge."; exit 1 ;; esac
           [ "$DRAFT" = "false" ] || { echo "The pull request is still a draft."; exit 1; }
           issue="$(printf '%s' "$BRANCH" | sed -nE 's#^[a-z]+/([0-9]+)-.*#\1#p')"
           [ -n "$issue" ] || { echo "Branch $BRANCH is not an ELIMS leaf branch."; exit 1; }
+          echo "issue=$issue" >> "$GITHUB_OUTPUT"
+          if [[ "$BRANCH" == integration/* ]]; then
+            [ "$BASE" = "main" ] || { echo "A feature pull request must target main."; exit 1; }
+            uv run --no-project --python 3.13 python .claude/skills/shared/scripts/flow.py feature-check --tracking "$issue"
+            echo "method=merge" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "method=squash" >> "$GITHUB_OUTPUT"
           url="$(gh issue view "$issue" --repo "$REPOSITORY" --json url --jq .url)"
           status="$(uv run --no-project --python 3.13 python \
             .claude/skills/06-verification-and-validation-orchestrator/scripts/github_project.py \
             --owner "$PROJECT_OWNER" --project "$PROJECT_NUMBER" --url "$url" | python3 -c 'import json,sys; print(json.load(sys.stdin)["current"])')"
           [ "$status" = "Ready to merge" ] || { echo "Issue #$issue is '$status', not 'Ready to merge'."; exit 1; }
 
-      - name: Wait for CI and squash-merge
+      - name: Wait for CI and merge
         env:
           GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           REPOSITORY: ${{ needs.config.outputs.repository }}
+          METHOD: ${{ steps.check.outputs.method }}
         run: |
           for attempt in {1..70}; do
             conclusion="$(
@@ -79,7 +99,7 @@ jobs:
 
             case "$conclusion" in
               success)
-                gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+                gh pr merge "--$METHOD" --match-head-commit "$HEAD_SHA" "$PR_URL"
                 exit 0
                 ;;
               failure|cancelled|timed_out|action_required|stale)
@@ -94,3 +114,13 @@ jobs:
 
           echo "Timed out waiting for CI to complete for $HEAD_SHA."
           exit 1
+
+      - name: Close the leaf merged into an integration branch
+        if: startsWith(github.event.pull_request.base.ref, 'integration/')
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          REPOSITORY: ${{ needs.config.outputs.repository }}
+          ISSUE: ${{ steps.check.outputs.issue }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh issue close "$ISSUE" --repo "$REPOSITORY" --reason completed --comment "Merged into \`$BASE\` by $PR_URL."

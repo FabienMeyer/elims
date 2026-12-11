@@ -37,7 +37,11 @@ the implementation author's calculations or source interpretations.
 4. Inspect placement and routing, stack-up assumptions, clearances, creepage,
    current paths, return paths, thermal paths, planes, connectors, polarity,
    courtyards, assembly constraints, and DRC findings.
-5. Rerun applicable `kicad-cli` and SPICE checks with recorded versions. Review
+5. Rerun the kicad-happy analysis independently and compare it with the
+   `KiCad design review` workflow artifact for the same revision. Confirm each
+   computed value it reports against the schematic and the datasheet before
+   using it as evidence. Rerun applicable `kicad-cli` and SPICE checks with
+   recorded versions. Review
    model provenance and exercise approved nominal, corner, startup, and fault
    cases. Distinguish simulated evidence from physical evidence.
 6. Regenerate or compare BOM, Gerber, drill, placement, and preview outputs with
@@ -47,7 +51,9 @@ the implementation author's calculations or source interpretations.
    vendor rule set, or specialist compliance review. These remain limitations
    or human-acceptance work; never simulate their completion.
 
-Report findings using the severity definitions in the shared electronics rule.
+Report findings using the severity definitions in the shared electronics rule,
+with follow-ups and observation patterns in the blocks of
+`../shared/rules/review-convergence.md`.
 Every finding must cite the affected artifact and location, supporting evidence,
 impact, violated requirement or component limit, and smallest responsible
 correction.

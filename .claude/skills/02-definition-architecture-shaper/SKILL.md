@@ -30,6 +30,8 @@ Canonical resources:
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
 - Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
 - Claim provenance: `${CLAUDE_SKILL_DIR}/../shared/rules/claim-provenance.md`
+- Autonomous decisions: `${CLAUDE_SKILL_DIR}/../shared/rules/autonomous-decisions.md`
+- Lessons: `.claude/learning/lessons.md`
 
 Read these files, the approved artifacts, existing relevant ADRs, and only the architecture documentation needed for the decision.
 
@@ -59,12 +61,17 @@ Do not create an ADR for routine implementation detail or a decision already gov
    Tag material repository and dependency claims as extracted, inferred, or
    unverified. Verify inferred cross-cutting dependencies in source before they
    become decision premises.
-2. If no ADR is required, question the user about any uncertain classification. After confirmation, write a short assessment under `docs/decisions/assessments/` using `product-requirements-document-assessment-template.md` from the canonical resources.
-3. If an ADR is required, question the user about context, constraints,
-   decision drivers, viable alternatives, tradeoffs, consequences,
-   reversibility, compatibility, security, operations, migration, rollback,
-   failure containment, recovery, observability, and verification.
-4. Do not select an alternative when the human has not made the material decision.
+2. If no ADR is required, write a short assessment under `docs/decisions/assessments/` using `product-requirements-document-assessment-template.md` from the canonical resources. Record the classification as `[AGENT-DECISION]` when it follows accepted ADRs; ask the human only when the classification itself is uncertain and the decision would be risky under the autonomous-decision rule.
+3. If an ADR is required, work through context, constraints, decision drivers,
+   viable alternatives, tradeoffs, consequences, reversibility, compatibility,
+   security, operations, migration, rollback, failure containment, recovery,
+   observability, and verification. Name a recommended alternative for each
+   decision.
+4. Select the recommended alternative yourself, as `[AGENT-DECISION]` in the
+   ADR, only when the decision is not risky under the autonomous-decision rule,
+   for example when it reuses the current stack and an accepted ADR. Otherwise
+   ask the human, in one grouped message with your recommendation, and do not
+   select it.
 5. Propose an ADR identifier, title, and path under `docs/decisions/proposed/`.
 6. For either result, map every required evidence type to the architectural
    support, accepted constraint, existing decision, or routine boundary that

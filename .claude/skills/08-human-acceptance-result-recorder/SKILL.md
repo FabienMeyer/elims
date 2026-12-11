@@ -24,6 +24,12 @@ Return `blocked` when the submission is incomplete, internally inconsistent,
 or refers to a different commit. Never fill gaps from agent QA, CI, code,
 conversation context, or intuition.
 
+For a hardware leaf, require the bench record
+(`../shared/templates/hardware-bench-acceptance-template.md`) filled and signed
+by the human, with calibrated equipment for every measured limit; return
+`blocked` when a measured value, a calibration date, or the signature is
+missing. Reference it as the evidence of each hardware scenario.
+
 Use `../shared/templates/human-acceptance-receipt-template.json`. Write the
 structured result to
 `docs/product/traceability/ISSUE-<GitHub-number>-acceptance.json`. Set

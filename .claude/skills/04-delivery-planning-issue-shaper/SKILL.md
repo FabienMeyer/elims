@@ -57,8 +57,14 @@ explicit human unfreeze decision.
    plan to accept a new risk implicitly.
 8. Apply the size gate to every leaf issue. Split any issue that fails before presenting the plan.
 9. Declare exactly one `workflow:<profile>` label and one risk label on every
-   leaf, copying the approved package profile unless a stricter leaf-specific
-   profile is required. Declare `rdy-to-implement` as a planned label on every
+   leaf. Give each leaf only the change factors of the approved change brief
+   that its own scope touches (a documentation leaf of a security change is
+   not itself a security change), plus any stricter factor that its own scope
+   introduces. Derive the leaf profile with `recommend_profile` from those
+   factors and choose the risk from them. Record the factors in the leaf body
+   as `- **Change factors:** ...`. The package profile still governs the
+   feature acceptance of the whole plan, so a lighter leaf profile does not
+   remove the human gate. Declare `rdy-to-implement` as a planned label on every
    implementation leaf intended for publication. Leave it off tracking-only,
    blocked, and unresolved issues. A planned label in the local plan does not
    make a leaf eligible; eligibility begins only when
@@ -68,7 +74,7 @@ explicit human unfreeze decision.
 10. Write the proposed plan under `docs/product/issues/proposed/` from `issue-plan-template.md` after the user confirms the decomposition is ready for a draft.
 11. Present the hierarchy, traceability matrix, dependencies, labels, and all issue bodies for review.
 12. Invoke `/issue-reviewer` in a fresh context with the proposed issue plan, approved specification, and ADR or architecture-assessment paths.
-13. Resolve required `revise-issue-plan` findings and repeat independent review until it passes. Optional findings do not force another cycle. Route material source-artifact findings to the identified shaper.
+13. Resolve required `revise-issue-plan` findings and repeat independent review until it passes. Follow-up and optional findings do not force another cycle; keep the follow-up blocks in the result. Route material source-artifact findings to the identified shaper.
 14. Record the label waves: the `Dependency order` table must name every leaf
     and its `ISSUE-NNN` dependencies (or `None`), because the label-wave
     workflow reads it. State in the plan that the human approval of the plan
@@ -142,8 +148,17 @@ Do not copy the entire PRD or specification into an issue. Use stable identifier
 - Do not estimate duration unless the user explicitly requests estimation and supplies the team's estimation method.
 - Do not assign people, priorities, milestones, or releases without human input.
 - Do not write code, modify implementation files, approve the issue plan, or start implementation. GitHub publication is permitted only through `/github-issue-publisher` after the review and human-approval gates pass.
-- Do not lower the approved workflow profile. A leaf may use a stricter profile
-  when its own scope introduces a stricter factor.
+- Do not lower the approved package profile. A leaf profile follows the
+  factors of the leaf's own scope; it may be lighter than the package profile
+  only when the leaf touches none of the stricter package factors, and it is
+  stricter when the leaf's scope introduces a stricter factor.
+- In autopilot mode (the prompt names it), take the recommended option for
+  every reversible delivery decision inside the approved package instead of
+  questioning the user, record each one in `Agent decisions`, and keep a
+  question only for scope, behavior, new risk, missing external facts, or a
+  profile reduction of the package. Write the proposed plan without waiting
+  for confirmation. Set `delivery_mode: feature` unless the package requires
+  each leaf to reach `main` separately (then `leaf`, with the reason).
 
 ## Language
 

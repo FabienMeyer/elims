@@ -77,6 +77,7 @@ The hook gives one of three results:
 | --- | --- | --- |
 | Deny | Claude Code does not run the command. | `gh pr merge` and merge requests through `gh api`; adding, removing, or deleting the `rdy-to-implement` or `auto-merge` label directly; `git push` with `--force`, `--force-with-lease`, `--delete`, `--mirror`, or a `+` or `:` refspec; `git push` to `main` or `master`; `git push` without a refspec from `main`, `master`, or an unknown branch; `gh issue delete` and `gh issue transfer`; `gh repo delete`, `archive`, and `rename`; `gh release delete`; `gh secret` and `gh variable` changes; `gh auth token`. |
 | Ask | Claude Code shows a permission prompt. A person must approve the command. | `git push` of a work branch; `gh pr`, `gh issue`, `gh label`, `gh release`, `gh project`, `gh repo`, `gh workflow`, `gh run`, and `gh ruleset` subcommands that change GitHub state; `gh api` requests that use a method other than `GET` or a GraphQL mutation; a Python script started with `--apply` or `--publish`. |
+| Allow | Claude Code runs the command without a prompt. | Only in the planning runner's publication session (`ELIMS_AUTOPILOT_GRANT`): one plain `github_issue.py` or `github_labels.py` command with `--apply` against the granted repository that applies no gate label to an issue. |
 | None | The normal permission rules apply. | Read-only commands, such as `gh issue view`, `gh pr view`, and `git status`, and local commands. |
 
 When one command line contains several commands, the strictest result
@@ -162,7 +163,7 @@ then starts each chapter orchestrator in its own headless Claude Code session:
 
 ```text
 Ch.05 implementation -> Ch.06 verification and validation -> Ch.07 documentation
-  eligible low-risk trivial/standard change -> Ready to merge -> CI -> merge
+  eligible low- or medium-risk trivial/standard change -> Ready to merge -> CI -> merge
   acceptance-required change -> Ch.08 preparation -> ready-for-human-acceptance
 ```
 
@@ -210,9 +211,9 @@ Chapter 8 uses a structured human-supplied receipt at
 executor, time, environment, exact candidate commit, every scenario result,
 and durable evidence. `/accept` rejects legacy prose containing only the words
 `human-accepted`, a receipt for another commit, and missing or non-passing
-Chapter 6 or Chapter 7 assessments. A low-risk label waives this gate only for
-trivial or standard changes whose approved factors do not independently require
-human acceptance. CI and the merge workflow still recheck the exact PR head.
+Chapter 6 or Chapter 7 assessments. A `risk:low` or `risk:medium` label waives this
+gate only for trivial or standard changes whose approved factors do not
+independently require human acceptance. CI and the merge workflow still recheck the exact PR head.
 
 ### Recovery manifest
 
@@ -242,14 +243,213 @@ The runner may then be started again. It must not invoke this resolution
 command itself, and dry-run or unpublished operations remain planned rather
 than being recorded as completed remote mutations.
 
+## From approval to merge without manual steps
+
+After you approve the PRD and the definition (specification with its ADR or
+no-ADR assessment) and merge them to `main`, the workflows below run the rest:
+
+```text
+approved definition on main
+  -> ELIMS planning: product review, issue plan, issue review,
+     policy approval of the plan, issue publication, plan PR merged
+  -> ELIMS label waves: labels one dependency-ready leaf (ELIMS_MAX_PARALLEL)
+  -> ELIMS delivery: Ch.05 -> Ch.06 -> Ch.07 on a branch from the integration branch
+  -> ELIMS merge: squash-merges the leaf into the integration branch, closes the leaf
+  -> ELIMS label waves: labels the next leaf ... until every leaf is merged
+  -> ELIMS feature: merges main into the integration branch, prepares one
+     human acceptance, opens the feature pull request to main
+  -> you: run the E2E plan, /acceptance-result-recorder, /accept <feature PR>
+  -> ELIMS merge: merges the feature to main with a merge commit
+```
+
+You act only where the pinned **ELIMS status** issue lists you under
+**Needs you**: a planning question, a blocked leaf that the retries cannot
+fix, a merge conflict of the integration branch, or the feature acceptance.
+
+### Planning autopilot
+
+`.claude/skills/shared/scripts/afk_planning.py` plans every approved package
+whose plan is not published. It works on `chore/no-issue-plan-<prd>` and keeps
+each stage in a commit there, so an interrupted run continues from the last
+stage:
+
+| Stage | Who | Result |
+| --- | --- | --- |
+| shape | headless `/delivery-planning-orchestrator` (autopilot mode) | Product review when needed, proposed plan with `product_review: pass` and `issue_review: pass` |
+| approve | the runner: `flow.py approve-plan <plan> --apply` | `approved_by: ELIMS autopilot`, `approval_basis` naming your definition approval, `delivery_mode: feature` |
+| publish | headless orchestrator with the publication grant | Issues and hierarchy on GitHub without `rdy-to-implement`; mapping recorded in the plan |
+| merge | the runner | Plan pull request merged after CI; the push starts the label waves |
+
+The agents take the recommended option for reversible delivery decisions and
+record each one in the plan's **Agent decisions** section. A decision that
+changes approved scope or behavior, accepts a new risk, needs a fact outside
+the repository, or lowers a profile opens an issue labelled `elims-planning`.
+Answer it in a comment; the hourly label-wave run starts planning again with
+your answers (or run `gh workflow run elims-planning.yml -f prd=<PRD-ID>`).
+
+The publication grant is the environment variable
+`ELIMS_AUTOPILOT_GRANT=publish:<owner/repository>`, set by the runner for the
+publication session only. With it, the gate hook allows exactly one plain
+`github_issue.py` or `github_labels.py` command with `--apply` against that
+repository; applying `rdy-to-implement` to an issue, chained commands, wrapped
+shells, merges, and pushes keep their normal result.
+
+```powershell
+uv run python .claude/skills/shared/scripts/afk_planning.py --dry-run
+uv run python .claude/skills/shared/scripts/flow.py approve-plan <plan> # plan only; --apply is the runner's
+```
+
+### Feature mode
+
+A plan's `delivery_mode` is `feature` unless it says `leaf`. In feature mode:
+
+- the integration branch is `integration/<tracking issue>-<slug>`; the
+  delivery runner creates it from `main` for the first leaf;
+- each leaf branches from the integration branch, runs Chapters 5 to 7, and
+  goes to `Ready to merge`; the merge workflow squash-merges it into the
+  integration branch after CI and closes the leaf issue;
+- when every leaf is completed, `afk_feature.py` merges `main` into the
+  integration branch (a conflict stops it with a comment on the tracking
+  issue), decides with `feature_acceptance_required` whether you must accept,
+  prepares one E2E plan for the whole feature, and opens the feature pull
+  request;
+- the receipt `ISSUE-<tracking>-acceptance.json` names the tracking issue and
+  the feature pull request's head; `/accept <feature PR>` checks it and the
+  Chapter 6 and 7 assessments of every leaf, then adds `auto-merge`;
+- the merge workflow merges the feature with a merge commit, so Release Please
+  sees each leaf's Conventional Commit.
+
+Nothing reaches `main` before your acceptance, so no release happens between
+two leaves of one feature.
+
+### Stops and retries
+
+When a chapter stops, the runner moves the leaf to `Blocked` and comments the
+outcome, the session result (exit code, result type, turns, reason), the run
+link, and a machine-readable note. The next run of the same leaf starts from
+the real Project status, so you do not move the card back by hand.
+
+| Stop | Class | What happens |
+| --- | --- | --- |
+| Usage limit, rate limit, overload, API or network error, session without result | `transient` | The hourly label-wave run starts the delivery again after `ELIMS_RETRY_AFTER_MINUTES` (default 60), at most three times in a row. |
+| All turns used | `max-turns` | Needs you: split the leaf or raise `--max-turns`. |
+| Chapter verdict `*-blocked`, evidence invalid, other session error | `blocked`, `error` | Needs you: read the comment and the chapter report artifact. |
+
+## Budget control
+
+The Claude plan is fixed, so the workflows spread it over time.
+
+- **One delivery at a time.** The label-wave workflow keeps at most
+  `ELIMS_MAX_PARALLEL` (default 1) leaves in delivery and labels the next
+  dependency-ready leaf when one finishes.
+- **Plan-limit stops.** A chapter stopped by the Claude plan limit is a
+  `transient` stop (see Stops and retries): the hourly label-wave run starts
+  the delivery again after `ELIMS_RETRY_AFTER_MINUTES`, within the retry budget.
+- **Models.** Skills set their models in their frontmatter (see Models below).
+  `ELIMS_AFK_MODEL`, or `ELIMS_AFK_MODEL_CH05` to `ELIMS_AFK_MODEL_CH08` for one
+  chapter, sets the model of the chapter's top-level session only;
+  `ELIMS_AFK_MODEL_PLANNING` sets the model of the planning sessions. Use them
+  after the factory report shows which chapter costs the most.
+
+## Protecting main
+
+`ELIMS main guard` watches CI on `main`. A failure is rerun once. If the rerun
+passes, the failure was flaky and becomes a `follow-up` issue
+(`.claude/skills/shared/rules/flaky-tests.md`). If it fails again and the commit
+came from an automatic merge, the guard opens a revert pull request
+(auto-merged when the repository allows it), reopens the leaf, removes
+`rdy-to-implement`, and moves it to `Blocked` with an explanation. Any other
+failing commit gets a `type:bug` issue.
+
+## Rule audit
+
+After each successful chapter, the runner checks in code
+(`autonomy_audit.py`) that the agents kept to the rules: every
+`[AGENT-DECISION]` is complete and none decides a risky topic, no follow-up
+hides a required finding, and no chapter reports more than five correction
+rounds. A violation blocks the chapter for a human. The planted cases in
+`.claude/evals/autonomy/cases.json` run in CI.
+
+## Factory report
+
+The runner posts one `elims-metrics` comment per run on the leaf: outcome,
+duration, follow-ups, and for each chapter the model, verdict, minutes, turns,
+correction rounds, and tokens. Every Monday `ELIMS report` summarizes the last
+week in the **ELIMS factory report** issue: outcomes, the costliest chapter,
+blocking verdicts, follow-ups, and lessons.
+
+## Hardware acceptance
+
+For a hardware leaf, the E2E test author prepares a bench record from
+`.claude/skills/shared/templates/hardware-bench-acceptance-template.md`: unit,
+calibrated equipment, safety precautions, rail limits, and one row per
+scenario. The human fills in every measured value and signs; the result
+recorder blocks an incomplete record.
+
+## Autonomous decisions
+
+Agents ask the human only for risky decisions: product scope or success
+measures, security and privacy, data integrity and migration, public contracts,
+hardware safety, new dependencies or costs, deployment, anything that
+contradicts an accepted decision or lowers a gate, and anything costly to
+reverse. They decide the rest with the recommended choice (repository precedent
+first, then a workflow lesson, then the smallest reversible option) and record
+it as `[AGENT-DECISION]`
+(`.claude/skills/shared/rules/autonomous-decisions.md`). This applies to the
+PRD, the specification, the ADR or no-ADR assessment, the issue plan, and
+implementation. The consolidated definition approval lists every agent
+decision; an override is recorded and teaches the workflow.
+
+Each phase runs at most five correction rounds without a human. From the second
+round, a remaining finding that is not a failure of approved behavior or a
+safety-floor gap becomes a follow-up.
+
+## Learning
+
+Reviewers record the pattern of each required finding, and the product
+workflow records each human override, as observations in
+`.claude/learning/observations/`. Every Monday, `ELIMS learn` proposes the
+patterns seen for three issues or PRDs, or overridden twice, as lessons in one
+pull request. Merging it adopts them in `.claude/learning/lessons.md`, which
+every agent reads. See `.claude/learning/README.md`. Learning runs no Claude
+session.
+
+## Good enough: follow-up issues
+
+A chapter passes when the approved behavior works and the safety floor holds.
+Reviewers classify each finding as required, follow-up, or optional
+(`.claude/skills/shared/rules/review-convergence.md`). Only required findings
+start a correction cycle. On a second correction pass, a remaining finding that
+is not a failure of approved behavior or a safety-floor gap becomes a follow-up.
+
+Reviewers report follow-ups in `elims-follow-up` blocks. After the run, the
+runner reads the blocks in the chapter session logs and opens one GitHub issue
+per new follow-up, labelled `follow-up`, its type, and its areas, and lists them
+in a comment on the leaf. A marker in each issue body prevents duplicates when a
+run resumes. Follow-up issues have no `rdy-to-implement`; triage them like any
+other idea.
+
+In an interactive run, preview and open the follow-ups of a review report:
+
+```powershell
+uv run python .claude/skills/shared/scripts/follow_ups.py --from <report> --repo FabienMeyer/elims --source <issue>
+uv run python .claude/skills/shared/scripts/follow_ups.py --from <report> --repo FabienMeyer/elims --source <issue> --apply
+```
+
 ## Workflows
 
 | Workflow | Trigger | Effect |
 | --- | --- | --- |
-| `ELIMS delivery` | `rdy-to-implement` added by a maintainer, or manual run | Runs `afk_delivery.py --publish` for the leaf. |
-| `ELIMS label waves` | An issue closes as completed, or manual run | Adds `rdy-to-implement` to every open leaf of an approved, published plan whose dependencies are all completed. |
+| `ELIMS planning` | An approved PRD, specification, ADR, or assessment reaches `main`; manual run with a PRD | Runs `afk_planning.py --publish`. |
+| `ELIMS delivery` | `rdy-to-implement` added by a maintainer, manual run, or a transient-stop retry | Runs `afk_delivery.py --publish` for the leaf. |
+| `ELIMS label waves` | An issue closes as completed, a published plan reaches `main`, hourly, or manual run | Labels dependency-ready leaves up to `ELIMS_MAX_PARALLEL` (default 1), restarts transient stops (`flow.py retry`), and restarts answered planning questions. |
+| `ELIMS merge` | `auto-merge` added to a ready leaf or feature pull request | Leaf: checks `Ready to merge`, waits for CI, squash-merges, and closes the leaf when the base is an integration branch. Feature: checks that every leaf is completed, waits for CI, and merges with a merge commit. |
+| `ELIMS feature` | A leaf closes as completed, or manual run | Runs `afk_feature.py --publish` when every leaf of a feature-mode plan is completed. |
+| `ELIMS main guard` | CI completes on `main` | Reruns a failure once; reverts a failing automatic merge or records a flaky job. |
+| `ELIMS report` | Every Monday, or manual run | Writes the weekly **ELIMS factory report** issue from the run metrics. |
+| `KiCad design review` | A pull request changes KiCad files | Runs kicad-happy, comments the report, keeps the JSON, and fails on a critical finding. |
+| `ELIMS learn` | Every Monday, or manual run | Proposes repeated review patterns and overrides as workflow lessons in a pull request. |
 | `ELIMS status` | Issue, pull-request, and workflow events; pushes to `main`; daily | Updates the pinned **ELIMS status** issue: what needs you, what agents are doing, next tasks, and the leaf board. |
-| `ELIMS merge` | `auto-merge` added to a ready leaf pull request | Checks that the issue is `Ready to merge`, waits for CI on the head commit, and squash-merges. |
 
 Each workflow, and the Dependabot auto-merge workflow, first calls the
 reusable `ELIMS config` workflow. It reads `repository`, `project.owner`, and
@@ -268,9 +468,15 @@ The workflows need two repository secrets:
   repository of the maintainer, so give the token an expiration and renew the
   secret before it expires. Events made with this token start the next
   workflow; events made with the default workflow token do not.
-- `CLAUDE_CODE_OAUTH_TOKEN`: created with `claude setup-token`. Only
-  `ELIMS delivery` uses it. Its runs use the owner's Claude plan and share its
-  usage limits with interactive sessions.
+- `CLAUDE_CODE_OAUTH_TOKEN`: created with `claude setup-token`. `ELIMS planning`,
+  `ELIMS delivery`, and `ELIMS feature` use it. Their runs use the owner's Claude
+  plan and share its usage limits with interactive sessions, which is why one
+  leaf runs at a time by default and a usage-limit stop is retried later.
+
+Optional repository variables: `ELIMS_MAX_PARALLEL` (leaves in delivery at the
+same time, default 1), `ELIMS_RETRY_AFTER_MINUTES` (wait before a transient
+retry, default 60), `CLAUDE_CODE_VERSION`, `ELIMS_AFK_PERMISSION_MODE`, and the
+model variables in Budget control.
 
 Set each secret with `gh secret set <name> --repo <owner>/<repository>`, which
 prompts for the value and keeps it out of the shell history.
@@ -280,9 +486,8 @@ prompts for the value and keeps it out of the shell history.
 | Gate | Command | Replaces |
 | --- | --- | --- |
 | PRD approval | `/approve <PRD>` | — |
-| Definition approval | `/approve <specification> <ADR or assessment>` | Separate specification and architecture approvals |
-| Issue-plan approval | `/approve <issue plan>`, then `/github-issue-publisher` | One approval for each label wave |
-| Human acceptance (unless policy explicitly permits a low-risk waiver) | `/acceptance-result-recorder`, then `/accept <pull request>` | Separate acceptance and manual merge |
+| Definition approval | `/approve <specification> <ADR or assessment>`, then merge to `main` | Separate specification, architecture, and issue-plan approvals, and the manual publication |
+| Feature acceptance (unless the policy permits the waiver) | `/acceptance-result-recorder`, then `/accept <feature pull request>` | One acceptance per leaf and the manual merge |
 
 `/next` prints the pending gate or the exact next command with resolved paths.
 `/status` shows the full report of `.claude/skills/shared/scripts/status.py`, the

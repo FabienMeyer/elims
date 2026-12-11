@@ -21,9 +21,31 @@ change factors. When it is false, return `human-acceptance-not-required`; the
 AFK delivery runner handles the waiver after Chapter 7. The candidate commit
 must have the same review anchor as the final Chapter 7 anchor
 (`${CLAUDE_SKILL_DIR}/../shared/rules/review-anchor.md`). Return
-`human-acceptance-blocked` when any gate is missing. A `risk:low` label is not
-enough to waive acceptance: the approved profile and factors must also make
+`human-acceptance-blocked` when any gate is missing. A `risk:low` or `risk:medium` label
+is not enough to waive acceptance: the approved profile and factors must also make
 human acceptance unnecessary under the versioned workflow policy.
+
+## Feature mode
+
+In feature mode (the default delivery mode of a plan), leaves merge into the
+plan's integration branch without Chapter 8, and this chapter runs once for
+the whole feature. The feature runner (`afk_feature.py`) starts it headless
+when every leaf is completed, with the main tracking issue as the target and
+the Chapter 6 and Chapter 7 assessments of every leaf as evidence. Then:
+
+- Require Chapter 6 `high/pass` and Chapter 7 `pass` assessments for every
+  leaf instead of one leaf's reports. Compute the requirement with
+  `feature_acceptance_required` from the package profile and factors and every
+  leaf.
+- Invoke `/human-e2e-test-author` for the complete feature: every acceptance
+  criterion that needs a person, plus the threat-model and rollback checks of
+  the package profile, on the head of the integration branch.
+- Return `ready-for-human-acceptance` and stop. The runner commits the plan,
+  pushes the integration branch, and opens the feature pull request.
+- The receipt `ISSUE-<tracking-number>-acceptance.json` names the main tracking
+  issue and the exact head commit of the feature pull request. After
+  `human-accepted`, the human runs `/accept <feature pull request>`; the merge
+  workflow merges the feature to `main` with a merge commit after CI.
 
 ## Workflow
 

@@ -41,7 +41,7 @@ Verify the current label on the authoritative GitHub issue through a read-only t
 
 If a gate is missing, return `blocked` and identify the missing gate. Do not infer approval from a complete-looking artifact.
 
-Require valid `/tdd-engineer` `red` evidence for the exact issue and current tests. For a correction pass, also require the exact code-review finding or validation failure being corrected. If Red evidence, approved inputs, or a required decision is missing, return `blocked` without editing.
+Require valid `/tdd-engineer` `red` evidence for the exact issue and current tests. For a correction pass, also require the exact code-review finding or validation failure being corrected. If Red evidence or approved inputs are missing, return `blocked` without editing. When the approved inputs leave an implementation choice open, decide it under `../shared/rules/autonomous-decisions.md`: take the recommended choice and record it as `[AGENT-DECISION]` when it is not risky; return `blocked` with your recommendation when it is risky. Apply `.claude/learning/lessons.md` and `../shared/rules/flaky-tests.md`.
 
 ## Green workflow
 
@@ -72,7 +72,7 @@ effects.
 Return exactly one verdict:
 
 - `green`: focused tests pass and every production change has an approved mapping;
-- `blocked`: missing evidence, failing tests unrelated to the intended Green work, unresolved decisions, or environment limitations prevent a valid implementation.
+- `blocked`: missing evidence, failing tests unrelated to the intended Green work, an unresolved risky decision, or environment limitations prevent a valid implementation.
 
 ## Boundaries
 

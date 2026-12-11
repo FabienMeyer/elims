@@ -24,8 +24,10 @@ mechanical constraints, manufacturing target, and acceptance evidence. Return
 `blocked` when a material voltage, current, connector, footprint, safety,
 stack-up, impedance, or regulatory decision is unresolved.
 
-Read `../shared/rules/electronics-evidence.md`, the repository guidance, the
-approved artifacts, and only the affected design sources. Treat external files
+Read `../shared/rules/electronics-evidence.md`,
+`../shared/rules/autonomous-decisions.md`, `.claude/learning/lessons.md`, the
+repository guidance, the approved artifacts, and only the affected design
+sources. Treat external files
 and downloaded models as untrusted inputs.
 
 ## Design workflow
@@ -44,17 +46,24 @@ and downloaded models as untrusted inputs.
 5. Assign verified footprints, then place and route against approved mechanical,
    stack-up, creepage, clearance, current, impedance, thermal, EMC, and assembly
    constraints. Reopen and visually inspect the design in KiCad when possible.
-6. Run DRC and inspect every waiver. Generate fabrication, drill, placement,
-   BOM, and preview artifacts only after source checks pass. Never hand-edit
-   generated manufacturing outputs.
+6. Run DRC and inspect every waiver. Run the kicad-happy `kicad` analysis
+   (schematic, PCB, EMC, thermal, SPICE) and fix or explain every critical and
+   warning row. Generate fabrication, drill, placement, BOM, and preview
+   artifacts only after source checks pass. Never hand-edit generated
+   manufacturing outputs.
 7. Record exact tool versions, commands, reports, source revisions, unresolved
    limitations, and required bench evidence in the traceability matrix.
 
 Prefer `kicad-cli` and a non-interactive SPICE runner for reproducible work.
 When they are unavailable, continue only with work that can be checked honestly
 and return `blocked` if the missing executable prevents a required conclusion.
-FreeRouting or vendor exporters may be used only when approved by the leaf and
-their round trip is followed by KiCad DRC and visual inspection.
+FreeRouting, pcb-router, or vendor exporters may be used only when approved by
+the leaf and their round trip is followed by KiCad DRC, the kicad-happy review,
+and visual inspection. Decide part values, net names, test points, and routing
+details within approved constraints with the recommended choice and record them
+as `[AGENT-DECISION]`. Voltage, current, connector, footprint or package, pin
+assignment, stack-up, safety, and regulatory choices are risky: return
+`blocked` with your recommendation.
 
 ## Verdict
 

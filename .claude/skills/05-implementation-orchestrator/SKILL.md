@@ -36,7 +36,8 @@ and ADR or no-ADR assessment. Require:
 1. Human approval of the leaf issue and source product package.
 2. Product Reviewer `pass` for that exact package.
 3. Issue Reviewer `pass` for the exact hierarchy containing the leaf.
-4. No unresolved product, behavioral, or architectural decision.
+4. No unresolved risky product, behavioral, or architectural decision under
+   `${CLAUDE_SKILL_DIR}/../shared/rules/autonomous-decisions.md`.
 5. Observable completion criteria small enough for one focused change.
 6. The exact leaf issue has the authoritative `rdy-to-implement` label.
 
@@ -54,6 +55,17 @@ budget, and exclusive ownership. In an AFK run, treat
 policy, profile, risk, approved artifact hashes, and candidate head match. A
 blocked manifest requires a recorded human resolution; never delete or rewrite
 events to force a retry.
+
+## Autonomous decisions and lessons
+
+Read `.claude/learning/lessons.md` before Red and pass the applicable lessons
+to each engineer. Implementation choices that are not risky under
+`${CLAUDE_SKILL_DIR}/../shared/rules/autonomous-decisions.md` (internal
+structure, names, test seams, use of an existing dependency, an edge case with
+an obvious answer within the approved behavior) are decided by the engineers
+with the recommended choice and recorded as `[AGENT-DECISION]` in the
+traceability matrix. A risky choice stops the phase with `blocked` and the
+recommendation; in an AFK run this stops the run for the human.
 
 ## Traceability ownership
 
@@ -157,11 +169,13 @@ Invoke `/code-reviewer` against the complete current diff.
   incorrect finding with reproducible evidence in the correction log.
 - `blocked`: resolve the evidence or environment gap or stop.
 
-Route missing or contradictory product and architecture decisions back to the
-responsible shaper. Any production correction invalidates the prior review.
-Apply `${CLAUDE_SKILL_DIR}/../shared/rules/review-convergence.md`, including its
-circuit breaker. Do not start a third correction attempt for an unchanged
-material finding without a human decision.
+Route missing or contradictory risky product and architecture decisions back
+to the responsible shaper; decide the others under the autonomous-decision rule.
+Any production correction invalidates the prior review. Apply
+`${CLAUDE_SKILL_DIR}/../shared/rules/review-convergence.md`, including its
+five-round limit and circuit breaker: run up to five correction rounds without
+a human, record the round count in the correction log, and copy the reviewer's
+`elims-follow-up` and `elims-observation` blocks into the completion report.
 
 ## Completion report
 

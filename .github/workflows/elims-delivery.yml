@@ -2,19 +2,29 @@ name: ELIMS delivery
 
 # A maintainer (or the label-wave workflow, acting with the maintainer's token)
 # adds `rdy-to-implement` to an approved leaf. This workflow then runs the leaf
-# through Chapters 5 to 7 unattended, opens the draft pull request, and stops at
-# the human acceptance gate. A `risk:low` leaf goes to `Ready to merge` instead,
-# and the merge workflow merges it when CI passes.
+# through Chapters 5 to 7 unattended and opens the pull request.
+# - Feature mode (default): the leaf branches from the plan's integration branch,
+#   goes to `Ready to merge`, and the merge workflow merges it into that branch
+#   after CI. The human accepts the whole feature once, on its pull request.
+# - Leaf mode: the run stops at the leaf's human acceptance gate, unless the
+#   policy waives it for a `risk:low` leaf.
+# A stop comments the reason on the leaf. The label-wave workflow restarts a
+# transient stop (usage limit, API error) with workflow_dispatch.
 #
 # Required secrets:
 #   CLAUDE_CODE_OAUTH_TOKEN  Claude Code authentication with the owner's Claude plan.
 #                            Create it with `claude setup-token`. Runs share the plan's
 #                            usage limits with interactive sessions; no API billing.
-#   ELIMS_AUTOMATION_TOKEN  Fine-grained token of a maintainer: contents, issues,
-#                           and pull requests (read and write) on this repository,
-#                           and Projects (read and write) for Project 14. Pushes made
-#                           with it start CI on the pull request.
-# Optional variables: CLAUDE_CODE_VERSION (default: latest), ELIMS_AFK_PERMISSION_MODE (default: auto).
+#   ELIMS_AUTOMATION_TOKEN  Personal access token (classic) of a maintainer with the
+#                           `repo` and `project` scopes. A fine-grained token cannot
+#                           access Project 14, which a user account owns. Add the
+#                           `workflow` scope only if runs must push changes under
+#                           `.github/workflows/`. Pushes made with it start CI on the
+#                           pull request.
+# Optional variables: CLAUDE_CODE_VERSION (default: latest), ELIMS_AFK_PERMISSION_MODE (default: auto),
+#   ELIMS_AFK_MODEL (model of every chapter), and ELIMS_AFK_MODEL_CH05 to
+#   ELIMS_AFK_MODEL_CH08 (model of one chapter). The label-wave workflow limits the
+#   leaves in delivery with ELIMS_MAX_PARALLEL.
 
 on:
   issues:
@@ -66,7 +76,7 @@ jobs:
           token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
-        with: { version: "0.13.7" }
+        with: { version: "0.13.7", enable-cache: true }
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with: { node-version: "24" }
@@ -87,6 +97,11 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
           ELIMS_AFK_PERMISSION_MODE: ${{ vars.ELIMS_AFK_PERMISSION_MODE || 'auto' }}
+          ELIMS_AFK_MODEL: ${{ vars.ELIMS_AFK_MODEL }}
+          ELIMS_AFK_MODEL_CH05: ${{ vars.ELIMS_AFK_MODEL_CH05 }}
+          ELIMS_AFK_MODEL_CH06: ${{ vars.ELIMS_AFK_MODEL_CH06 }}
+          ELIMS_AFK_MODEL_CH07: ${{ vars.ELIMS_AFK_MODEL_CH07 }}
+          ELIMS_AFK_MODEL_CH08: ${{ vars.ELIMS_AFK_MODEL_CH08 }}
           ELIMS_NOTIFY: "0"
         run: uv run python .claude/skills/shared/scripts/afk_delivery.py --issue "$ISSUE" --in-place --publish
 

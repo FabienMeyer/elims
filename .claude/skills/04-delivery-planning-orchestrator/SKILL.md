@@ -85,6 +85,34 @@ requests consolidated approval:
 5. Apply the authorized operations. Request a new consolidated decision if the
    preview changes.
 
+### Autopilot mode
+
+The ELIMS planning workflow (`.claude/skills/shared/scripts/afk_planning.py`)
+starts this orchestrator headless when a human-approved definition reaches
+`main`. The prompt names the mode. In autopilot mode:
+
+- The human definition approval of the package authorizes the issue plan once
+  Product Reviewer and Issue Reviewer pass. Do not request a plan approval or a
+  publication authorization, and do not run `flow.py approve` or
+  `flow.py approve-plan`. The runner records the policy approval
+  (`approved_by: ELIMS autopilot` with an `approval_basis` that names the human
+  definition approval) between the two sessions.
+- Shape mode (first session): run `/product-reviewer` in a fresh context when no
+  passing report covers the exact package revisions, then steps 1 to 4. Stop
+  with `issue-plan-reviewed` when the proposed plan has `product_review: pass`
+  and `issue_review: pass`.
+- Publication mode (second session): the runner grants `--apply` for the
+  publisher scripts against the named repository only. Run steps 8 to 10 for the
+  policy-approved plan. Publish no `rdy-to-implement` label: the label-wave
+  workflow applies it one leaf at a time. Return `delivery-planning-complete`.
+- Take the recommended option for each reversible delivery decision inside the
+  approved package and record it in the plan's `Agent decisions` section.
+  Return `planning-needs-decision` with a `## Questions` section only for a
+  decision that changes approved scope or behavior, accepts a new risk, needs a
+  fact outside the repository, or lowers a profile. The runner turns the
+  questions into an `elims-planning` issue and resumes with the answers.
+- The runner owns commits, pushes, the plan pull request, and its merge.
+
 Do not ask the user to start a separate Chapter 4 command between successful
 steps. A pause for human approval or mutation authorization resumes this
 orchestrator at the next numbered step.
@@ -106,7 +134,9 @@ orchestrator at the next numbered step.
 
 Return `delivery-planning-complete` only when publication returns `published`
 or `already-published`, the mapping is recorded in the approved plan, the
-native hierarchy is verified, and all leaf and tracking labels are correct.
+native hierarchy is verified, and all leaf and tracking labels are correct. In
+autopilot mode, return `issue-plan-reviewed` after the shape session and
+`planning-needs-decision` when a question needs the owner.
 Report the package paths, approved plan path and revision, review report,
 repository, publication verdict, identifier-to-URL mapping, and any residual
 risks. Append the required context report.

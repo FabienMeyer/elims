@@ -13,7 +13,7 @@ on:
   pull_request:
     types: [opened, closed, ready_for_review, labeled]
   workflow_run:
-    workflows: [ELIMS delivery, ELIMS merge, ELIMS label waves]
+    workflows: [ELIMS delivery, ELIMS merge, ELIMS label waves, ELIMS planning, ELIMS feature, ELIMS main guard]
     types: [completed]
   push:
     branches: [main]

@@ -15,13 +15,22 @@ gate, and ``--publish`` is an explicit choice when the runner starts. Without
 ``--publish``, the runner keeps all work local and prints the planned GitHub
 operations.
 
+In feature mode (the default for a plan), the leaf branches from the plan's
+integration branch, its pull request targets that branch, and Chapter 8 moves
+to the feature pull request: after Chapter 7 the leaf goes to ``Ready to merge``
+and the merge workflow merges it into the integration branch after CI.
+
 The runner stops at the first blocked or failed chapter and moves the issue to
-``Blocked`` (with ``--publish``).
+``Blocked`` (with ``--publish``). It also comments on the leaf with the reason
+and a machine-readable note. A transient stop (usage limit, API error, a
+session that ended without a result) is retried by ``flow.py retry``; any other
+stop waits for a person.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import importlib.util
 import json
 import os
@@ -29,6 +38,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,10 +54,14 @@ if str(SCRIPTS) not in sys.path:
 
 import assess_documentation as documentation_assessment  # noqa: E402
 import assess_verification as verification_assessment  # noqa: E402
+import autonomy_audit  # noqa: E402
+import follow_ups  # noqa: E402
+import learn  # noqa: E402
 from review_anchor import anchored_tree_id  # noqa: E402
 from run_manifest import RunManifest, artifact_hashes  # noqa: E402
 from workflow_policy import (  # noqa: E402
     CONVENTIONAL_TYPE,
+    FEATURE_MODE,
     MERGE_LABEL,
     POLICY_VERSION,
     delivery_chapters,
@@ -106,8 +120,50 @@ plan, and record the plan in your report. The runner applies them after your ver
 Do not merge, deploy, publish, close issues, change secrets, access production, or bypass a failed or
 blocked gate. Do not switch branches or edit files outside this checkout. Preserve unrelated work.
 
+Read .claude/learning/lessons.md and apply its lessons. Decide implementation choices that are not
+risky under the autonomous-decisions rule with the recommended choice and record them; stop with a
+blocked verdict and your recommendation at a risky one.
+
+Good enough is the goal. Apply the review-convergence rule strictly: correct only blocking findings,
+in at most five correction rounds.
+Report every non-blocking finding in an `elims-follow-up` block instead of another correction cycle;
+the runner opens a GitHub follow-up issue for each. Copy the `elims-follow-up` and `elims-observation`
+blocks of your reviewers into your final response unchanged.
+
+Before the verdict, add one line with the number of correction rounds you used: ROUNDS: <n>
 End your final response with exactly one line: VERDICT: <verdict>
 """.strip()
+
+METRICS_MARKER = "<!-- elims-metrics -->"
+
+
+def chapter_model(key: str, default: str | None) -> str | None:
+    """Return the model of a chapter: ELIMS_AFK_MODEL_<KEY>, else the run default, else Claude Code's."""
+    return os.environ.get(f"ELIMS_AFK_MODEL_{key.upper()}") or default or None
+
+
+def session_metrics(stream: str, key: str, model: str | None) -> dict[str, Any]:
+    """Summarize one chapter session from its ``stream-json`` result event."""
+    metrics: dict[str, Any] = {"chapter": key, "model": model or "default"}
+    for line in stream.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            usage = event.get("usage") or {}
+            metrics |= {
+                "duration_s": round(float(event.get("duration_ms") or 0) / 1000),
+                "turns": int(event.get("num_turns") or 0),
+                "input_tokens": int(usage.get("input_tokens") or 0)
+                + int(usage.get("cache_creation_input_tokens") or 0),
+                "cached_tokens": int(usage.get("cache_read_input_tokens") or 0),
+                "output_tokens": int(usage.get("output_tokens") or 0),
+            }
+    rounds = re.findall(r"^\s*ROUNDS:\s*(\d+)\s*$", result_text(stream), re.MULTILINE)
+    if rounds:
+        metrics["rounds"] = int(rounds[-1])
+    return metrics
 
 
 def load_flow() -> ModuleType:
@@ -126,6 +182,63 @@ def parse_verdict(text: str, chapter: ChapterRun) -> str | None:
         return lines[-1]
     found = [verdict for verdict in chapter.verdicts if re.search(rf"`?{re.escape(verdict)}`?", text)]
     return found[0] if len(found) == 1 else None
+
+
+TRANSIENT_PATTERNS = re.compile(
+    r"usage limit|rate[ _-]?limit|limit (?:reached|will reset|resets)|\b429\b|overloaded|\b529\b|"
+    r"\b50[0234]\b|api error|connection (?:error|reset|refused)|econnreset|etimedout|socket hang up|"
+    r"network error|timed? ?out",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class SessionOutcome:
+    """How a headless Claude Code session ended, for the leaf comment and the retry decision."""
+
+    returncode: int
+    subtype: str
+    is_error: bool
+    turns: int | None
+    detail: str
+
+    def classify(self, verdict_found: bool) -> str:
+        """Return ``verdict``, ``transient``, ``max-turns``, or ``error``."""
+        if verdict_found and self.returncode == 0 and not self.is_error:
+            return "verdict"
+        if self.subtype == "error_max_turns":
+            return "max-turns"
+        if self.subtype in {"", "missing"} or TRANSIENT_PATTERNS.search(self.detail):
+            return "transient"
+        return "error"
+
+
+def session_outcome(stream: str, returncode: int, stderr: str = "") -> SessionOutcome:
+    """Read the result event of a ``stream-json`` log; a missing event means the session did not finish."""
+    result: dict[str, Any] | None = None
+    for line in stream.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            result = event
+    if result is None:
+        tail = (stderr or stream).strip().splitlines()[-5:]
+        return SessionOutcome(returncode, "missing", True, None, " ".join(tail)[-600:])
+    turns = result.get("num_turns")
+    detail = " ".join(
+        str(part)
+        for part in (result.get("subtype"), result.get("api_error_status"), result.get("result"), stderr.strip())
+        if part
+    )
+    return SessionOutcome(
+        returncode,
+        str(result.get("subtype") or ""),
+        bool(result.get("is_error")),
+        int(turns) if isinstance(turns, int) else None,
+        detail[-600:],
+    )
 
 
 def result_text(stream: str) -> str:
@@ -186,6 +299,10 @@ class Runner:
     log: list[str] = field(default_factory=list)
     execute: Callable[[list[str], Path], subprocess.CompletedProcess[str]] | None = None
     manifest: RunManifest | None = None
+    metrics: list[dict[str, Any]] = field(default_factory=list)
+    last_session: SessionOutcome | None = None
+    last_stderr: str = ""
+    last_returncode: int = 0
 
     def run(
         self,
@@ -206,6 +323,8 @@ class Runner:
             lambda cmd, cwd: subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
         )
         result = execute(command, self.root)
+        self.last_stderr = result.stderr or ""
+        self.last_returncode = result.returncode
         self.log.append(f"ran: {shown} -> {result.returncode}")
         if check and result.returncode != 0:
             raise RuntimeError(f"{shown} failed: {result.stderr.strip() or result.stdout.strip()}")
@@ -217,6 +336,17 @@ class Runner:
         command = [sys.executable, str(GITHUB_PROJECT), "--owner", owner, "--project", str(project)]
         command += ["--url", leaf["url"], "--to", to, "--from-status", from_status, "--apply"]
         self.run(command, mutation=True, mutation_key=f"status:{from_status}->{to}")
+
+    def project_status(self, leaf: dict[str, Any], owner: str, project: int) -> str | None:
+        """Read the leaf's current Project status (``None`` in a dry or unpublished run)."""
+        if self.dry_run or not self.publish:
+            return None
+        command = [sys.executable, str(GITHUB_PROJECT), "--owner", owner, "--project", str(project)]
+        output = self.run([*command, "--url", leaf["url"]], check=False)
+        try:
+            return str(json.loads(output).get("current") or "") or None
+        except (json.JSONDecodeError, AttributeError):
+            return None
 
     def commit(self, message: str) -> None:
         if self.dry_run:
@@ -234,16 +364,162 @@ class Runner:
             return chapter.success
         binary = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
         command = [binary, "-p", "--permission-mode", args.permission_mode, "--max-turns", str(args.max_turns)]
+        model = chapter_model(chapter.key, getattr(args, "model", None))
+        if model:
+            command += ["--model", model]
         command += ["--output-format", "stream-json", "--verbose", prompt]
         self.log_dir.mkdir(parents=True, exist_ok=True)
+        self.last_returncode = 0
         stream = self.run(command, check=False)
+        returncode = self.last_returncode
         (self.log_dir / f"{chapter.key}.jsonl").write_text(stream, encoding="utf-8")
         text = result_text(stream)
         (self.log_dir / f"{chapter.key}-report.md").write_text(text, encoding="utf-8")
-        return parse_verdict(text, chapter) or "unknown"
+        self.metrics.append(session_metrics(stream, chapter.key, model))
+        verdict = parse_verdict(text, chapter)
+        self.last_session = session_outcome(stream, returncode, self.last_stderr)
+        kind = self.last_session.classify(verdict is not None)
+        if kind == "verdict" and verdict is not None:
+            return verdict
+        return verdict if verdict and kind != "transient" else f"session-{kind}"
+
+    def note(self, leaf: dict[str, Any], repo: str, outcome: str, kind: str) -> None:
+        """Comment on the leaf: the outcome, the reason, the run, and a note for ``flow.py retry``."""
+        session = self.last_session
+        run_url = ""
+        if os.environ.get("GITHUB_RUN_ID"):
+            server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+            run_url = f"{server}/{os.environ.get('GITHUB_REPOSITORY', repo)}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+        data = {
+            "class": kind,
+            "outcome": outcome,
+            "at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+            "run": run_url,
+        }
+        next_step = {
+            "transient": "The scheduler starts the delivery again after the wait time, within the retry budget.",
+            "max-turns": "The chapter used all its turns. Split the leaf or raise --max-turns, then re-run.",
+        }.get(kind, "Read the chapter report in the run artifact, fix the cause, then re-run the delivery.")
+        lines = [f"**ELIMS delivery stopped: `{outcome}`**", ""]
+        if session is not None:
+            lines.append(
+                f"- Session: exit `{session.returncode}`, `{session.subtype or 'no result'}`, "
+                f"turns `{session.turns if session.turns is not None else '-'}`"
+            )
+            if session.detail:
+                lines.append(f"- Reason: {session.detail[:400]}")
+        if run_url:
+            lines.append(f"- Run: {run_url}")
+        lines += [f"- Next: {next_step}", "", f"<!-- elims-delivery: {json.dumps(data)} -->"]
+        body = self.log_dir / "stop-note.md"
+        if not self.dry_run:
+            body.parent.mkdir(parents=True, exist_ok=True)
+            body.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        comment = ["gh", "issue", "comment", str(leaf["issue"]), "--repo", repo, "--body-file", str(body)]
+        self.run(comment, mutation=True, check=False)
 
 
 def deliver(args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], config: tuple[str, int, str]) -> str:
+    """Deliver the leaf, then open its follow-up issues and record the run metrics on the leaf."""
+    started = time.time()
+    outcome = deliver_chapters(args, runner, leaf, config)
+    follow_up_urls = file_follow_ups(runner, leaf, config[2])
+    report_metrics(runner, leaf, config[2], outcome, round(time.time() - started), len(follow_up_urls))
+    return outcome
+
+
+def report_metrics(
+    runner: Runner, leaf: dict[str, Any], repo: str, outcome: str, duration_s: int, follow_ups_created: int
+) -> dict[str, Any]:
+    """Write the run metrics and post them on the leaf for the weekly factory report."""
+    record = {
+        "issue": leaf["issue"],
+        "risk": leaf.get("risk"),
+        "workflow_profile": leaf.get("workflow_profile"),
+        "outcome": outcome,
+        "duration_s": duration_s,
+        "follow_ups": follow_ups_created,
+        "chapters": runner.metrics,
+        "finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "run": os.environ.get("GITHUB_RUN_ID", "local"),
+    }
+    if runner.dry_run or not runner.metrics:
+        return record
+    runner.log_dir.mkdir(parents=True, exist_ok=True)
+    path = runner.log_dir / "metrics.md"
+    path.write_text(
+        f"{METRICS_MARKER}\n<details><summary>ELIMS run metrics: {outcome}</summary>\n\n"
+        f"```json\n{json.dumps(record, indent=2)}\n```\n\n</details>\n",
+        encoding="utf-8",
+    )
+    command = ["gh", "issue", "comment", str(leaf["issue"]), "--repo", repo, "--body-file", str(path)]
+    runner.run(command, mutation=True, check=False)
+    return record
+
+
+def audit_chapter(runner: Runner, key: str, start: str) -> autonomy_audit.Violation | None:
+    """Return the first rule violation of a successful chapter: a risky or incomplete agent decision, a
+    required finding filed as a follow-up, or more than five correction rounds."""
+    added = [
+        line[1:]
+        for line in runner.run(["git", "diff", "-U0", start], check=False).splitlines()
+        if line.startswith("+") and not line.startswith("+++")
+    ]
+    for name in runner.run(["git", "ls-files", "--others", "--exclude-standard"], check=False).splitlines():
+        path = runner.root / name
+        if path.suffix == ".md" and path.is_file():
+            added.append(path.read_text(encoding="utf-8", errors="ignore"))
+    report = runner.log_dir / f"{key}-report.md"
+    if report.is_file():
+        added.append(report.read_text(encoding="utf-8"))
+    log = runner.log_dir / f"{key}.jsonl"
+    items = follow_ups.extract_stream(log.read_text(encoding="utf-8")) if log.is_file() else []
+    rounds = runner.metrics[-1].get("rounds") if runner.metrics and runner.metrics[-1].get("chapter") == key else None
+    violations = autonomy_audit.audit("\n".join(added), [item.__dict__ for item in items], rounds)
+    return violations[0] if violations else None
+
+
+def record_observations(runner: Runner, leaf: dict[str, Any], key: str) -> int:
+    """Store the learning observations of a chapter session so that the chapter commit carries them."""
+    log = runner.log_dir / f"{key}.jsonl"
+    if runner.dry_run or not log.is_file():
+        return 0
+    found = [
+        learn.Observation(item.pattern, item.lesson, item.kind, item.phase or key, item.components)
+        for item in learn.extract_stream(log.read_text(encoding="utf-8"))
+    ]
+    target = runner.root / learn.LEARNING / "observations" / f"ISSUE-{leaf['issue']}.jsonl"
+    return learn.record(target, found)
+
+
+def file_follow_ups(runner: Runner, leaf: dict[str, Any], repo: str) -> list[str]:
+    """Open the follow-ups of every chapter session log of this leaf, once each, and list them on the leaf."""
+    logs = sorted(runner.log_dir.glob("ch0*.jsonl")) if runner.log_dir.is_dir() else []
+    items = [item for log in logs for item in follow_ups.extract_stream(log.read_text(encoding="utf-8"))]
+    source = f"#{leaf['issue']}"
+    items = follow_ups.unique(items, source)
+    if not items:
+        return []
+    if runner.dry_run or not runner.publish:
+        runner.log.extend(f"planned: follow-up '{item.title}'" for item in items)
+        return []
+
+    def gh(command: list[str]) -> str:
+        mutation = command[:3] in (["gh", "issue", "create"], ["gh", "label", "create"])
+        return runner.run(command, mutation=mutation)
+
+    filed = follow_ups.file_issues(gh, repo, source, items)
+    if filed.created:
+        comment = runner.log_dir / "follow-ups.md"
+        comment.write_text(follow_ups.summary(filed), encoding="utf-8")
+        command = ["gh", "issue", "comment", str(leaf["issue"]), "--repo", repo, "--body-file", str(comment)]
+        runner.run(command, mutation=True, check=False)
+    return filed.created
+
+
+def deliver_chapters(
+    args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], config: tuple[str, int, str]
+) -> str:
     owner, project, repo = config
     if leaf["state"] != "OPEN" or not leaf["ready"]:
         raise RuntimeError(f"#{leaf['issue']} must be open and carry rdy-to-implement")
@@ -286,11 +562,19 @@ def deliver(args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], conf
         current = to
 
     if not completed:
+        # A re-run after a stop starts from the real Project status (Blocked, or a later chapter).
+        actual = runner.project_status(leaf, owner, project)
+        if actual == "Backlog":
+            current = actual
+            move("Ready to implement")
+        elif actual:
+            current = actual
         move("Implementation")
     policy = risk_policy({f"risk:{leaf['risk']}"})
     labels = {f"risk:{leaf['risk']}"}
     factors = leaf.get("change_factors", [])
-    plan = delivery_chapters(labels, leaf["workflow_profile"], factors)
+    mode = str(leaf.get("delivery_mode") or "leaf")
+    plan = delivery_chapters(labels, leaf["workflow_profile"], factors, mode)
     for key in plan:
         if key in completed:
             runner.log.append(f"resumed: {key} already completed")
@@ -307,6 +591,7 @@ def deliver(args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], conf
             leaf["implementation_files"] = []
         verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)
         reports[key] = runner.log_dir / f"{key}-report.md"
+        record_observations(runner, leaf, key)
         if key == "ch06" and verdict == chapter.success and not runner.dry_run:
             candidate_tree = anchored_tree_id(runner.root, "HEAD", include_working_tree=True)
             try:
@@ -346,10 +631,19 @@ def deliver(args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], conf
                 )
                 if assessment.action != "pass":
                     verdict = "documentation-drift-blocked"
+        if verdict == chapter.success and not runner.dry_run:
+            violation = audit_chapter(runner, key, phase_start_head)
+            if violation is not None:
+                verdict = violation.verdict()
+        if runner.metrics and runner.metrics[-1].get("chapter") == key:
+            runner.metrics[-1]["verdict"] = verdict
         if verdict != chapter.success:
             runner.manifest.block_chapter(key, verdict)
             runner.status(leaf, owner, project, current, "Blocked")
-            return f"{key}: {verdict}"
+            outcome = f"{key}: {verdict}"
+            kind = verdict.removeprefix("session-") if verdict.startswith("session-") else "blocked"
+            runner.note(leaf, repo, outcome, kind)
+            return outcome
         runner.commit(f"{title} ({key} evidence, #{leaf['issue']})")
         if key == "ch05":
             move("Technical verification")
@@ -362,10 +656,18 @@ def deliver(args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], conf
             body = runner.log_dir / "pr-body.md"
             if not runner.dry_run:
                 body.parent.mkdir(parents=True, exist_ok=True)
+                if mode == FEATURE_MODE:
+                    link = (
+                        f"Delivers #{leaf['issue']} into `{leaf['integration_branch']}` (feature "
+                        f"#{leaf['tracking_issue']}). The merge workflow closes the issue after the merge."
+                    )
+                else:
+                    link = f"Closes #{leaf['issue']}"
                 body.write_text(
-                    f"Closes #{leaf['issue']}\n\nDelivered by the ELIMS AFK delivery runner.\n\n"
+                    f"{link}\n\nDelivered by the ELIMS AFK delivery runner.\n\n"
                     f"- Plan: `{leaf['plan']}`\n- Risk: `risk:{leaf['risk']}`\n"
-                    f"- Workflow profile: `{leaf['workflow_profile']}`\n- Policy: `{leaf['policy_version']}`\n",
+                    f"- Workflow profile: `{leaf['workflow_profile']}`\n- Policy: `{leaf['policy_version']}`\n"
+                    f"- Delivery mode: `{mode}`\n",
                     encoding="utf-8",
                 )
             pr = [sys.executable, str(GITHUB_PR), "--repo", repo, "--branch", leaf["branch"], "--open-draft"]
@@ -383,11 +685,15 @@ def deliver(args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], conf
             runner.run(ready, mutation=True, mutation_key="pull-request:ready")
             move("Human acceptance")
             acceptance_required = human_acceptance_required(labels, leaf["workflow_profile"], factors)
-            if not acceptance_required and policy.automatic_merge:
+            if mode == FEATURE_MODE or (not acceptance_required and policy.automatic_merge):
                 move("Ready to merge")
                 label = ["gh", "pr", "edit", leaf["branch"], "--repo", repo, "--add-label", MERGE_LABEL]
                 runner.run(label, mutation=True, mutation_key="pull-request:auto-merge-label")
-                outcome = "ready-to-merge (policy permits human-acceptance waiver)"
+                outcome = (
+                    f"ready-to-merge (into {leaf['integration_branch']}; acceptance on the feature pull request)"
+                    if mode == FEATURE_MODE
+                    else "ready-to-merge (policy permits human-acceptance waiver)"
+                )
                 final_head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
                 runner.manifest.complete_chapter(key, final_head, str(reports[key]))
                 runner.manifest.finish(outcome)
@@ -429,6 +735,21 @@ def prepare_checkout(args: argparse.Namespace, runner: Runner, leaf: dict[str, A
     return path
 
 
+def ensure_integration_branch(runner: Runner, branch: str, base: str) -> str:
+    """Create the plan's integration branch from ``base`` when it does not exist; return it as the new base."""
+    heads = runner.run(["git", "ls-remote", "--heads", "origin", branch]).strip()
+    if not heads:
+        source = base if base.startswith("origin/") else f"origin/{base}"
+        runner.run(
+            ["git", "push", "origin", f"{source}:refs/heads/{branch}"],
+            mutation=True,
+        )
+    if not runner.dry_run and (heads or runner.publish):
+        runner.run(["git", "fetch", "--quiet", "origin", branch])
+        return f"origin/{branch}"
+    return base if not runner.dry_run else f"origin/{branch}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--issue", type=int, required=True)
@@ -439,6 +760,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--worktree-root", type=Path)
     parser.add_argument("--max-turns", type=int, default=200)
     parser.add_argument("--permission-mode", default=os.environ.get("ELIMS_AFK_PERMISSION_MODE", "auto"))
+    parser.add_argument(
+        "--model",
+        default=os.environ.get("ELIMS_AFK_MODEL") or None,
+        help="model of every chapter; ELIMS_AFK_MODEL_CH05 to _CH08 override one chapter",
+    )
     parser.add_argument("--log-dir", type=Path, default=Path("artifacts/afk-delivery"))
     parser.add_argument("--skip-sync", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="print every step without running Claude or git")
@@ -452,6 +778,8 @@ def main(argv: list[str] | None = None) -> int:
     runner = Runner(root=root, publish=args.publish, dry_run=args.dry_run, log_dir=log_dir)
     if not args.dry_run:
         runner.run(["git", "fetch", "--quiet", "origin", args.base.removeprefix("origin/")])
+    if leaf.get("delivery_mode") == FEATURE_MODE and leaf.get("integration_branch"):
+        args.base = ensure_integration_branch(runner, str(leaf["integration_branch"]), args.base)
     runner.root = prepare_checkout(args, runner, leaf)
     if not (args.skip_sync or args.dry_run):
         sync = ["uv", "sync", "--locked", "--all-packages", "--all-extras", "--group", "dev", "--group", "quality"]

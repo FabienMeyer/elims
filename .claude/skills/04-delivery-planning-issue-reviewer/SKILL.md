@@ -41,10 +41,9 @@ Read these resources, all supplied artifacts, and only the repository documentat
 Apply the review-convergence rule. Use adaptive depth based on each issue's
 risk, and make only material findings required. Verify that assumption and risk
 items have an owner, resolution or reassessment step, and an appropriate leaf.
-Classify every finding as required or optional before assigning severity.
-Optional findings do not change an issue verdict. Mark only concrete,
-out-of-scope optional improvements as deferred-work candidates; this read-only
-review does not authorize or publish a separate GitHub issue.
+Classify every finding as required, follow-up, or optional before assigning
+severity. Follow-up and optional findings do not change an issue verdict; this
+read-only review does not authorize or publish a separate GitHub issue.
 
 ## Review every non-main issue
 
@@ -55,8 +54,12 @@ For each issue, check that:
 - its outcome, included scope, excluded scope, dependencies, constraints, completion criteria, and verification evidence agree with one another;
 - its title and body describe the same outcome;
 - its title, type, area, risk, impact, and workflow labels follow the canonical conventions;
-- its workflow profile is at least as strict as the approved package profile
-  and its risk is consistent with its factors and evidence contract;
+- its change factors are exactly the package factors that its own scope
+  touches plus any stricter factor it introduces, its workflow profile matches
+  `recommend_profile` for those factors, and its risk is consistent with its
+  factors and evidence contract; a leaf that inherits a factor its scope does
+  not touch is a required finding, because it adds unnecessary evidence and
+  human gates;
 - every referenced requirement, acceptance criterion, and ADR constraint exists and is represented accurately;
 - completion criteria are atomic, observable, and sufficient to prove the defined outcome;
 - verification evidence covers success, relevant failure behavior, and applicable security, privacy, migration, rollout, documentation, and compatibility effects;
@@ -66,7 +69,7 @@ For each issue, check that:
 - it does not duplicate, contradict, or silently absorb a sibling's scope;
 - its parent relationship is correct and its work contributes to the parent's defined outcome.
 - `rdy-to-implement` is absent from tracking issues, blocked leaves, and unresolved work. Treat it in the proposed plan as a planned publication label, not evidence that implementation is already authorized.
-- every implementation leaf intended for publication declares `rdy-to-implement`, and no plan text claims that the label is authoritative before review, human approval, and GitHub publication complete.
+- every implementation leaf intended for publication declares `rdy-to-implement`, and no plan text claims that the label is authoritative before review, plan approval (human or the policy approval of the planning runner), and GitHub publication complete.
 - every leaf carries its applicable evidence contract, retry budget, human
   gate, and expected evidence-receipt path;
 
@@ -134,8 +137,7 @@ Return only a review report with:
 7. Parallel-ownership conflict result and proposed safe waves.
 8. Workflow-profile, risk, and evidence-contract result for every leaf.
 9. Blocking findings with artifact, section, and evidence.
-10. Optional findings, concrete deferred-work candidates, and ASD-STE100-assisted
-    language findings.
+10. Follow-ups in one `elims-follow-up` block, and the patterns of required findings in one `elims-observation` block (review-convergence rule), and ASD-STE100-assisted language findings.
 11. Exact revision target and the questions the responsible shaper must reopen.
 12. Context report in the required shared format.
 

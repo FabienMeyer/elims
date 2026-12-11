@@ -1,0 +1,90 @@
+name: ELIMS feature
+
+# In feature mode (the default), every leaf of a plan merges into the plan's
+# integration branch. When the last leaf closes as completed, this workflow
+# merges main into the integration branch, prepares one human acceptance for
+# the whole feature when the policy requires it, and opens the feature pull
+# request to main. A feature that needs no acceptance gets `auto-merge`; the
+# merge workflow merges it with a merge commit after CI.
+#
+# Required secrets: CLAUDE_CODE_OAUTH_TOKEN and ELIMS_AUTOMATION_TOKEN (see
+# elims-delivery.yml).
+
+on:
+  issues:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: A leaf or the main tracking issue of the plan
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elims-feature
+  cancel-in-progress: false
+
+jobs:
+  config:
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.event.issue.state_reason == 'completed'
+    uses: ./.github/workflows/elims-config.yml
+
+  finish:
+    needs: config
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with: { version: "0.13.7" }
+
+      - name: Check that every leaf of the plan is completed
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+        run: uv run --no-project --python 3.13 python .claude/skills/shared/scripts/afk_feature.py --issue "$ISSUE" --check
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        if: steps.check.outputs.ready == 'true'
+        with: { node-version: "24" }
+
+      - name: Install Claude Code
+        if: steps.check.outputs.ready == 'true'
+        env:
+          VERSION: ${{ vars.CLAUDE_CODE_VERSION || 'latest' }}
+        run: npm install --global "@anthropic-ai/claude-code@$VERSION"
+
+      - name: Configure Git
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          git config user.name "ELIMS feature runner"
+          git config user.email "elims-feature@users.noreply.github.com"
+
+      - name: Open the feature pull request
+        if: steps.check.outputs.ready == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          ELIMS_AFK_PERMISSION_MODE: ${{ vars.ELIMS_AFK_PERMISSION_MODE || 'auto' }}
+          ELIMS_NOTIFY: "0"
+        run: uv run python .claude/skills/shared/scripts/afk_feature.py --issue "$ISSUE" --publish
+
+      - name: Keep the session logs and reports
+        if: always() && steps.check.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: elims-feature-${{ github.run_id }}
+          path: artifacts/afk-feature/
+          retention-days: 30
+          if-no-files-found: ignore

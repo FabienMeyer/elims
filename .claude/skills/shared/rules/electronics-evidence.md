@@ -69,6 +69,31 @@ hand-edit KiCad S-expression files or generated outputs unless the toolchain
 and repository explicitly support that operation and the result is reopened,
 visually inspected, and checked by KiCad.
 
+## Automated design review
+
+Use kicad-happy (`aklofas/kicad-happy`, pinned to `v3.0.2`) for a deterministic
+first review of every schematic and PCB change. The project enables its Claude
+Code plugin (skills `kicad`, `spice`, `emc`, `datasheets`, `bom`, and the
+distributor and fabrication skills), and the `KiCad design review` workflow runs
+its GitHub Action on every pull request that changes KiCad files.
+
+- The designer runs the `kicad` skill analysis (schematic, PCB, EMC, thermal,
+  and SPICE when ngspice is available) before handing a design over, and fixes
+  or explains every critical and warning row.
+- The verifier reruns it independently and treats its output as evidence to
+  check, not as a verdict. A computed value (divider ratio, filter corner, rail
+  voltage, load capacitance) is a claim to confirm against the schematic and the
+  primary datasheet.
+- Map its rows to the severities below: a critical row (derating, EMC, or
+  thermal error) is at least `high`; a warning is classified by its evidence;
+  a production-readiness note without a current defect is a follow-up.
+- Record the plugin or Action version, the JSON outputs, and the report in the
+  traceability matrix. The workflow keeps them as a run artifact for 90 days.
+- Distributor lookups (DigiKey, Mouser, element14, LCSC) and fabrication prep
+  (JLCPCB, PCBWay) are allowed for sourcing and BOM evidence. Never place an
+  order, upload a design to a fabricator, or share credentials from an agent
+  session.
+
 ## Placement and routing MCP
 
 The local `kicad` MCP uses `blwfish/kicad-mcp` from its stable `main` branch.
@@ -87,6 +112,25 @@ patch to resolve the versioned KiCad 10 installation. Treat an MCP update as a
 toolchain change: review it, rerun its tests, and repeat a disposable-board
 placement/routing smoke test before using it on a deliverable board.
 
+### Optional: pcb-router for dense boards
+
+For BGA escapes, wide buses between BGAs, or a board that FreeRouter leaves
+largely unrouted, `embeddedci-com/pcb-router` (Apache-2.0, alpha `0.1.0a1`,
+KiCad 10 required) may be used when the leaf allows it. Register it locally with
+`claude mcp add pcb-router -- uvx pcb-router==0.1.0a1 mcp`. Follow its loop and
+these ELIMS limits:
+
+- Route, read KiCad DRC and the per-net reasons in `report.md`, adjust
+  `route.json` or the board, and route again, for at most five rounds
+  (`review-convergence.md`). It writes a new board in its output folder; review
+  that board, never treat it as final.
+- Pin swaps, part moves, smaller packages, and changes to FPGA constraints are
+  risky decisions under `autonomous-decisions.md`. Present them to the human
+  with the report; never apply them silently, and update the schematic and
+  constraints only after the human accepts them.
+- Commit `route.json`, `report.md`, and `assign.json` as evidence. Finish the
+  remaining nets by hand, then rerun KiCad DRC and the kicad-happy review.
+
 ## Independent verification
 
 The verifier must not rely on the designer's conclusions. Rebuild the
@@ -104,4 +148,6 @@ outputs with the reviewed source revision. Rank findings as:
 - `low`: optional improvement that does not prevent approval.
 
 Human acceptance for hardware must include the approved physical inspection or
-bench procedure. Simulation and file review do not replace it.
+bench procedure, recorded with
+`../templates/hardware-bench-acceptance-template.md`. Simulation and file
+review do not replace it.

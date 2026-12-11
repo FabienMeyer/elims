@@ -14,14 +14,25 @@ Commands:
   resolved paths.
 - ``leaf <issue>``: resolve the approved plan, PRD, specification,
   architecture result, risk, and branch of a published leaf issue (JSON).
-- ``waves [--apply]``: add ``rdy-to-implement`` to every open leaf of an
-  approved, published plan whose dependencies are all closed as completed.
+- ``approve-plan <plan> [--apply]``: record the policy approval of a reviewed
+  issue plan. The human definition approval of its specification and
+  architecture result authorizes it; only the planning runner applies it.
+- ``waves [--apply] [--limit N]``: add ``rdy-to-implement`` to open leaves of
+  approved, published plans whose dependencies are all closed as completed,
+  keeping at most N leaves (``ELIMS_MAX_PARALLEL``, default 1) in delivery.
+- ``retry [--apply]``: start the delivery workflow again for a labelled leaf
+  whose last delivery stopped for a transient reason (usage limit, API error),
+  within the retry budget and after the wait time.
+- ``feature-check --tracking N``: succeed only when every leaf of the
+  feature-mode plan whose main tracking issue is N is closed as completed.
 - ``config [--github-output]``: print the repository and Project from
   ``.github/elims-project.yml``, and whether the current workflow runs in that
   repository.
 - ``accept --pr N [--apply]``: after a recorded ``human-accepted`` result, move
   the issue to ``Ready to merge`` and add the ``auto-merge`` label. The merge
-  workflow merges after CI passes.
+  workflow merges after CI passes. For a feature pull request (head
+  ``integration/<tracking>-<slug>``), the receipt names the tracking issue and
+  every leaf of the plan must have passing Chapter 6 and 7 evidence.
 """
 
 from __future__ import annotations
@@ -48,10 +59,15 @@ for import_root in (SCRIPTS, SHARED):
 
 from merge_readiness import valid_human_acceptance  # noqa: E402
 from workflow_policy import (  # noqa: E402
+    DEFAULT_MAX_PARALLEL,
+    DEFAULT_TRANSIENT_RETRIES,
+    FEATURE_MODE,
+    INTEGRATION_PREFIX,
     MERGE_LABEL,
     POLICY_VERSION,
     READY_LABEL,
     TYPE_TO_BRANCH,
+    delivery_mode,
     profile_name,
     risk_label,
 )
@@ -59,6 +75,8 @@ from workflow_policy import (  # noqa: E402
 SKILLS = SCRIPTS.parents[1]
 PROJECT_SCRIPT = SKILLS / "06-verification-and-validation-orchestrator" / "scripts" / "github_project.py"
 GH = shutil.which("gh") or "gh"
+AUTOPILOT = "ELIMS autopilot"
+DELIVERY_MARKER = re.compile(r"<!-- elims-delivery: (\{.*?\}) -->")
 
 STOPWORDS = frozenset({"a", "an", "the", "of", "to", "and", "or", "for", "with", "without", "on", "in", "by", "from"})
 
@@ -267,6 +285,63 @@ def plan_approval(paths: list[Path], root: Path, by: str, today: str, move: bool
     return changes
 
 
+def human_approver(artifact: Artifact) -> str | None:
+    """Return the human who approved an artifact, or None for an autopilot or missing approval."""
+    if not artifact.approved:
+        return None
+    names = as_list(artifact.meta.get("approved_by")) or as_list(artifact.meta.get("decision_makers"))
+    humans = [name for name in names if name and name not in {"null", AUTOPILOT}]
+    return humans[0] if humans else None
+
+
+def plan_policy_approval(path: Path, root: Path, today: str) -> Change:
+    """Plan the policy approval of a reviewed issue plan.
+
+    The human definition approval of the specification and its architecture
+    result authorizes the issue plan once the independent product and issue
+    reviews pass. The approval names that human decision as its basis.
+    """
+    plan = load(path if path.is_absolute() else root / path)
+    if plan.kind != "issue-plan":
+        raise FlowError(f"{plan.ident} is not an issue plan")
+    if plan.approved:
+        raise FlowError(f"{plan.ident} is already {plan.status}")
+    if plan.status != "proposed":
+        raise FlowError(f"{plan.ident} must be proposed before approval, not {plan.status!r}")
+    if plan.meta.get("issue_review") != "pass":
+        raise FlowError(f"{plan.ident}: issue review must pass before approval")
+    if plan.meta.get("product_review") != "pass":
+        raise FlowError(f"{plan.ident}: product review must pass before approval")
+    artifacts = discover(root)
+    by_id = {a.ident: a for a in artifacts}
+    prd = by_id.get(str(plan.meta.get("related_prd")))
+    if prd is None or human_approver(prd) is None:
+        raise FlowError(f"{plan.ident}: the PRD needs a human approval first")
+    spec_ids = as_list(plan.meta.get("related_specifications"))
+    if not spec_ids:
+        raise FlowError(f"{plan.ident}: no related specification")
+    basis = []
+    for spec_id in spec_ids:
+        spec = by_id.get(spec_id)
+        if spec is None or human_approver(spec) is None:
+            raise FlowError(f"{plan.ident}: {spec_id} needs a human definition approval first")
+        answers = architecture_for(spec, artifacts)
+        if not answers or not all(a.approved for a in answers):
+            raise FlowError(f"{plan.ident}: the architecture result of {spec_id} is not approved")
+        when = spec.meta.get("approved_at") or "unknown date"
+        basis.append(f"definition approval of {spec_id} by {human_approver(spec)} on {when}")
+    fields = {
+        "status": "approved",
+        "approved_by": AUTOPILOT,
+        "approved_at": today,
+        "approval_basis": '"' + "; ".join(basis) + '"',
+        "delivery_mode": delivery_mode(plan.meta.get("delivery_mode")),
+    }
+    if "updated" in plan.meta:
+        fields["updated"] = today
+    return Change(plan, fields, approved_destination(plan.path, plan.kind))
+
+
 def references(root: Path, old: Path) -> list[Path]:
     relative = old.relative_to(root).as_posix()
     hits = []
@@ -343,26 +418,67 @@ def next_step(root: Path, target: str | None = None) -> Step:
     if pending:
         return Step("definition approval", "/approve " + " ".join(rel(root, a) for a in pending))
 
-    package = f"{rel(root, prd)} {rel(root, spec)} {rel(root, architecture)}"
-    plans = [a for a in artifacts if a.kind == "issue-plan" and str(a.meta.get("related_prd")) == prd.ident]
-    plans = [p for p in plans if spec.ident in as_list(p.meta.get("related_specifications"))]
-    if not plans:
-        return Step(None, f"/product-reviewer {package}  then  /issue-shaper {package}")
-    plan = max(plans, key=lambda a: (str(a.meta.get("updated") or ""), a.ident))
-    if plan.meta.get("issue_review") != "pass":
-        return Step(None, f"/issue-shaper {package}")
+    plan = plan_for(root, prd, spec, artifacts)
+    automatic = (
+        "Automatic: the ELIMS planning workflow reviews, plans, and publishes the package when it reaches "
+        f"main. Start it by hand: gh workflow run elims-planning.yml -f prd={prd.ident}"
+    )
+    if plan is None or plan.meta.get("issue_review") != "pass":
+        return Step(None, automatic)
     if not plan.approved:
-        return Step("issue-plan approval (covers every label wave)", f"/approve {rel(root, plan)}")
+        return Step(None, f"{automatic}. The runner records the plan approval: flow.py approve-plan {rel(root, plan)}")
     if plan.meta.get("github_publication") != "published":
-        review = next(iter(sorted(plan.path.parent.glob(f"{plan.ident}-*review*.md"))), None)
-        repo = plan.meta.get("github_repository") or "<owner/repository>"
-        review_path = review.relative_to(root).as_posix() if review else "<issue-review report>"
-        return Step(None, f"/github-issue-publisher {rel(root, plan)} {review_path} {repo}")
+        return Step(None, automatic)
     return Step(
         None,
         "Leaves run on their own: labelled leaves start the delivery workflow, and the label-wave "
         "workflow labels the next leaves when their dependencies close. Run one locally with /deliver <issue>.",
     )
+
+
+def plan_for(root: Path, prd: Artifact, spec: Artifact, artifacts: list[Artifact] | None = None) -> Artifact | None:
+    """Return the newest issue plan of a PRD and specification."""
+    artifacts = artifacts if artifacts is not None else discover(root)
+    plans = [a for a in artifacts if a.kind == "issue-plan" and str(a.meta.get("related_prd")) == prd.ident]
+    plans = [p for p in plans if spec.ident in as_list(p.meta.get("related_specifications"))]
+    return max(plans, key=lambda a: (a.approved, str(a.meta.get("updated") or ""), a.ident)) if plans else None
+
+
+@dataclass
+class PlanningTarget:
+    prd: Artifact
+    spec: Artifact
+    architecture: Artifact
+    plan: Artifact | None
+    stage: str
+
+
+def planning_targets(root: Path) -> list[PlanningTarget]:
+    """Return every product package whose definition is approved and whose plan is not published.
+
+    ``stage`` is ``shape`` (product review, issue shaping, and issue review),
+    ``approve`` (policy approval of the reviewed plan), or ``publish``.
+    """
+    artifacts = discover(root)
+    targets = []
+    for prd in (a for a in artifacts if a.kind == "prd" and a.approved):
+        specs = [a for a in artifacts if a.kind == "specification" and str(a.meta.get("related_prd")) == prd.ident]
+        for spec in (s for s in specs if s.approved):
+            answers = architecture_for(spec, artifacts)
+            architecture = preferred_architecture(answers)
+            if architecture is None or not all(a.approved for a in answers):
+                continue
+            plan = plan_for(root, prd, spec, artifacts)
+            if plan is not None and plan.approved and plan.meta.get("github_publication") == "published":
+                continue
+            if plan is None or plan.meta.get("issue_review") != "pass":
+                stage = "shape"
+            elif not plan.approved:
+                stage = "approve"
+            else:
+                stage = "publish"
+            targets.append(PlanningTarget(prd, spec, architecture, plan, stage))
+    return targets
 
 
 # --------------------------------------------------------------------------- leaf and waves
@@ -467,6 +583,7 @@ def resolve_leaf(root: Path, number: int, issue: dict[str, Any] | None = None) -
     scope_match = re.match(r"\[([a-z]+)\]", issue["title"])
     scope = scope_match.group(1) if scope_match else "repository"
     branch_type = TYPE_TO_BRANCH.get(type_label, "feat")
+    mode = plan_mode(graph.plan)
     return {
         "issue": number,
         "local_id": local_id,
@@ -486,7 +603,49 @@ def resolve_leaf(root: Path, number: int, issue: dict[str, Any] | None = None) -
         "prd": rel(root, prd),
         "specification": rel(root, specs[0]),
         "architecture": rel(root, architecture),
+        "delivery_mode": mode,
+        "tracking_issue": tracking_number(graph),
+        "integration_branch": integration_branch(graph) if mode == FEATURE_MODE else None,
     }
+
+
+def plan_mode(plan: Artifact) -> str:
+    try:
+        return str(delivery_mode(plan.meta.get("delivery_mode")))
+    except ValueError as error:
+        raise FlowError(f"{plan.ident}: {error}") from error
+
+
+def tracking_number(graph: PlanGraph) -> int | None:
+    """Return the main tracking issue: the plan identifier's row, else the only tracking issue."""
+    if graph.plan.ident in graph.numbers:
+        return graph.numbers[graph.plan.ident]
+    tracking = sorted(graph.numbers[local_id] for local_id in graph.tracking if local_id in graph.numbers)
+    return tracking[0] if len(tracking) == 1 else None
+
+
+def integration_branch(graph: PlanGraph) -> str:
+    """Return the integration branch of a feature-mode plan: ``integration/<tracking>-<slug>``."""
+    tracking = tracking_number(graph)
+    if tracking is None:
+        raise FlowError(
+            f"{graph.plan.ident}: the GitHub publication table has no main tracking issue, so feature mode "
+            "cannot name its integration branch"
+        )
+    title = str(graph.plan.meta.get("title") or graph.plan.ident)
+    return f"{INTEGRATION_PREFIX}/{tracking}-{slug(title)}"[:60].rstrip("-")
+
+
+def plan_by_tracking(root: Path, tracking: int) -> PlanGraph | None:
+    return next((g for g in published_plans(root) if tracking_number(g) == tracking), None)
+
+
+def plan_of_issue(root: Path, number: int) -> PlanGraph | None:
+    return next((g for g in published_plans(root) if number in g.numbers.values()), None)
+
+
+def leaf_numbers(graph: PlanGraph) -> list[int]:
+    return sorted(n for local_id, n in graph.numbers.items() if local_id not in graph.tracking)
 
 
 def eligible_wave(graph: PlanGraph, states: dict[int, dict[str, Any]]) -> list[int]:
@@ -515,6 +674,35 @@ def eligible_wave(graph: PlanGraph, states: dict[int, dict[str, Any]]) -> list[i
     return eligible
 
 
+def max_parallel(value: int | None = None) -> int:
+    if value is not None:
+        return max(0, value)
+    raw = os.environ.get("ELIMS_MAX_PARALLEL", "").strip()
+    return max(0, int(raw)) if raw.isdigit() else DEFAULT_MAX_PARALLEL
+
+
+def plan_waves(graphs: list[PlanGraph], states: dict[int, dict[str, Any]], limit: int) -> list[tuple[str, int]]:
+    """Return the leaves to label now: dependency-ready leaves up to the parallel limit.
+
+    A leaf is in delivery while it is open and carries ``rdy-to-implement``.
+    Plans are served in order, so an older plan finishes before a newer one starts.
+    """
+    active = sum(
+        1
+        for graph in graphs
+        for number in leaf_numbers(graph)
+        if states.get(number, {}).get("state") == "OPEN" and READY_LABEL in states.get(number, {}).get("labels", [])
+    )
+    room = max(0, limit - active)
+    planned: list[tuple[str, int]] = []
+    for graph in graphs:
+        for number in eligible_wave(graph, states):
+            if len(planned) >= room:
+                return planned
+            planned.append((graph.plan.ident, number))
+    return planned
+
+
 def issue_states(numbers: list[int]) -> dict[int, dict[str, Any]]:
     states = {}
     for number in numbers:
@@ -525,6 +713,73 @@ def issue_states(numbers: list[int]) -> dict[int, dict[str, Any]]:
             "labels": [label["name"] for label in data["labels"]],
         }
     return states
+
+
+# --------------------------------------------------------------------------- retry
+
+
+def delivery_notes(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the delivery-runner notes found in issue comments, oldest first."""
+    notes = []
+    for comment in comments:
+        for match in DELIVERY_MARKER.finditer(str(comment.get("body") or "")):
+            try:
+                note = json.loads(match.group(1))
+            except json.JSONDecodeError:
+                continue
+            if isinstance(note, dict):
+                notes.append(note)
+    return notes
+
+
+RETRY_STALE_MINUTES = 360
+
+
+def note_age(note: dict[str, Any], now: dt.datetime) -> dt.timedelta | None:
+    try:
+        at = dt.datetime.fromisoformat(str(note.get("at")))
+    except ValueError:
+        return None
+    return now - (at if at.tzinfo else at.replace(tzinfo=dt.UTC))
+
+
+def retry_decision(notes: list[dict[str, Any]], now: dt.datetime, wait_minutes: int, budget: int) -> str:
+    """Return ``retry``, ``wait``, ``started``, ``exhausted``, or ``none`` for the delivery notes of a leaf.
+
+    A ``retrying`` note marks a restart that is queued or running, so the next
+    scheduler run does not start it twice; after six hours without a new note
+    the restart counts as lost and may start again.
+    """
+    if not notes:
+        return "none"
+    last = notes[-1]
+    if last.get("class") == "retrying":
+        age = note_age(last, now)
+        stale = age is not None and age >= dt.timedelta(minutes=RETRY_STALE_MINUTES)
+        if not stale:
+            return "started"
+        last = next((n for n in reversed(notes) if n.get("class") != "retrying"), {})
+        if last.get("class") != "transient":
+            return "none"
+        return "retry"
+    if last.get("class") != "transient":
+        return "none"
+    attempts = 0
+    for note in reversed(notes):
+        if note.get("class") == "retrying":
+            continue
+        if note.get("class") != "transient":
+            break
+        attempts += 1
+    if attempts > budget:
+        return "exhausted"
+    age = note_age(last, now)
+    return "retry" if age is None or age >= dt.timedelta(minutes=wait_minutes) else "wait"
+
+
+def issue_comments(repo: str, number: int) -> list[dict[str, Any]]:
+    data = gh_json("api", f"repos/{repo}/issues/{number}/comments?per_page=100")
+    return data if isinstance(data, list) else []
 
 
 # --------------------------------------------------------------------------- accept
@@ -598,27 +853,52 @@ def recorded_acceptance(root: Path, issue: int, commit: str) -> Path | None:
     return None
 
 
-def accept(root: Path, pr: int, apply: bool) -> list[str]:
-    owner, project, repo = project_config(root)
-    data = gh_json("pr", "view", str(pr), "--repo", repo, "--json", "number,headRefName,headRefOid,isDraft,state")
-    match = re.match(r"^[a-z]+/(\d+)-", data["headRefName"])
-    if not match or data["state"] != "OPEN":
-        raise FlowError(f"PR #{pr} is not an open ELIMS leaf pull request")
-    issue = int(match.group(1))
-    url = gh_json("issue", "view", str(issue), "--repo", repo, "--json", "url")["url"]
-    evidence = recorded_acceptance(root, issue, data["headRefOid"])
-    if evidence is None:
-        raise FlowError(f"no recorded human-accepted result for #{issue}. Run /acceptance-result-recorder first.")
-    evidence_directory = root / "docs" / "product" / "traceability"
+def passing_evidence(directory: Path, issue: int) -> None:
     try:
-        verification = json.loads((evidence_directory / f"ISSUE-{issue}-ch06-assessment.json").read_text())
-        documentation = json.loads((evidence_directory / f"ISSUE-{issue}-ch07-assessment.json").read_text())
+        verification = json.loads((directory / f"ISSUE-{issue}-ch06-assessment.json").read_text())
+        documentation = json.loads((directory / f"ISSUE-{issue}-ch07-assessment.json").read_text())
     except (OSError, json.JSONDecodeError) as error:
         raise FlowError(f"missing or malformed merge-readiness evidence for #{issue}: {error}") from error
     if verification.get("confidence") != "high" or verification.get("action") != "pass":
         raise FlowError(f"#{issue}: Chapter 6 evidence is not high/pass")
     if documentation.get("action") != "pass":
         raise FlowError(f"#{issue}: Chapter 7 evidence is not pass")
+
+
+def accept_feature(root: Path, pr: int, data: dict[str, Any], tracking: int, repo: str, apply: bool) -> list[str]:
+    graph = plan_by_tracking(root, tracking)
+    if graph is None:
+        raise FlowError(f"#{tracking} is not the main tracking issue of a published plan")
+    evidence = recorded_acceptance(root, tracking, data["headRefOid"])
+    if evidence is None:
+        raise FlowError(
+            f"no recorded human-accepted result for feature #{tracking}. Run /acceptance-result-recorder first."
+        )
+    directory = root / "docs" / "product" / "traceability"
+    for number in leaf_numbers(graph):
+        passing_evidence(directory, number)
+    log = [f"evidence: {evidence.relative_to(root).as_posix()}", f"leaf evidence: {len(leaf_numbers(graph))} leaves"]
+    if not apply:
+        return [*log, f"planned: add `{MERGE_LABEL}` label to feature PR #{pr}"]
+    gh_add = [GH, "pr", "edit", str(pr), "--repo", repo, "--add-label", MERGE_LABEL]
+    subprocess.run(gh_add, check=True, capture_output=True)  # noqa: S603
+    return [*log, f"applied: `{MERGE_LABEL}` label. The merge workflow merges the feature after CI."]
+
+
+def accept(root: Path, pr: int, apply: bool) -> list[str]:
+    owner, project, repo = project_config(root)
+    data = gh_json("pr", "view", str(pr), "--repo", repo, "--json", "number,headRefName,headRefOid,isDraft,state")
+    match = re.match(r"^[a-z]+/(\d+)-", data["headRefName"])
+    if not match or data["state"] != "OPEN":
+        raise FlowError(f"PR #{pr} is not an open ELIMS leaf pull request")
+    if data["headRefName"].startswith(f"{INTEGRATION_PREFIX}/"):
+        return accept_feature(root, pr, data, int(match.group(1)), repo, apply)
+    issue = int(match.group(1))
+    url = gh_json("issue", "view", str(issue), "--repo", repo, "--json", "url")["url"]
+    evidence = recorded_acceptance(root, issue, data["headRefOid"])
+    if evidence is None:
+        raise FlowError(f"no recorded human-accepted result for #{issue}. Run /acceptance-result-recorder first.")
+    passing_evidence(root / "docs" / "product" / "traceability", issue)
     command = [
         sys.executable,
         str(SKILLS / "08-human-acceptance-orchestrator" / "scripts" / "github_acceptance.py"),
@@ -678,8 +958,19 @@ def main(argv: list[str] | None = None) -> int:
     next_p.add_argument("target", nargs="?")
     leaf_p = sub.add_parser("leaf")
     leaf_p.add_argument("issue", type=int)
+    approve_plan_p = sub.add_parser("approve-plan")
+    approve_plan_p.add_argument("path", type=Path)
+    approve_plan_p.add_argument("--date", default=dt.date.today().isoformat())
+    approve_plan_p.add_argument("--apply", action="store_true")
     waves_p = sub.add_parser("waves")
     waves_p.add_argument("--apply", action="store_true")
+    waves_p.add_argument("--limit", type=int, help="leaves in delivery at the same time (ELIMS_MAX_PARALLEL)")
+    retry_p = sub.add_parser("retry")
+    retry_p.add_argument("--apply", action="store_true")
+    retry_p.add_argument("--wait-minutes", type=int, default=int(os.environ.get("ELIMS_RETRY_AFTER_MINUTES", "60")))
+    retry_p.add_argument("--budget", type=int, default=DEFAULT_TRANSIENT_RETRIES)
+    feature_p = sub.add_parser("feature-check")
+    feature_p.add_argument("--tracking", type=int, required=True)
     config_p = sub.add_parser("config")
     config_p.add_argument("--github-output", action="store_true", help="also write key=value lines to $GITHUB_OUTPUT")
     accept_p = sub.add_parser("accept")
@@ -709,11 +1000,43 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"gate": step.gate, "command": step.command}))
         elif args.command == "leaf":
             print(json.dumps(resolve_leaf(root, args.issue), indent=2))
-        elif args.command == "waves":
-            planned = []
+        elif args.command == "approve-plan":
+            change = plan_policy_approval(args.path, root, args.date)
+            target = change.destination.relative_to(root).as_posix()
+            print(f"{'approve' if args.apply else 'planned'} {rel(root, change.artifact)} -> {target}")
+            print(f"basis: {change.fields['approval_basis']}")
+            if not args.apply:
+                return 2
+            for line in apply_approval([change], root):
+                print(line)
+        elif args.command == "retry":
+            _, _, repo = project_config(root)
+            now = dt.datetime.now(dt.UTC)
+            started = 0
             for graph in published_plans(root):
-                states = issue_states(sorted(graph.numbers.values()))
-                planned += [(graph.plan.ident, n) for n in eligible_wave(graph, states)]
+                states = issue_states(leaf_numbers(graph))
+                for number in leaf_numbers(graph):
+                    state = states[number]
+                    if state["state"] != "OPEN" or READY_LABEL not in state["labels"]:
+                        continue
+                    notes = delivery_notes(issue_comments(repo, number))
+                    decision = retry_decision(notes, now, args.wait_minutes, args.budget)
+                    print(f"#{number}: {decision}")
+                    if decision == "retry" and args.apply:
+                        marker = {"class": "retrying", "at": now.isoformat(timespec="seconds")}
+                        text = "Restarting the delivery after a transient stop.\n\n"
+                        text += f"<!-- elims-delivery: {json.dumps(marker)} -->"
+                        comment = [GH, "issue", "comment", str(number), "--repo", repo, "--body", text]
+                        subprocess.run(comment, check=True, capture_output=True)  # noqa: S603
+                        dispatch = [GH, "workflow", "run", "elims-delivery.yml", "--repo", repo]
+                        dispatch += ["-f", f"issue={number}"]
+                        subprocess.run(dispatch, check=True, capture_output=True)  # noqa: S603
+                        started += 1
+            print(f"started {started} delivery run(s)")
+        elif args.command == "waves":
+            graphs = published_plans(root)
+            states = issue_states(sorted({n for graph in graphs for n in graph.numbers.values()}))
+            planned = plan_waves(graphs, states, max_parallel(args.limit))
             for plan_id, number in planned:
                 print(f"{'label' if args.apply else 'planned'} #{number} ({plan_id}) with {READY_LABEL}")
                 if args.apply:
@@ -722,6 +1045,15 @@ def main(argv: list[str] | None = None) -> int:
             if not planned:
                 print("no leaf is eligible")
             return 0 if args.apply or not planned else 2
+        elif args.command == "feature-check":
+            feature_graph = plan_by_tracking(root, args.tracking)
+            if feature_graph is None or plan_mode(feature_graph.plan) != FEATURE_MODE:
+                raise FlowError(f"#{args.tracking} is not the main tracking issue of a feature-mode plan")
+            states = issue_states(leaf_numbers(feature_graph))
+            waiting = sorted(n for n, state in states.items() if not state.get("done"))
+            if waiting:
+                raise FlowError("leaves not completed: " + ", ".join(f"#{n}" for n in waiting))
+            print(f"{feature_graph.plan.ident}: every leaf of #{args.tracking} is completed")
         elif args.command == "config":
             config = read_project_config(root)
             data = {

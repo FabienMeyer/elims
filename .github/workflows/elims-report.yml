@@ -1,0 +1,50 @@
+name: ELIMS report
+
+# Every Monday, summarize how the workflow performed over the last week from the
+# run metrics that the delivery runner posts on each leaf: outcomes, the
+# chapters that cost the most time and plan usage, blocked verdicts, transient
+# stops, the leaves in delivery, follow-ups, and lessons. Replaces the body of the
+# "ELIMS factory report" issue. No Claude session runs here.
+#
+# Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml).
+
+on:
+  schedule:
+    - cron: "29 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Number of days to summarize
+        required: false
+        type: number
+        default: 7
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    uses: ./.github/workflows/elims-config.yml
+
+  report:
+    needs: config
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with: { version: "0.13.7", enable-cache: true }
+
+      - name: Write the factory report
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          REPOSITORY: ${{ needs.config.outputs.repository }}
+          DAYS: ${{ inputs.days || 7 }}
+        run: |
+          uv run --no-project --python 3.13 python .claude/skills/shared/scripts/factory_report.py \
+            --repo "$REPOSITORY" --days "$DAYS" --apply
+          cat artifacts/factory-report.md >> "$GITHUB_STEP_SUMMARY"

@@ -8,7 +8,7 @@ approved_by: null
 approved_at: null
 result: adr-not-required
 related_change_brief: docs/product/changes/CHANGE-000/brief.md
-policy_version: 1.6.0
+policy_version: 1.8.0
 workflow_profile: critical
 ---
 

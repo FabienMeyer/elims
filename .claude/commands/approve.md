@@ -1,5 +1,5 @@
 ---
-description: Record your approval of ELIMS artifacts (PRD, definition package, or issue plan) and show the next step
+description: Record your approval of ELIMS artifacts (PRD or definition package) and show the next step
 argument-hint: "<artifact path> [more paths]"
 disable-model-invocation: true
 allowed-tools: Bash(uv run python .claude/skills/shared/scripts/flow.py:*)
@@ -23,3 +23,7 @@ it or `flow.py approve --apply` on your own initiative.
    exact next command on its own line, ready to copy.
 
 Do not commit, push, or start the next skill. Do not change any other file.
+After a definition approval, remind me to merge the approved package to
+`main`: the ELIMS planning workflow then reviews, plans, publishes, and starts
+delivery on its own. An issue plan needs no separate approval; `/approve` of a
+plan remains possible when I plan locally.

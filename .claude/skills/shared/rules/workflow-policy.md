@@ -8,8 +8,14 @@ Skills decide whether their specialist evidence passes. They must not redefine
 workflow transitions or risk exceptions. The owning script validates and
 applies each transition:
 
-- `flow.py` owns approvals, dependency waves, and acceptance handoff;
-- `afk_delivery.py` owns unattended Chapter 5–8 routing;
+- `flow.py` owns approvals (human approvals and the policy approval of a
+  reviewed issue plan), dependency waves within the parallel limit, transient
+  retries, and acceptance handoff;
+- `afk_planning.py` owns unattended Chapter 3–4 routing after the human
+  definition approval;
+- `afk_delivery.py` owns unattended Chapter 5–8 routing for one leaf;
+- `afk_feature.py` owns the feature pull request and the single Chapter 8 of a
+  feature-mode plan;
 - `run_manifest.py` owns append-only recovery checkpoints and mutation
   idempotency records;
 - `assess_verification.py` owns Chapter 6 receipt validation, confidence, and
@@ -26,19 +32,32 @@ applies each transition:
 Policy changes must fail closed for missing or unknown risk labels. Never infer
 human approval, acceptance, production authorization, or destructive intent.
 
+The human gates are PRD approval, definition approval, and acceptance. The
+definition approval also authorizes the issue plan once the independent
+product and issue reviews pass; only the planning runner records that policy
+approval, and it names the human decision as its basis. An agent never
+records an approval itself.
+
+In feature mode, leaves merge into the plan's integration branch after CI and
+passing Chapter 6 and 7 evidence, and the human accepts the complete feature
+once, on its pull request to `main`, whenever the package profile, its factors,
+or any leaf requires acceptance. Leaf mode keeps one acceptance per leaf.
+
 Chapter 6 confidence is categorical rather than a percentage. Complete,
 independent, same-anchor evidence is `high/pass`. Justified not-applicable
 evidence or a declared limitation is `medium/escalate` and requires an explicit
 human decision. Missing, failed, skipped, malformed, non-independent, or
 wrong-anchor evidence is `low/block`. An agent cannot waive either outcome.
 
-A `risk:low` label permits an acceptance waiver only when the approved profile
-and factors also make human acceptance unnecessary. Security, privacy,
+A `risk:low` or `risk:medium` label permits an acceptance waiver only when the
+approved profile and factors also make human acceptance unnecessary. Security, privacy,
 authorization, migration, production, infrastructure, destructive data,
 hardware, significant, and critical changes retain the human gate. Acceptance
 must be a structured human-supplied receipt bound to the issue and exact head.
 
 Workflow profiles are `trivial`, `standard`, `significant`, and `critical`.
 Agents may escalate a profile. They must not lower a computed profile without
-the recorded human exception introduced by Chapter 1. Until profile assessment
+the recorded human exception introduced by Chapter 1. A leaf profile is
+computed from the factors of the leaf's own scope; that is not a reduction of
+the package profile, which still governs feature acceptance. Until profile assessment
 is implemented, a missing or unknown profile resolves to `critical`.

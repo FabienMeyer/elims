@@ -1,0 +1,79 @@
+name: KiCad design review
+
+# Deterministic design review of KiCad schematics and PCBs with kicad-happy
+# (aklofas/kicad-happy, MIT): power tree, derating, ESD and protection, protocol
+# checks, SPICE (ngspice), EMC and thermal pre-checks. It posts one PR comment,
+# kept up to date, and keeps the JSON results as evidence for Chapter 6. It runs
+# no Claude session and needs no distributor API key.
+#
+# A critical row (derating, EMC, or thermal error) fails the check.
+
+on:
+  pull_request:
+    paths: ["**/*.kicad_sch", "**/*.kicad_pcb", "**/*.kicad_pro"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kicad-review-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install ngspice and PDF tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q ngspice poppler-utils
+
+      - name: Analyze the KiCad design
+        id: analysis
+        uses: aklofas/kicad-happy@6b9767e19979cdef91631573753b1547efdbeab9  # v3.0.2
+        with:
+          diff-base: ${{ github.event_name == 'pull_request' }}
+
+      - name: Keep the analysis as evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: kicad-review-${{ github.run_id }}
+          path: |
+            ${{ steps.analysis.outputs.schematic-json }}
+            ${{ steps.analysis.outputs.pcb-json }}
+            ${{ steps.analysis.outputs.report-path }}
+          retention-days: 90
+          if-no-files-found: ignore
+
+      - name: Post or update the review comment
+        if: github.event_name == 'pull_request' && steps.analysis.outputs.report-path != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          REPORT: ${{ steps.analysis.outputs.report-path }}
+        run: |
+          marker="<!-- kicad-happy-review -->"
+          { echo "$marker"; cat "$REPORT"; } > comment.md
+          id="$(gh api "repos/$REPOSITORY/issues/$PR/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | tail -n 1)"
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPOSITORY/issues/comments/$id" -F body=@comment.md > /dev/null
+          else
+            gh pr comment "$PR" --repo "$REPOSITORY" --body-file comment.md
+          fi
+
+      - name: Fail on critical findings
+        if: steps.analysis.outputs.has-critical == 'true'
+        env:
+          COUNT: ${{ steps.analysis.outputs.findings-count }}
+        run: |
+          echo "::error::kicad-happy reported a critical finding ($COUNT critical and warning rows). See the PR comment."
+          exit 1

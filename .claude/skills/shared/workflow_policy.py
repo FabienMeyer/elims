@@ -9,11 +9,25 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-POLICY_VERSION = "1.6.0"
+POLICY_VERSION = "1.8.0"
 READY_LABEL = "rdy-to-implement"
 MERGE_LABEL = "auto-merge"
 GATE_LABELS = (READY_LABEL, MERGE_LABEL)
 DEFAULT_BRANCHES = frozenset({"main", "master"})
+
+# Delivery modes of a published issue plan. In ``feature`` mode (the default)
+# every leaf merges into one integration branch after CI and Chapters 5 to 7,
+# and the human accepts the complete feature once, on the pull request from the
+# integration branch to ``main``. In ``leaf`` mode each leaf merges to ``main``
+# and keeps its own acceptance gate.
+FEATURE_MODE = "feature"
+LEAF_MODE = "leaf"
+DELIVERY_MODES = (FEATURE_MODE, LEAF_MODE)
+INTEGRATION_PREFIX = "integration"
+# Leaves that may be in delivery at the same time (ELIMS_MAX_PARALLEL overrides).
+DEFAULT_MAX_PARALLEL = 1
+# Unattended retries of a delivery that stopped for a transient reason.
+DEFAULT_TRANSIENT_RETRIES = 3
 
 TYPE_TO_BRANCH = {
     "feature": "feat",
@@ -52,7 +66,10 @@ CHAPTERS: tuple[ChapterPolicy, ...] = (
     ChapterPolicy(2, "Definition", (), "Human definition approval (/approve spec + architecture)"),
     ChapterPolicy(3, "Product validation", (), "Independent product review"),
     ChapterPolicy(
-        4, "Delivery planning", ("Backlog", "Ready to implement"), "Human plan approval (covers label waves)"
+        4,
+        "Delivery planning",
+        ("Backlog", "Ready to implement"),
+        "Independent issue review; the definition approval authorizes publication and every label wave",
     ),
     ChapterPolicy(5, "Implementation", ("Implementation",), "Independent code review"),
     ChapterPolicy(
@@ -66,7 +83,7 @@ CHAPTERS: tuple[ChapterPolicy, ...] = (
         8,
         "Human acceptance",
         ("Human acceptance", "Ready to merge"),
-        "/accept (waived only when human_acceptance_required is false)",
+        "/accept on the feature pull request (on the leaf in leaf mode); waived only when not required",
     ),
 )
 
@@ -80,7 +97,9 @@ class RiskPolicy:
 RISK_POLICIES = {
     "risk:critical": RiskPolicy(human_acceptance=True, automatic_merge=False),
     "risk:low": RiskPolicy(human_acceptance=False, automatic_merge=True),
-    "risk:medium": RiskPolicy(human_acceptance=True, automatic_merge=False),
+    # Medium risk merges unattended after CI and Chapter 6 high/pass and Chapter 7 pass evidence,
+    # unless its profile (significant, critical) or a sensitive factor keeps the human gate.
+    "risk:medium": RiskPolicy(human_acceptance=False, automatic_merge=True),
     "risk:high": RiskPolicy(human_acceptance=True, automatic_merge=False),
 }
 
@@ -217,11 +236,42 @@ def profile_is_reduction(selected: str, recommended: str) -> bool:
     return PROFILE_ORDER.index(selected) > PROFILE_ORDER.index(recommended)
 
 
+def delivery_mode(value: object) -> str:
+    """Return the delivery mode of a plan; a missing value means feature mode, an unknown one fails."""
+    mode = str(value or FEATURE_MODE)
+    if mode not in DELIVERY_MODES:
+        raise ValueError(f"unknown delivery_mode {mode!r}; use one of {', '.join(DELIVERY_MODES)}")
+    return mode
+
+
 def delivery_chapters(
     labels: list[str] | tuple[str, ...] | set[str],
     profile: str = "critical",
     factors: list[str] | tuple[str, ...] | set[str] = (),
+    mode: str = LEAF_MODE,
 ) -> tuple[str, ...]:
-    """Return unattended delivery chapters for the declared risk."""
+    """Return unattended delivery chapters for one leaf.
+
+    In feature mode Chapter 8 moves to the feature pull request, so a leaf ends
+    after Chapter 7 and merges into the integration branch.
+    """
     base = ("ch05", "ch06", "ch07")
+    if mode == FEATURE_MODE:
+        return base
     return (*base, "ch08") if human_acceptance_required(labels, profile, factors) else base
+
+
+def feature_acceptance_required(
+    package_profile: str,
+    package_factors: list[str] | tuple[str, ...] | set[str],
+    leaves: list[tuple[set[str], str, list[str]]],
+) -> bool:
+    """Return whether the feature pull request needs human acceptance.
+
+    The package profile and factors keep the human gate even when every leaf
+    has a lighter leaf-level profile. Each leaf is ``(labels, profile, factors)``.
+    """
+    selected = set(package_factors)
+    if evidence_contract(package_profile, selected).human_acceptance or selected & HUMAN_ACCEPTANCE_FACTORS:
+        return True
+    return any(human_acceptance_required(labels, profile, factors) for labels, profile, factors in leaves)
