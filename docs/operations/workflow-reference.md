@@ -10,11 +10,11 @@ status transitions, or minimum evidence.
 | 1. Discovery | Assessed change and focused PRD | Profile and evidence contract | PRD approval |
 | 2. Definition | Specification and architecture result | Acceptance-to-evidence mapping | Definition approval |
 | 3. Product validation | Independently reviewed package | Policy and planted-case checks | Required findings resolved |
-| 4. Delivery planning | Approved, published leaf graph | Dependencies, ownership, retry budget | Issue-plan approval |
+| 4. Delivery planning | Approved, published leaf graph | Dependencies, ownership, retry budget, per-leaf factors | None: the definition approval authorizes the reviewed plan |
 | 5. Implementation | Reviewed implementation | TDD, traceability, review anchor | Independent code review |
 | 6. Verification | Verified and agent-validated candidate | Evidence receipt and confidence assessment | Medium confidence or blockers |
 | 7. Documentation | Reviewed reader-facing documentation | Impact, freshness, and drift assessment | Required documentation findings |
-| 8. Acceptance | Accepted or explicitly waived candidate | Exact-commit acceptance and merge readiness | Human execution unless policy permits waiver |
+| 8. Acceptance | Accepted or explicitly waived feature (or leaf in leaf mode) | Exact-commit acceptance and merge readiness | Human execution once per feature unless policy permits waiver |
 
 Hardware changes add two specialist passes to the same chapter gates:
 `/electronics-design-engineer` implements the approved KiCad/SPICE and
@@ -22,15 +22,27 @@ manufacturing artifacts in Chapter 5, and `/electronics-verifier`
 independently checks datasheets, ERC/DRC, simulations, BOM, and fabrication
 outputs in Chapter 6. Hardware evidence cannot waive physical human acceptance.
 
+Both passes use kicad-happy (`aklofas/kicad-happy` `v3.0.2`), enabled as a
+project Claude Code plugin, for schematic, PCB, SPICE, EMC, and thermal
+analysis. The `KiCad design review` workflow runs the same analysis on every
+pull request that changes KiCad files, comments the report, keeps the JSON as
+evidence, and fails on a critical finding. For dense or BGA boards, the
+optional `pcb-router` MCP server runs a route-and-DRC loop of at most five
+rounds; pin swaps and part moves always go to the human. See
+`.claude/skills/shared/rules/electronics-evidence.md`.
+
 ## Automation boundary
 
-The AFK runner can execute Chapters 5–7 and prepare Chapter 8. It can continue
+The planning runner executes Chapters 3–4 after the human definition approval
+and records the plan's policy approval; it stops at any decision that changes
+approved scope or behavior, accepts a new risk, or lowers a profile. The AFK
+runner can execute Chapters 5–7 and prepare Chapter 8. It can continue
 past a gate only when the policy, receipts, anchors, and run manifest agree.
 It cannot approve requirements, lower a profile, resolve its own blocker,
 simulate human acceptance, authorize production access, or waive sensitive
 evidence.
 
-A low-risk label is only one waiver input. Human acceptance remains required
+A `risk:low` or `risk:medium` label is only one waiver input. Human acceptance remains required
 when the approved profile or factors require it, including significant,
 critical, UI, hardware, security, privacy, authorization, migration,
 production, or infrastructure changes.
@@ -90,8 +102,12 @@ and emergency stop. Production is never an implied target.
 
 ## Merge conditions
 
-A candidate can merge only when the pull request head is unchanged, required
-CI succeeds on that head, Chapter 6 is `high/pass`, Chapter 7 passes, no blocker
-remains, Project status is `Ready to merge`, and required human acceptance is
-recorded for the same issue and commit. The merge workflow uses a matching-head
+A leaf candidate can merge only when the pull request head is unchanged,
+required CI succeeds on that head, Chapter 6 is `high/pass`, Chapter 7 passes,
+no blocker remains, and Project status is `Ready to merge`. In feature mode the
+leaf merges into the plan's integration branch, and the feature pull request
+merges to `main` only when every leaf is completed, CI succeeds on its head,
+and the required human acceptance is recorded for the tracking issue and that
+head. In leaf mode the required acceptance is recorded for the leaf and its
+commit. The merge workflow uses a matching-head
 merge to prevent a later push from inheriting an earlier authorization.

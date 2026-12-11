@@ -62,8 +62,20 @@ def test_low_risk_label_cannot_waive_sensitive_acceptance() -> None:
     assert delivery_chapters({"risk:low"}, "significant", {"user-interface"})[-1] == "ch08"
 
 
+def test_medium_risk_merges_unattended_when_profile_and_factors_allow() -> None:
+    assert delivery_chapters({"risk:medium"}, "standard", {"localized-behavior"}) == ("ch05", "ch06", "ch07")
+    assert risk_policy({"risk:medium"}).automatic_merge is True
+
+
+def test_medium_risk_keeps_the_gate_for_sensitive_changes() -> None:
+    assert human_acceptance_required({"risk:medium"}, "significant", {"cross-component"}) is True
+    assert human_acceptance_required({"risk:medium"}, "standard", {"security"}) is True
+    assert human_acceptance_required({"risk:medium"}, "standard", {"user-interface"}) is True
+
+
 def test_higher_risk_routes_to_human_acceptance() -> None:
-    assert delivery_chapters({"risk:medium"}, "standard") == ("ch05", "ch06", "ch07", "ch08")
+    assert delivery_chapters({"risk:high"}, "standard") == ("ch05", "ch06", "ch07", "ch08")
+    assert delivery_chapters({"risk:medium", "risk:high"}, "standard")[-1] == "ch08"
     assert delivery_chapters(set()) == ("ch05", "ch06", "ch07", "ch08")
 
 

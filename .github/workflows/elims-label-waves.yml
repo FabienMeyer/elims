@@ -1,15 +1,31 @@
 name: ELIMS label waves
 
-# The human approval of an issue plan authorizes all of its label waves. When a
-# leaf closes as completed, this workflow adds `rdy-to-implement` to every open
-# leaf of an approved, published plan whose dependencies are all completed.
-# The label (added with a maintainer's token) starts the delivery workflow.
+# The approval of an issue plan (the policy approval whose basis is the human
+# definition approval) authorizes all of its label waves. This workflow adds
+# `rdy-to-implement` to dependency-ready leaves of approved, published plans,
+# keeping at most ELIMS_MAX_PARALLEL leaves (default 1) in delivery so that the
+# runs stay within the Claude plan's usage limits. The label (added with a
+# maintainer's token) starts the delivery workflow.
+#
+# It runs when a leaf closes as completed, when a published plan reaches main,
+# and every hour. Each run also restarts deliveries that stopped for a transient
+# reason (usage limit, API error) once the wait time has passed, within the retry
+# budget (`flow.py retry`), and restarts planning for an `elims-planning` issue
+# whose last comment is a maintainer's answer.
 #
 # Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml).
+# Optional variables: ELIMS_MAX_PARALLEL (default 1), ELIMS_RETRY_AFTER_MINUTES (default 60).
 
 on:
   issues:
     types: [closed]
+  # A published plan reaching main (the planning runner merges it after
+  # publication) labels its first wave.
+  push:
+    branches: [main]
+    paths: [docs/product/issues/approved/**]
+  schedule:
+    - cron: "41 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -22,7 +38,7 @@ concurrency:
 jobs:
   config:
     if: >-
-      github.event_name == 'workflow_dispatch' || github.event.issue.state_reason == 'completed'
+      github.event_name != 'issues' || github.event.issue.state_reason == 'completed'
     uses: ./.github/workflows/elims-config.yml
 
   label:
@@ -39,4 +55,16 @@ jobs:
       - name: Label the next wave
         env:
           GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          ELIMS_MAX_PARALLEL: ${{ vars.ELIMS_MAX_PARALLEL || '1' }}
         run: uv run --no-project --python 3.13 python .claude/skills/shared/scripts/flow.py waves --apply
+
+      - name: Restart deliveries that stopped for a transient reason
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          ELIMS_RETRY_AFTER_MINUTES: ${{ vars.ELIMS_RETRY_AFTER_MINUTES || '60' }}
+        run: uv run --no-project --python 3.13 python .claude/skills/shared/scripts/flow.py retry --apply
+
+      - name: Restart planning that a maintainer answered
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+        run: uv run --no-project --python 3.13 python .claude/skills/shared/scripts/afk_planning.py --dispatch-answered

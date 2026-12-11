@@ -1,0 +1,63 @@
+name: ELIMS learn
+
+# Every Monday, count the learning observations of reviews and human overrides
+# (.claude/learning/observations/) and propose the repeated patterns as workflow
+# lessons in one pull request. Merging it adopts the lessons; every shaper,
+# engineer, and reviewer reads .claude/learning/lessons.md. No Claude session
+# runs here, so learning uses none of the Claude plan.
+#
+# Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml).
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elims-learn
+  cancel-in-progress: false
+
+jobs:
+  config:
+    uses: ./.github/workflows/elims-config.yml
+
+  learn:
+    needs: config
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with: { version: "0.13.7", enable-cache: true }
+
+      - name: Propose lessons
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          REPOSITORY: ${{ needs.config.outputs.repository }}
+        run: |
+          branch="chore/no-issue-workflow-lessons"
+          if gh pr view "$branch" --repo "$REPOSITORY" --json state --jq .state 2>/dev/null | grep -q OPEN; then
+            echo "A lessons pull request is still open. Merge or close it first."
+            exit 0
+          fi
+          uv run --no-project --python 3.13 python .claude/skills/shared/scripts/learn.py \
+            --write --pr-body artifacts/lessons-pr.md
+          if git diff --quiet -- .claude/learning/lessons.md; then
+            echo "No new lessons."
+            exit 0
+          fi
+          git config user.name "ELIMS learning"
+          git config user.email "elims-learning@users.noreply.github.com"
+          git switch -C "$branch"
+          git add .claude/learning/lessons.md
+          git commit -m "docs(repository): adopt workflow lessons"
+          git push --force -u origin "$branch"
+          gh pr create --repo "$REPOSITORY" --head "$branch" \
+            --title "docs(repository): adopt workflow lessons" --body-file artifacts/lessons-pr.md

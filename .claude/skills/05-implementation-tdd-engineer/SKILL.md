@@ -21,7 +21,7 @@ Require:
 
 1. A human-approved leaf issue with observable completion criteria.
 2. Human-approved PRD, specification, and architecture result.
-3. No unresolved product, behavioral, or architectural decision that changes the required tests.
+3. No unresolved risky product, behavioral, or architectural decision that changes the required tests. Decide other test choices (seams, fixtures, names, an edge case with an obvious answer) under `../shared/rules/autonomous-decisions.md` and record them as `[AGENT-DECISION]`. Apply `.claude/learning/lessons.md` and `../shared/rules/flaky-tests.md`.
 4. A test environment capable of demonstrating the Red phase.
 5. The exact leaf issue has the verifiable label `rdy-to-implement`.
 

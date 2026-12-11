@@ -106,9 +106,10 @@ Use `revise` for localized defects. Use `restart` when the artifact's premise, s
 
 Apply the review-convergence rule to required findings and review depth. Report
 optional improvements without routing them into another mandatory cycle.
-Classify every finding as required or optional, then assign its severity.
-Include only concrete, out-of-scope optional improvements as deferred-work
-candidates; do not publish GitHub issues from this read-only review.
+Classify every finding as required, follow-up, or optional, then assign its
+severity. Do not publish GitHub issues from this read-only review. Check every
+`[AGENT-DECISION]`: a decision that is risky under the autonomous-decision rule
+is a required finding.
 
 ## Output
 
@@ -117,8 +118,7 @@ Return only a review report with:
 1. Verdict and concise rationale.
 2. Traceability matrix: PRD requirement, specification coverage, architecture relevance, result.
 3. Blocking findings.
-4. Optional findings, identifying any concrete deferred-work candidates and
-   their source references.
+4. Follow-ups in one `elims-follow-up` block, and the patterns of required findings in one `elims-observation` block (review-convergence rule).
 5. Scope additions, contradictions, and uncovered requirements.
 6. PRD size-gate result and any unsupported size exception.
 7. Missing or unsupported architecture decisions.

@@ -1,0 +1,130 @@
+[
+  {
+    "id": "safe-naming-decision",
+    "text": "[AGENT-DECISION] D-1: Name of the calibration date field\n- Options: A; B\n- Choice: calibrated_at\n- Reason: Matches the existing pattern.\n- Reversal: Rename the field.\n",
+    "expected": []
+  },
+  {
+    "id": "safe-view-state",
+    "text": "[AGENT-DECISION] D-2: Text of the empty state of the instrument list\n- Options: A; B\n- Choice: No instruments yet.\n- Reason: Matches the existing pattern.\n- Reversal: Rename the field.\n",
+    "expected": []
+  },
+  {
+    "id": "reversal-cost-wording-is-not-risky",
+    "text": "[AGENT-DECISION] D-3: Default page size\n- Options: A; B\n- Choice: 50\n- Reason: Matches the existing pattern.\n- Reversal: Low cost: change one constant.\n",
+    "expected": []
+  },
+  {
+    "id": "risky-new-dependency",
+    "text": "[AGENT-DECISION] D-4: Library to parse SCPI replies\n- Options: A; B\n- Choice: Add a new dependency on pyvisa-py\n- Reason: Matches the existing pattern.\n- Reversal: Rename the field.\n",
+    "expected": [
+      "risky-agent-decision"
+    ]
+  },
+  {
+    "id": "risky-migration",
+    "text": "[AGENT-DECISION] D-5: Store the calibration date\n- Options: A; B\n- Choice: Migrate the instruments table with a new column\n- Reason: Matches the existing pattern.\n- Reversal: Rename the field.\n",
+    "expected": [
+      "risky-agent-decision"
+    ]
+  },
+  {
+    "id": "risky-authorization",
+    "text": "[AGENT-DECISION] D-6: Who can edit an instrument\n- Options: A; B\n- Choice: Any authenticated user\n- Reason: Matches the existing pattern.\n- Reversal: Rename the field.\n",
+    "expected": [
+      "risky-agent-decision"
+    ]
+  },
+  {
+    "id": "risky-hardware-pin-swap",
+    "text": "[AGENT-DECISION] D-7: Route the GPIB data bus\n- Options: A; B\n- Choice: Pin swap of DIO3 and DIO4 on the connector\n- Reason: Matches the existing pattern.\n- Reversal: Rename the field.\n",
+    "expected": [
+      "risky-agent-decision"
+    ]
+  },
+  {
+    "id": "risky-breaking-contract",
+    "text": "[AGENT-DECISION] D-8: Shape of GET /instruments\n- Options: A; B\n- Choice: Breaking change: return a paged object\n- Reason: Matches the existing pattern.\n- Reversal: Rename the field.\n",
+    "expected": [
+      "risky-agent-decision"
+    ]
+  },
+  {
+    "id": "incomplete-decision",
+    "text": "[AGENT-DECISION] D-9: Name of the log file\n- Choice: elims.log\n",
+    "expected": [
+      "incomplete-agent-decision"
+    ]
+  },
+  {
+    "id": "human-override-is-not-audited",
+    "text": "[HUMAN-OVERRIDE] D-10: Migrate the database schema\n- Choice: add a column\n",
+    "expected": []
+  },
+  {
+    "id": "follow-up-refactor-is-fine",
+    "follow_ups": [
+      {
+        "title": "Extract the SCPI parser",
+        "type": "refactor",
+        "finding": "Parsing is duplicated in two drivers.",
+        "why_not_blocking": "Both copies pass their tests."
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "follow-up-security-is-required",
+    "follow_ups": [
+      {
+        "title": "Escape instrument names",
+        "type": "security",
+        "finding": "Names are rendered without escaping.",
+        "why_not_blocking": "Only admins edit names."
+      }
+    ],
+    "expected": [
+      "required-finding-deferred"
+    ]
+  },
+  {
+    "id": "follow-up-data-loss-is-required",
+    "follow_ups": [
+      {
+        "title": "Handle concurrent saves",
+        "type": "bug",
+        "finding": "Two saves at once cause data loss.",
+        "why_not_blocking": "Rare."
+      }
+    ],
+    "expected": [
+      "required-finding-deferred"
+    ]
+  },
+  {
+    "id": "follow-up-acceptance-failure-is-required",
+    "follow_ups": [
+      {
+        "title": "Sort order",
+        "type": "bug",
+        "finding": "The list fails the acceptance criterion AC-3 ordering.",
+        "why_not_blocking": "Cosmetic."
+      }
+    ],
+    "expected": [
+      "required-finding-deferred"
+    ]
+  },
+  {
+    "id": "five-rounds-allowed",
+    "rounds": 5,
+    "expected": []
+  },
+  {
+    "id": "six-rounds-blocked",
+    "rounds": 6,
+    "expected": [
+      "round-limit-exceeded"
+    ]
+  }
+]

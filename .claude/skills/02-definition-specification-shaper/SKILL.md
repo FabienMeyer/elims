@@ -45,8 +45,8 @@ and do not infer a lower profile.
 ## Workflow
 
 1. Build a working list of every PRD requirement and quality expectation in scope.
-2. Question the user about workflows, state transitions, business rules, inputs, outputs, validation, permissions, failures, edge cases, data effects, migration needs, security, privacy, user-visible behavior, compatibility, and verification.
-3. Identify contradictions and underspecified behavior. Do not silently select a behavior or technical solution.
+2. Work through workflows, state transitions, business rules, inputs, outputs, validation, permissions, failures, edge cases, data effects, migration needs, security, privacy, user-visible behavior, compatibility, and verification. Apply `${CLAUDE_SKILL_DIR}/../shared/rules/autonomous-decisions.md` and `.claude/learning/lessons.md`: decide each open point that is not risky with the recommended choice and record it as `[AGENT-DECISION]`; ask the human, in one grouped message with recommendations, only for risky points.
+3. Identify contradictions and underspecified behavior. Never select a behavior silently: either record an agent decision or ask. Do not select a technical solution.
 4. Refine feature terms with normal and boundary scenarios. Keep business
    concepts distinct from their model, API, and UI representations.
 5. Keep a traceability matrix from PRD requirement IDs to specification sections and acceptance criteria.
@@ -62,7 +62,7 @@ and do not infer a lower profile.
    specification while an `[UNVERIFIED]` item that must resolve at this gate
    remains.
 8. Propose a specification identifier, title, and path under the applicable `specifications/proposed/` directory.
-9. Write or revise the specification after the user confirms that the answers are sufficient for a proposal.
+9. Write or revise the specification when no risky question is open, with its agent decisions in a Decisions section.
 10. Set `status: proposed`. Copy the brief path, policy version, and selected
     profile into frontmatter. Do not set approval fields or move the document
     unless a human explicitly approves it.

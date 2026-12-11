@@ -96,6 +96,10 @@ Copy the approved package profile unless the leaf introduces a stricter factor.
 Never lower the package profile during issue decomposition. A missing or
 unknown workflow profile fails closed to `workflow:critical`.
 
+A non-blocking review finding becomes a follow-up issue with the `follow-up`
+label, its type label, and its area labels. It has no `rdy-to-implement`: triage
+it into a later issue plan, or start it with `/idea-shaper`.
+
 Add impact labels only when applicable:
 
 ```text
@@ -117,7 +121,8 @@ completed. The label starts the `ELIMS delivery` workflow for that leaf.
 
 The `auto-merge` label marks a leaf pull request that may merge when CI passes.
 Only `/accept` (after a recorded `human-accepted` result) or the delivery runner
-(for a `risk:low` leaf) adds it, after the issue moves to `Ready to merge`. Use `blocked` or `needs-decision` only for
+(for a `risk:low` or `risk:medium` leaf whose profile and factors waive acceptance,
+or for every leaf in feature mode) adds it, after the issue moves to `Ready to merge`. Use `blocked` or `needs-decision` only for
 exceptional states.
 
 The GitHub Project `Status` field is the source of truth for normal workflow
@@ -150,7 +155,19 @@ words and the complete name below 60 characters when practical. Do not create
 branches for tracking issues.
 
 Work without an issue must be exceptional. When authorized, use
-`chore/no-issue-<short-slug>`.
+`chore/no-issue-<short-slug>`. The planning runner uses
+`chore/no-issue-plan-<prd-id>` for the plan of one PRD.
+
+A feature-mode plan (the default) has one integration branch, created by the
+delivery runner for its first leaf:
+
+```text
+integration/<tracking-issue-number>-<short-slug>
+```
+
+Leaf pull requests target the integration branch. The feature pull request
+from the integration branch to `main` closes the tracking issue and merges
+with a merge commit, so each leaf's Conventional Commit reaches `main`.
 
 ## Pull-request titles
 
@@ -173,5 +190,6 @@ Add `!` before the colon for a breaking change, for example
 fails a pull request that removes or incompatibly changes a public package API
 unless its title carries `!`. Link the pull request to
 its approved leaf issue in the body and do not use a tracking issue as the
-implementation target. Squash merging preserves the validated pull-request
+implementation target; the feature pull request of an integration branch is
+the only pull request that links the tracking issue. Squash merging preserves the validated pull-request
 title as the commit Release Please reads from `main`.

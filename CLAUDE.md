@@ -21,25 +21,55 @@ handoffs and approval gates in order. Do not bypass human approval, independent
 review, issue-label, verification, documentation, or acceptance gates.
 
 The human gates are: PRD approval, definition approval (the specification and
-its ADR or no-ADR assessment together), issue-plan approval (it authorizes every
-label wave), and human acceptance for leaves above `risk:low`. The standalone
-phase commands ask for each approval separately. `/product-workflow-orchestrator`
-asks for the PRD (when it is a draft), definition, and issue-plan approvals in
-one consolidated decision immediately before publication, together with the
-authorization of the previewed GitHub operations. In both paths the human
-records approvals with `/approve` and acceptance with `/accept`. For a
-consolidated decision, `/approve` a draft PRD first, then the specification,
-architecture result, and issue plan in one call. Never run either, or
-`flow.py approve --apply` or `flow.py accept --apply`, on your own initiative.
-`/next` shows the pending gate or the next command, and `/status` shows the
-full report (also kept in the pinned "ELIMS status" issue).
+its ADR or no-ADR assessment together), and human acceptance of the feature.
+The human records approvals with `/approve` and acceptance with `/accept`.
+`/product-workflow-orchestrator` asks for the PRD (when it is a draft) and the
+definition in one consolidated decision. Never run `/approve`, `/accept`,
+`flow.py approve --apply`, `flow.py approve-plan --apply`, or
+`flow.py accept --apply` on your own initiative. `/next` shows the pending gate
+or the next command, and `/status` shows the full report (also kept in the
+pinned "ELIMS status" issue).
+
+A `risk:low` or `risk:medium` change needs no human acceptance when its workflow
+profile is `trivial` or `standard` and none of its factors keeps the gate
+(security, privacy, authorization, migration, production, infrastructure,
+destructive data, hardware, deployment, user interface).
+
+Ask the human only for risky decisions; decide the others with the
+recommended choice and record them as `[AGENT-DECISION]`
+(`.claude/skills/shared/rules/autonomous-decisions.md`). Read and apply
+`.claude/learning/lessons.md` before shaping, implementing, or reviewing.
+Check library APIs against the installed version (`.venv`, `frontend/node_modules`).
+Use MCP servers only as `.claude/skills/shared/rules/mcp-servers.md` allows;
+Playwright MCP may only open the local app.
+
+Reviews aim for good enough: only required findings start a correction cycle,
+for at most five rounds.
+Non-blocking findings go in `elims-follow-up` blocks and become `follow-up`
+GitHub issues (`.claude/skills/shared/rules/review-convergence.md`). Inside a
+runner session, write only the artifacts of the skill. A test that passes on an
+unchanged rerun is flaky (`.claude/skills/shared/rules/flaky-tests.md`), not a
+finding.
+
+When an approved definition reaches `main`, the `ELIMS planning` workflow
+(`afk_planning.py`) runs product review, issue shaping, and issue review
+headless, records the plan's policy approval (its basis is the human
+definition approval), publishes the issues, and merges the plan. A question
+that the agents may not decide opens an `elims-planning` issue; the owner
+answers there. The `ELIMS label waves` workflow then labels one leaf at a time
+(`ELIMS_MAX_PARALLEL`) and restarts deliveries that stopped for a transient
+reason.
 
 After a leaf receives `rdy-to-implement`, the AFK delivery runner
 (`.claude/skills/shared/scripts/afk_delivery.py`, also started by the
-`ELIMS delivery` workflow) runs Chapters 5 to 7 in fresh sessions and stops at
-human acceptance. A `risk:low` leaf skips Chapter 8 and the merge workflow merges
-it after CI. Inside a runner session, the runner owns commits, pushes, pull
-requests, and Project status: plan them, but do not apply them.
+`ELIMS delivery` workflow) runs Chapters 5 to 7 in fresh sessions. In feature
+mode (the default) the leaf merges into the plan's integration branch after CI,
+and when every leaf is merged the `ELIMS feature` workflow prepares one human
+acceptance and opens the feature pull request to `main`. In leaf mode each leaf
+stops at its own acceptance unless the policy waives it for `risk:low` or
+`risk:medium`. Inside a
+runner session, the runner owns commits, pushes, pull requests, and Project
+status: plan them, but do not apply them.
 
 Do not infer `rdy-to-implement` or `auto-merge`, add them, or begin Chapter 5
 implementation without the evidence required by the implementation skill. Do not mutate

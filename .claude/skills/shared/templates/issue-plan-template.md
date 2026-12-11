@@ -7,6 +7,8 @@ created: YYYY-MM-DD
 updated: YYYY-MM-DD
 approved_by: null
 approved_at: null
+approval_basis: null
+delivery_mode: feature
 related_prd: PRD-000
 related_specifications: [SPEC-000]
 related_decisions: []
@@ -18,7 +20,7 @@ language_standard: ASD-STE100 Issue 9
 ste_status: not-formally-verified
 planned_labels: []
 related_change_brief: docs/product/changes/CHANGE-000/brief.md
-policy_version: 1.6.0
+policy_version: 1.8.0
 workflow_profile: critical
 ---
 

@@ -9,6 +9,10 @@ reads the tool input from stdin and prints a permission decision:
 - ``ask``: the action mutates GitHub or a remote and needs explicit human
   authorization, such as ``git push``, ``gh pr create``, or a bundled script
   run with ``--apply`` or ``--publish``. In a headless run with no human, the call is refused.
+- ``allow``: the planning runner started this session with the publication
+  grant (``ELIMS_AUTOPILOT_GRANT=publish:<owner/repository>``) and the command
+  is one publisher script run with ``--apply`` against that repository. The
+  grant never covers gate labels on issues, pull requests, merges, or pushes.
 - no output: the command is not gated.
 
 The guard is a deterministic backstop for the skill instructions, not a
@@ -35,12 +39,18 @@ from workflow_policy import DEFAULT_BRANCHES, GATE_LABELS, MERGE_LABEL, READY_LA
 
 MAX_NESTING = 3
 
+GRANT_VARIABLE = "ELIMS_AUTOPILOT_GRANT"
+PUBLISHER_SCRIPTS = frozenset({"github_issue.py", "github_labels.py"})
+
 SHELL_WRAPPERS = frozenset({"bash", "sh", "zsh", "pwsh", "powershell", "cmd"})
 SHELL_COMMAND_FLAGS = frozenset({"-c", "-command", "/c", "-encodedcommand"})
 PREFIX_WORDS = frozenset({"sudo", "command", "exec", "env", "nohup", "time", "&"})
 
 GIT_OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"})
 GH_OPTIONS_WITH_VALUE = frozenset({"-R", "--repo", "--hostname"})
+
+# Script flags that mutate GitHub.
+GATED_FLAGS = frozenset({"--apply", "--publish"})
 
 GH_API_FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field", "--input"})
 
@@ -242,14 +252,41 @@ def check_gh(args: list[str]) -> Decision | None:
     return None
 
 
+def granted_repository() -> str | None:
+    """Return the repository of the publication grant that the planning runner gave this session."""
+    kind, _, repository = os.environ.get(GRANT_VARIABLE, "").partition(":")
+    return repository.lower() if kind == "publish" and re.fullmatch(r"[\w.-]+/[\w.-]+", repository) else None
+
+
+def option_value(words: list[str], name: str) -> str | None:
+    for index, word in enumerate(words):
+        if word == name and index + 1 < len(words):
+            return words[index + 1]
+        if word.startswith(f"{name}="):
+            return word.split("=", 1)[1]
+    return None
+
+
+def publication_granted(name: str, words: list[str], flag: str) -> bool:
+    repository = granted_repository()
+    if repository is None or flag != "--apply" or name not in PUBLISHER_SCRIPTS:
+        return False
+    if (option_value(words, "--repo") or "").lower() != repository:
+        return False
+    # Label definitions may name a gate label; applying one to an issue stays with the label-wave workflow.
+    return name == "github_labels.py" or not mentions_ready_label(words)
+
+
 def check_script(words: list[str]) -> Decision | None:
-    flag = next((word for word in words if word in {"--apply", "--publish"}), None)
+    flag = next((word.split("=")[0] for word in words if word.split("=")[0] in GATED_FLAGS), None)
     if flag is None:
         return None
     scripts = [word for word in words if word.lower().endswith(".py")]
     if not scripts:
         return None
     name = program_name(scripts[0])
+    if publication_granted(name, words, flag):
+        return "allow", f"`{name} --apply` is covered by the planning runner's publication grant."
     return "ask", f"`{name} {flag}` mutates GitHub state. It needs explicit human authorization."
 
 
@@ -287,13 +324,18 @@ def evaluate(command: str, depth: int = 0) -> Decision | None:
     if tokens is None:
         return fallback(command)
     result: Decision | None = None
-    for words in segments(tokens):
+    parts = list(segments(tokens))
+    for words in parts:
         decision = check_segment(words, depth)
         if decision is None:
             continue
         if decision[0] == "deny":
             return decision
-        result = result or decision
+        if decision[0] == "allow" and (len(parts) > 1 or depth > 0):
+            # A grant covers one plain command only, never a chain or a wrapped shell.
+            decision = ("ask", decision[1].replace("is covered by", "needs one plain command for"))
+        if result is None or result[0] == "allow":
+            result = decision
     return result
 
 

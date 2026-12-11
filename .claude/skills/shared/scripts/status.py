@@ -37,6 +37,8 @@ from typing import Any
 SCRIPTS = Path(__file__).resolve().parent
 QUESTION_SECTIONS = ("Open questions", "Open planning questions")
 OPEN_MARKERS = re.compile(r"\?\s*$|\[OPEN\]|\bTBD\b|\[UNVERIFIED\]", re.IGNORECASE)
+RUN_FIELDS = "conclusion,displayTitle,url,createdAt"
+PLANNING_LABEL = "elims-planning"
 WORKING = (
     "Ready to implement",
     "Implementation",
@@ -131,6 +133,7 @@ class GitHubState:
     statuses: dict[str, str]
     pulls: dict[int, dict[str, Any]]
     failed_runs: list[dict[str, Any]]
+    notes: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
 
 
 def fetch_github(root: Path) -> GitHubState:
@@ -150,31 +153,30 @@ def fetch_github(root: Path) -> GitHubState:
     items = gh("project", "item-list", str(project), "--owner", owner, "--limit", "1000", "--format", "json")
     items = items if isinstance(items, list) else items.get("items", [])
     pulls = gh("pr", "list", "--repo", repo, "--state", "open", "--json", "number,url,headRefName,isDraft,labels")
-    runs = gh(
-        "run",
-        "list",
-        "--repo",
-        repo,
-        "--workflow",
-        "elims-delivery.yml",
-        "--limit",
-        "20",
-        "--json",
-        "conclusion,displayTitle,url,createdAt",
-    )
+    runs = []
+    for workflow in ("elims-delivery.yml", "elims-planning.yml", "elims-feature.yml"):
+        found = gh("run", "list", "--repo", repo, "--workflow", workflow, "--limit", "10", "--json", RUN_FIELDS)
+        runs += [dict(run, workflow=workflow) for run in found or []]
+    runs.sort(key=lambda run: str(run.get("createdAt")), reverse=True)
     by_issue = {}
     for pull in pulls:
         match = re.match(r"^[a-z]+/(\d+)-", pull["headRefName"])
         if match:
             by_issue[int(match.group(1))] = pull
+    statuses = {
+        str(item.get("content", {}).get("url")): str(item.get("status") or item.get("Status") or "") for item in items
+    }
+    notes = {}
+    for issue in issues:
+        if issue.get("state") == "OPEN" and statuses.get(str(issue.get("url"))) == "Blocked":
+            comments = gh("api", f"repos/{repo}/issues/{issue['number']}/comments?per_page=100")
+            notes[int(issue["number"])] = flow.delivery_notes(comments or [])
     return GitHubState(
         issues={issue["number"]: issue for issue in issues},
-        statuses={
-            str(item.get("content", {}).get("url")): str(item.get("status") or item.get("Status") or "")
-            for item in items
-        },
+        statuses=statuses,
         pulls=by_issue,
         failed_runs=[run for run in runs if run.get("conclusion") == "failure"][:5],
+        notes=notes,
     )
 
 
@@ -182,17 +184,42 @@ def label_names(issue: dict[str, Any]) -> list[str]:
     return [label["name"] for label in issue.get("labels", [])]
 
 
+def blocked_item(title: str, link: str, notes: list[dict[str, Any]], report: Report) -> None:
+    """Report a blocked leaf: an automatic retry is agents' work, any other stop needs the owner."""
+    last = notes[-1] if notes else {}
+    now = dt.datetime.now(dt.UTC)
+    decision = flow.retry_decision(notes, now, 60, flow.DEFAULT_TRANSIENT_RETRIES)
+    reason = str(next((n.get("outcome") for n in reversed(notes) if n.get("outcome")), "") or "")
+    if decision == "started":
+        report.working.append(Item(title, f"Automatic retry started after: {reason}.", "", link))
+        return
+    if decision in {"retry", "wait"}:
+        attempt = sum(1 for note in notes if note.get("class") == "transient")
+        detail = f"Stopped for a transient reason ({reason}). Automatic retry {attempt} of "
+        report.working.append(Item(title, detail + f"{flow.DEFAULT_TRANSIENT_RETRIES}.", "", link))
+        return
+    detail = f"Stopped: {reason}. " if reason else ""
+    if decision == "exhausted":
+        detail += "The automatic retries are used up. "
+    detail += "Read the comment on the issue, fix the cause, then re-run the delivery."
+    command = f"gh workflow run elims-delivery.yml -f issue={link.rsplit('/', 1)[-1]}" if link else ""
+    report.needs_you.append(Item(f"{title}: blocked", detail, command, str(last.get("run") or link)))
+
+
 def delivery_status(root: Path, report: Report, state: GitHubState) -> None:
-    for graph in flow.published_plans(root):
-        states = {
-            n: {
+    graphs = flow.published_plans(root)
+    all_states = {}
+    for graph in graphs:
+        for n in graph.numbers.values():
+            all_states[n] = {
                 "state": state.issues.get(n, {}).get("state"),
                 "done": state.issues.get(n, {}).get("stateReason") == "COMPLETED",
                 "labels": label_names(state.issues.get(n, {})),
             }
-            for n in graph.numbers.values()
-        }
-        eligible = set(flow.eligible_wave(graph, states))
+    to_label = {number for _, number in flow.plan_waves(graphs, all_states, flow.max_parallel())}
+    for graph in graphs:
+        eligible = set(flow.eligible_wave(graph, all_states))
+        mode = flow.plan_mode(graph.plan)
         for local_id, number in sorted(graph.numbers.items(), key=lambda pair: pair[1]):
             if local_id in graph.tracking:
                 continue
@@ -208,10 +235,8 @@ def delivery_status(root: Path, report: Report, state: GitHubState) -> None:
             if issue.get("state") == "CLOSED":
                 continue
             if status == "Blocked":
-                link = pull["url"] if pull else str(issue.get("url", ""))
-                report.needs_you.append(
-                    Item(f"{title}: blocked", "Read the chapter report in the delivery run and decide.", "", link)
-                )
+                link = str(issue.get("url", ""))
+                blocked_item(title, link, state.notes.get(number, []), report)
             elif status == "Human acceptance":
                 command = f"/accept {pull['number']}" if pull else "/accept <pull request>"
                 report.needs_you.append(
@@ -228,7 +253,7 @@ def delivery_status(root: Path, report: Report, state: GitHubState) -> None:
                 report.working.append(Item(title, detail, "", pull["url"] if pull else ""))
             elif "rdy-to-implement" in labels and status in WORKING:
                 report.working.append(Item(title, f"Agents: {status}.", "", pull["url"] if pull else ""))
-            elif number in eligible:
+            elif number in to_label:
                 report.needs_you.append(
                     Item(
                         f"{title}: dependencies done, label missing",
@@ -236,8 +261,48 @@ def delivery_status(root: Path, report: Report, state: GitHubState) -> None:
                         "gh workflow run elims-label-waves.yml",
                     )
                 )
+            elif number in eligible:
+                report.next_tasks.append(
+                    Item(title, f"Queued: at most {flow.max_parallel()} leaf in delivery at a time.", "", "")
+                )
+        if mode == flow.FEATURE_MODE:
+            feature_status(graph, state, report)
+    for issue in state.issues.values():
+        if issue.get("state") == "OPEN" and PLANNING_LABEL in label_names(issue):
+            report.needs_you.append(
+                Item(
+                    f"Planning question: {issue.get('title', '')}",
+                    "Answer in a comment. The next hourly run restarts planning with it.",
+                    "",
+                    str(issue.get("url", "")),
+                )
+            )
     for run in state.failed_runs:
-        report.needs_you.append(Item(f"Failed delivery run: {run['displayTitle']}", run["createdAt"], "", run["url"]))
+        name = {"elims-planning.yml": "planning", "elims-feature.yml": "feature"}.get(
+            run.get("workflow", ""), "delivery"
+        )
+        report.needs_you.append(Item(f"Failed {name} run: {run['displayTitle']}", run["createdAt"], "", run["url"]))
+
+
+def feature_status(graph: Any, state: GitHubState, report: Report) -> None:
+    tracking = flow.tracking_number(graph)
+    pull = state.pulls.get(tracking) if tracking else None
+    if not pull or not str(pull.get("headRefName", "")).startswith(f"{flow.INTEGRATION_PREFIX}/"):
+        return
+    title = f"Feature #{tracking} {graph.plan.meta.get('title') or graph.plan.ident}"
+    if "auto-merge" in label_names(pull):
+        report.working.append(
+            Item(title, "Waiting for CI, then the merge workflow merges it to main.", "", pull["url"])
+        )
+        return
+    report.needs_you.append(
+        Item(
+            f"{title}: human acceptance (once for the feature)",
+            "Check out the branch, run the E2E plan, then /acceptance-result-recorder with your result.",
+            f"/accept {pull['number']}",
+            pull["url"],
+        )
+    )
 
 
 # --------------------------------------------------------------------------- render

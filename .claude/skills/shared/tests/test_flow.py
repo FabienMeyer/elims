@@ -113,7 +113,8 @@ def test_definition_approval_is_one_gate(repo: Path) -> None:
     approve(repo, spec, assessment)
     assert (repo / "docs/specifications/approved/SPEC-009-x.md").is_file()
     assert flow.read_meta(assessment)["status"] == "approved"
-    assert flow.next_step(repo).command.startswith("/product-reviewer")
+    step = flow.next_step(repo)
+    assert step.gate is None and "elims-planning.yml -f prd=PRD-007" in step.command
 
 
 def test_specification_needs_approved_prd(repo: Path) -> None:
@@ -179,28 +180,57 @@ PLAN_BODY = """## Dependency order
 """
 
 
-def add_plan(repo: Path, status: str = "approved", review: str = "pass", published: str = "published") -> Path:
+def add_plan(
+    repo: Path, status: str = "approved", review: str = "pass", published: str = "published", delivery: str = ""
+) -> Path:
+    mode = f"\ndelivery_mode: {delivery}" if delivery else ""
     folder = "approved" if status == "approved" else "proposed"
     return write(
         repo,
         f"docs/product/issues/{folder}/ISSUE-PLAN-005-x.md",
-        f"id: ISSUE-PLAN-005\nstatus: {status}\nowner: Owner\nrelated_prd: PRD-007\n"
-        f"related_specifications: [SPEC-009]\nissue_review: {review}\ngithub_publication: {published}\n"
-        "github_repository: owner/repo\napproved_by: null\napproved_at: null",
+        f"id: ISSUE-PLAN-005\ntitle: Write events to standard output\nstatus: {status}\nowner: Owner\n"
+        f"related_prd: PRD-007\nrelated_specifications: [SPEC-009]\nproduct_review: pass\n"
+        f"issue_review: {review}\ngithub_publication: {published}\n"
+        f"github_repository: owner/repo\napproved_by: null\napproved_at: null{mode}",
         PLAN_BODY,
     )
 
 
-def test_issue_plan_gate_and_publication(repo: Path) -> None:
+def test_planning_after_definition_approval_needs_no_human_gate(repo: Path) -> None:
     approve(repo, prd(repo))
     approve(repo, *add_definition(repo))
+    assert [t.stage for t in flow.planning_targets(repo)] == ["shape"]
     plan = add_plan(repo, status="proposed", review="pending", published="pending")
-    assert flow.next_step(repo).command.startswith("/issue-shaper")
+    assert flow.next_step(repo).gate is None
     plan.write_text(plan.read_text().replace("issue_review: pending", "issue_review: pass"), encoding="utf-8")
-    step = flow.next_step(repo)
-    assert step.gate is not None and "label wave" in step.gate
-    approve(repo, plan)
-    assert flow.next_step(repo).command.startswith("/github-issue-publisher docs/product/issues/approved/")
+    assert flow.next_step(repo).gate is None
+    assert [t.stage for t in flow.planning_targets(repo)] == ["approve"]
+    flow.apply_approval([flow.plan_policy_approval(plan, repo, "2026-12-02")], repo)
+    approved = repo / "docs/product/issues/approved/ISSUE-PLAN-005-x.md"
+    meta = flow.read_meta(approved)
+    assert meta["status"] == "approved" and meta["approved_by"] == flow.AUTOPILOT
+    assert meta["approval_basis"] == "definition approval of SPEC-009 by Owner on 2026-12-01"
+    assert meta["delivery_mode"] == "feature"
+    assert [t.stage for t in flow.planning_targets(repo)] == ["publish"]
+    approved.write_text(approved.read_text().replace("github_publication: pending", "github_publication: published"))
+    assert flow.planning_targets(repo) == []
+
+
+def test_policy_plan_approval_needs_human_definition_and_reviews(repo: Path) -> None:
+    approve(repo, prd(repo))
+    spec, assessment = add_definition(repo)
+    plan = add_plan(repo, status="proposed", review="pass", published="pending")
+    with pytest.raises(flow.FlowError, match="human definition approval"):
+        flow.plan_policy_approval(plan, repo, "2026-12-02")
+    approve(repo, spec, assessment)
+    plan.write_text(plan.read_text().replace("product_review: pass", "product_review: pending"), encoding="utf-8")
+    with pytest.raises(flow.FlowError, match="product review"):
+        flow.plan_policy_approval(plan, repo, "2026-12-02")
+    plan.write_text(plan.read_text().replace("product_review: pending", "product_review: pass"), encoding="utf-8")
+    approved_spec = repo / "docs/specifications/approved/SPEC-009-x.md"
+    approved_spec.write_text(approved_spec.read_text().replace("approved_by: Owner", f"approved_by: {flow.AUTOPILOT}"))
+    with pytest.raises(flow.FlowError, match="human definition approval"):
+        flow.plan_policy_approval(plan, repo, "2026-12-02")
 
 
 def test_consolidated_approval_records_the_bundle_in_one_call(repo: Path) -> None:
@@ -211,7 +241,7 @@ def test_consolidated_approval_records_the_bundle_in_one_call(repo: Path) -> Non
     assert (repo / "docs/specifications/approved/SPEC-009-x.md").is_file()
     assert flow.read_meta(assessment)["status"] == "approved"
     assert flow.read_meta(repo / "docs/product/issues/approved/ISSUE-PLAN-005-x.md")["status"] == "approved"
-    assert flow.next_step(repo).command.startswith("/github-issue-publisher docs/product/issues/approved/")
+    assert [t.stage for t in flow.planning_targets(repo)] == ["publish"]
 
 
 def test_waves_follow_completed_dependencies(repo: Path) -> None:
@@ -229,10 +259,10 @@ def test_waves_follow_completed_dependencies(repo: Path) -> None:
     assert flow.eligible_wave(graph, states) == []
 
 
-def leaf(repo: Path, risk: str) -> dict[str, object]:
+def leaf(repo: Path, risk: str, delivery: str = "") -> dict[str, object]:
     approve(repo, prd(repo))
     approve(repo, *add_definition(repo))
-    add_plan(repo)
+    add_plan(repo, delivery=delivery)
     issue = {
         "title": "[utils] Write the events to standard output",
         "url": "https://github.com/owner/repo/issues/12",
@@ -255,6 +285,9 @@ def test_resolve_leaf(repo: Path) -> None:
     assert data["local_id"] == "ISSUE-003"
     assert data["change_factors"] == ["internal-reversible"]
     assert data["retry_budget"] == 4
+    assert data["delivery_mode"] == "feature"
+    assert data["tracking_issue"] == 10
+    assert data["integration_branch"] == "integration/10-write-events-standard-output"
     with pytest.raises(flow.FlowError, match="tracking"):
         flow.resolve_leaf(repo, 10, {"title": "x", "url": "u", "labels": []})
 
@@ -263,13 +296,28 @@ def test_resolve_leaf(repo: Path) -> None:
     ("risk", "outcome", "chapters"),
     [("low", "ready-to-merge", 3), ("high", "ready-for-human-acceptance", 4)],
 )
-def test_delivery_plan(repo: Path, risk: str, outcome: str, chapters: int) -> None:
+def test_leaf_mode_delivery_plan(repo: Path, risk: str, outcome: str, chapters: int) -> None:
     runner = afk.Runner(root=repo, publish=True, dry_run=True, log_dir=repo / "logs")
     args = argparse.Namespace(base="origin/main", permission_mode="auto", max_turns=10)
-    result = afk.deliver(args, runner, leaf(repo, risk), ("owner", 14, "owner/repo"))
+    result = afk.deliver(args, runner, leaf(repo, risk, "leaf"), ("owner", 14, "owner/repo"))
     assert result.startswith(outcome)
     assert sum("claude -p" in line for line in runner.log) == chapters
     assert any("auto-merge" in line for line in runner.log) is (risk == "low")
+
+
+@pytest.mark.parametrize("risk", ["low", "critical"])
+def test_feature_mode_merges_every_leaf_into_the_integration_branch(repo: Path, risk: str) -> None:
+    runner = afk.Runner(root=repo, publish=True, dry_run=True, log_dir=repo / "logs")
+    data = leaf(repo, risk)
+    args = argparse.Namespace(base="origin/main", permission_mode="auto", max_turns=10)
+    args.base = afk.ensure_integration_branch(runner, str(data["integration_branch"]), args.base)
+    assert args.base == "origin/integration/10-write-events-standard-output"
+    assert any("refs/heads/integration/10-" in line for line in runner.log)
+    result = afk.deliver(args, runner, data, ("owner", 14, "owner/repo"))
+    assert result.startswith("ready-to-merge (into integration/10-write-events-standard-output")
+    assert sum("claude -p" in line for line in runner.log) == 3
+    assert any("auto-merge" in line for line in runner.log)
+    assert any("--base integration/10-write-events-standard-output" in line for line in runner.log)
 
 
 def test_recorded_acceptance_requires_structured_exact_commit_receipt(repo: Path) -> None:
@@ -303,7 +351,8 @@ def test_delivery_stops_on_blocked_chapter(repo: Path) -> None:
     args = argparse.Namespace(base="origin/main", permission_mode="auto", max_turns=10)
     result = afk.deliver(args, runner, leaf(repo, "low"), ("owner", 14, "owner/repo"))
     assert result == "ch05: implementation-blocked"
-    assert "Blocked" in runner.log[-1]
+    assert "Blocked" in runner.log[-2]
+    assert "gh issue comment 12" in runner.log[-1]
 
 
 def test_unlabelled_leaf_is_refused(repo: Path) -> None:

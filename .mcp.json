@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@0.0.86",
+        "--headless",
+        "--isolated",
+        "--block-service-workers",
+        "--allowed-origins",
+        "http://127.0.0.1:4173;http://localhost:4173;http://127.0.0.1:5173;http://localhost:5173;http://127.0.0.1:8000;http://localhost:8000"
+      ]
+    }
+  }
+}

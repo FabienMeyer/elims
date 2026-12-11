@@ -1,0 +1,153 @@
+name: ELIMS main guard
+
+# Protects main after automatic merges. The last job of CI starts this workflow
+# for a failed run on main, or for a rerun, with the CI run id; the workflow
+# reads that run's state from the API.
+#
+# When CI fails on main:
+# 1. First attempt: rerun the failed jobs once, so that a flaky test does not
+#    revert good work.
+# 2. Still failing: if the commit came from a pull request merged with the
+#    `auto-merge` label, open a revert pull request (auto-merge when the
+#    repository allows it), reopen the leaf, move it to `Blocked`, and explain
+#    why on the leaf. Any other failing commit gets a `type:bug` issue instead.
+# When the rerun passes, the failure was flaky: open a `follow-up` issue that
+# names the failed jobs (see .claude/skills/shared/rules/flaky-tests.md).
+#
+# Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml), so that the
+# revert pull request starts CI.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: CI run on main to check
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elims-main-guard-${{ inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  config:
+    uses: ./.github/workflows/elims-config.yml
+
+  guard:
+    needs: config
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AUTOMATION_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+      REPOSITORY: ${{ needs.config.outputs.repository }}
+      OWNER: ${{ needs.config.outputs.owner }}
+      PROJECT: ${{ needs.config.outputs.project }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Wait for the CI run and read its state
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "run_id must be a number."; exit 1; }
+          for _ in $(seq 1 60); do
+            state="$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID" \
+              --jq '[.status, .conclusion // "", .run_attempt, .head_sha, .event, .head_branch, .name, .html_url] | @tsv')"
+            IFS=$'\t' read -r status conclusion attempt sha event branch name url <<< "$state"
+            [ "$status" = "completed" ] && break
+            sleep 20
+          done
+          [ "$status" = "completed" ] || { echo "CI run $RUN_ID did not complete in time."; exit 1; }
+          if [ "$name" != "CI" ] || [ "$event" != "push" ] || [ "$branch" != "main" ]; then
+            echo "Run $RUN_ID is not a CI run for a push to main."; exit 1
+          fi
+          {
+            echo "CONCLUSION=$conclusion"
+            echo "ATTEMPT=$attempt"
+            echo "SHA=$sha"
+            echo "RUN_URL=$url"
+          } >> "$GITHUB_ENV"
+      - name: Rerun the failed jobs once
+        id: rerun
+        if: env.CONCLUSION == 'failure' && env.ATTEMPT == '1'
+        run: |
+          gh run rerun "$RUN_ID" --repo "$REPOSITORY" --failed
+          echo "Rerunning the failed jobs of $RUN_URL once before any revert."
+
+      - name: Record a flaky failure
+        if: env.CONCLUSION == 'success'
+        run: |
+          failed="$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/1/jobs" \
+            --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')"
+          [ -n "$failed" ] || exit 0
+          title="Stabilize flaky CI jobs: $failed"
+          if GH_TOKEN="$AUTOMATION_TOKEN" gh issue list --repo "$REPOSITORY" --state open --label follow-up \
+              --search "\"$title\" in:title" --json number --jq '.[0].number' | grep -q .; then
+            echo "A follow-up already tracks these jobs."; exit 0
+          fi
+          GH_TOKEN="$AUTOMATION_TOKEN" gh label create follow-up --repo "$REPOSITORY" --color C5DEF5 \
+            --description "Non-blocking review finding to triage" >/dev/null 2>&1 || true
+          body="CI on main failed in the first attempt of $RUN_URL ($SHA) and passed on the rerun.
+          Failed jobs: $failed.
+
+          Quarantine or fix the flaky test (see \`.claude/skills/shared/rules/flaky-tests.md\`).
+          Not authorized for implementation: triage it first."
+          GH_TOKEN="$AUTOMATION_TOKEN" gh issue create --repo "$REPOSITORY" --title "$title" \
+            --label follow-up --label type:maintenance --body "$body" ||
+            GH_TOKEN="$AUTOMATION_TOKEN" gh issue create --repo "$REPOSITORY" --title "$title" \
+              --label follow-up --body "$body"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: env.CONCLUSION == 'failure' && env.ATTEMPT != '1'
+        with:
+          ref: main
+          fetch-depth: 50
+          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        if: env.CONCLUSION == 'failure' && env.ATTEMPT != '1'
+        with: { version: "0.13.7", enable-cache: true }
+
+      - name: Revert an automatic merge, or report the failure
+        if: env.CONCLUSION == 'failure' && env.ATTEMPT != '1'
+        run: |
+          export GH_TOKEN="$AUTOMATION_TOKEN"
+          read -r pr branch title merged_label < <(gh api "repos/$REPOSITORY/commits/$SHA/pulls" \
+            --jq '.[0] | "\(.number // "") \(.head.ref // "") \(.title // "" | @base64) \([.labels[].name] | index("auto-merge") != null)"')
+          title="$(printf '%s' "$title" | base64 -d 2>/dev/null || true)"
+          issue="$(printf '%s' "$branch" | sed -nE 's#^[a-z]+/([0-9]+)-.*#\1#p')"
+          if [ "$merged_label" != "true" ] || [ -z "$issue" ]; then
+            gh issue create --repo "$REPOSITORY" --label type:bug \
+              --title "CI fails on main at ${SHA:0:7}" \
+              --body "CI failed twice on main for $SHA: $RUN_URL. The commit was not an automatic leaf merge, so the guard did not revert it." ||
+              gh issue create --repo "$REPOSITORY" --title "CI fails on main at ${SHA:0:7}" \
+                --body "CI failed twice on main for $SHA: $RUN_URL."
+            exit 0
+          fi
+          git config user.name "ELIMS main guard"
+          git config user.email "elims-main-guard@users.noreply.github.com"
+          revert="fix/$issue-revert-${SHA:0:7}"
+          git switch -c "$revert"
+          parents="$(git rev-list --parents -n 1 "$SHA" | wc -w)"
+          if [ "$parents" -gt 2 ]; then git revert --no-edit -m 1 "$SHA"; else git revert --no-edit "$SHA"; fi
+          git push -u origin "$revert"
+          scope="$(printf '%s' "$title" | sed -nE 's#^[a-z]+\(([a-z-]+)\)!?: .*#\1#p')"
+          description="$(printf '%s' "$title" | sed -E 's#^[a-z]+\([a-z-]+\)!?: ##')"
+          new="$(gh pr create --repo "$REPOSITORY" --head "$revert" --base main \
+            --title "revert(${scope:-repository}): $description" \
+            --body "Reverts #$pr ($SHA). CI failed twice on main after the automatic merge: $RUN_URL. Reopens #$issue.")"
+          gh pr merge "$new" --repo "$REPOSITORY" --squash --auto || echo "Auto-merge unavailable: merge $new by hand."
+          gh issue reopen "$issue" --repo "$REPOSITORY" || true
+          gh issue comment "$issue" --repo "$REPOSITORY" --body \
+            "The automatic merge of #$pr broke CI on main ($RUN_URL, failed after one rerun). The main guard opened $new to revert it and moved this leaf to \`Blocked\`. Fix the cause, then add \`rdy-to-implement\` again."
+          gh issue edit "$issue" --repo "$REPOSITORY" --remove-label rdy-to-implement || true
+          url="https://github.com/$REPOSITORY/issues/$issue"
+          project=(.claude/skills/06-verification-and-validation-orchestrator/scripts/github_project.py --owner "$OWNER" --project "$PROJECT" --url "$url")
+          current="$(uv run --no-project --python 3.13 python "${project[@]}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("current") or "")')"
+          [ -z "$current" ] || [ "$current" = "Blocked" ] ||
+            uv run --no-project --python 3.13 python "${project[@]}" --to Blocked --from-status "$current" --apply

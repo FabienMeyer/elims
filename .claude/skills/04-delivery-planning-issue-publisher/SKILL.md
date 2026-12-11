@@ -25,7 +25,10 @@ Use `$ARGUMENTS` to locate the issue plan, passing Issue Reviewer report, and ex
 1. Human-approved PRD, specification, and architecture result.
 2. Product Reviewer `pass` for that exact product package.
 3. Issue Reviewer `pass` for the exact issue plan revision.
-4. Explicit human approval of the complete issue plan after that review.
+4. Approval of the complete issue plan after that review: an explicit human
+   approval, or the policy approval that the planning runner records
+   (`approved_by: ELIMS autopilot` and an `approval_basis` naming the human
+   definition approval of every related specification).
 5. One main tracking issue and complete definitions for every child tracking issue and leaf.
 6. Every issue has a unique stable identifier.
 7. Every approved implementation leaf declares `rdy-to-implement` in its planned labels; no tracking issue declares it.
@@ -33,6 +36,11 @@ Use `$ARGUMENTS` to locate the issue plan, passing Issue Reviewer report, and ex
    `workflow:trivial`, `workflow:standard`, `workflow:significant`, or
    `workflow:critical` label matching the reviewed issue plan.
 9. GitHub CLI is installed, authenticated, and authorized for the target repository.
+
+In autopilot publication mode, the planning runner grants `--apply` for
+`github_issue.py` and `github_labels.py` against the named repository only, and
+the published leaves get no `rdy-to-implement`: the label-wave workflow applies
+it within the parallel limit. Every other rule of this skill still applies.
 
 Return `blocked` when a gate, target, permission, or required issue definition is missing. Do not infer the repository from an unrelated remote or publish before human approval.
 

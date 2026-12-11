@@ -5,7 +5,7 @@ status: draft
 owner: unassigned
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
-policy_version: 1.6.0
+policy_version: 1.8.0
 factors: []
 recommended_profile: critical
 workflow_profile: critical

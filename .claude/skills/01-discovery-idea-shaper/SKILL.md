@@ -26,9 +26,18 @@ Canonical resources:
 - Frozen artifacts: `${CLAUDE_SKILL_DIR}/../shared/rules/frozen-artifacts.md`
 - Small PRDs: `${CLAUDE_SKILL_DIR}/../shared/rules/small-prd.md`
 - Domain language: `${CLAUDE_SKILL_DIR}/../shared/rules/domain-language.md`
+- Autonomous decisions: `${CLAUDE_SKILL_DIR}/../shared/rules/autonomous-decisions.md`
+- Lessons: `.claude/learning/lessons.md`
 
 Read all canonical resources before shaping or writing an artifact. Use the
 named templates as output contracts.
+
+Draft first. Ask the human only for the problem, the users, the intended
+outcome, and risky decisions under the autonomous-decision rule. Infer the
+change factors and the rest of the PRD from the idea and the repository, and
+decide the remaining open questions with the recommended choice. Record each
+inferred factor and decision as `[AGENT-DECISION]` in the brief or PRD. Never
+infer a lower workflow profile than the factors give.
 
 Also read the frozen-artifact rule. If the input PRD has `frozen: true`, do not
 revise it unless the human explicitly unfreezes it. A request to continue its
@@ -72,8 +81,11 @@ stage only when new material evidence invalidates it.
   documentation, or other technical layers. A layer is a separate candidate
   only when it is independently valuable and can be prioritized, released, or
   withdrawn on its own.
-- Ask the user to confirm the decomposition and select one candidate. Record
-  siblings as excluded outcomes or future PRDs; do not silently discard them.
+- Recommend one candidate: the smallest outcome that delivers the core value
+  and that the others depend on. When the candidates differ in user value, ask
+  the human to confirm the choice (a scope decision); otherwise record it as
+  `[AGENT-DECISION]`. Record siblings as excluded outcomes or future PRDs; do
+  not silently discard them.
 
 ### 4. Shape the selected outcome
 
@@ -85,10 +97,11 @@ Organize the conversation and resulting description in these product layers:
 4. constraints, risks, dependencies, assumptions, and decisions;
 5. success measures, rollout considerations, and open questions.
 
-Ask concise groups of related questions only for material gaps. Continue until
+Ask one grouped message, with a recommendation for each question, only for
+risky gaps. Decide the others with the recommended choice. Continue until
 remaining open questions can be recorded without making the PRD misleading.
-Keep confirmed facts, assumptions, and decisions distinct; never guess a
-missing business decision. Define and scenario-test ambiguous domain terms.
+Keep confirmed facts, assumptions, agent decisions, and human decisions
+distinct; never guess a risky business decision. Define and scenario-test ambiguous domain terms.
 Update the shared product glossary only for a term used by multiple
 capabilities.
 
@@ -100,8 +113,8 @@ rule.
 
 - Propose a PRD identifier, title, and path under
   `docs/product/requirements/draft/`.
-- Write or revise the selected PRD only after the user confirms that the
-  current answers are sufficient for a draft.
+- Write or revise the selected PRD when no risky question is open. List its
+  agent decisions in the PRD Decisions section.
 - Complete the Size assessment section, set `status: draft`, link the change
   brief, and copy its policy version and selected profile without recomputing
   them. Do not set approval fields or move the document without explicit human

@@ -75,7 +75,7 @@ Lifecycle folders describe review state; they are not topic categories.
 | Specification | `proposed`, `approved`, `implemented`, `superseded` | Definition approval moves a proposal to `approved`. Verified delivery can move it to `implemented`. |
 | ADR | `proposed`, `accepted`, `superseded` | Human architecture acceptance moves a proposal to `accepted`. |
 | No-ADR assessment | `assessments` | Records why no new ADR is required. |
-| Issue plan | `proposed`, `approved` | Human issue-plan approval authorizes the reviewed publication plan. |
+| Issue plan | `proposed`, `approved` | The human definition approval authorizes the reviewed plan; the planning runner records it as the plan's policy approval (`approval_basis`). |
 
 Move an artifact only through its workflow gate. Directory placement is not
 evidence of approval by itself; the artifact metadata must record the decision.

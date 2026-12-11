@@ -80,6 +80,7 @@ jobs:
       - run: uv run --no-sync python .claude/skills/shared/scripts/validate_workflow.py
       - run: uv run --no-sync python .claude/skills/shared/scripts/workflow_evals.py
       - run: uv run --no-sync python .claude/skills/shared/scripts/delivery_evals.py
+      - run: uv run --no-sync python .claude/skills/shared/scripts/autonomy_audit.py --evals
       - run: uv run --no-sync python .claude/skills/shared/scripts/audit_skills.py
       - run: git ls-files -z -- '*.yml' '*.yaml' | xargs -0 uv run --no-sync yamllint
 
@@ -314,3 +315,23 @@ jobs:
             echo "At least one CI job failed or was cancelled."
             exit 1
           fi
+
+  main-guard:
+    # On main only: hand a failed run, or a passing rerun, to ELIMS main guard,
+    # which reruns once, reverts a failing automatic merge, or records a flaky job.
+    needs: ci-ok
+    if: >-
+      always() && github.workflow == 'CI' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      (needs.ci-ok.result == 'failure' || github.run_attempt > 1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start ELIMS main guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: gh workflow run elims-main-guard.yml --repo "$REPOSITORY" -f run_id="$RUN_ID"
