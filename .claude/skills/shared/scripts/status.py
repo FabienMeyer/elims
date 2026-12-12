@@ -198,6 +198,11 @@ def blocked_item(title: str, link: str, notes: list[dict[str, Any]], report: Rep
         detail = f"Stopped for a transient reason ({reason}). Automatic retry {attempt} of "
         report.working.append(Item(title, detail + f"{flow.DEFAULT_TRANSIENT_RETRIES}.", "", link))
         return
+    if last.get("class") == "escalated" and link:
+        detail = "The work is verified except for the limitations listed on the issue. Accept them, or reject the work."
+        command = f"/accept-limitations {link.rsplit('/', 1)[-1]} <reason>"
+        report.needs_you.append(Item(f"{title}: limitations need your decision", detail, command, link))
+        return
     detail = f"Stopped: {reason}. " if reason else ""
     if decision == "exhausted":
         detail += "The automatic retries are used up. "

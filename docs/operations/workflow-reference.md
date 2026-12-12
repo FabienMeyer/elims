@@ -63,6 +63,7 @@ component documentation.
 | Product workflow state | `docs/product/workflows/<PRD-ID>/workflow.md` |
 | Traceability matrix | `docs/product/traceability/` |
 | Chapter 6 receipt and assessment | `docs/product/traceability/ISSUE-<number>-ch06*.json` |
+| Human decision on Chapter 6 limitations | `docs/product/traceability/ISSUE-<number>-limitations.json` |
 | Required security receipt | `docs/product/traceability/ISSUE-<number>-security.json` |
 | Chapter 7 receipt and assessment | `docs/product/traceability/ISSUE-<number>-ch07*.json` |
 | Human acceptance | `docs/product/traceability/ISSUE-<number>-acceptance.json` |
@@ -103,9 +104,9 @@ and emergency stop. Production is never an implied target.
 ## Merge conditions
 
 A leaf candidate can merge only when the pull request head is unchanged,
-required CI succeeds on that head, Chapter 6 is `high/pass`, Chapter 7 passes,
-no blocker remains, and Project status is `Ready to merge`. In feature mode the
-leaf merges into the plan's integration branch, and the feature pull request
+required CI succeeds on that head, Chapter 6 is `high/pass` or a human accepted
+its limitations with `/accept-limitations`, Chapter 7 passes, no blocker
+remains, and Project status is `Ready to merge`. In feature mode the leaf merges into the plan's integration branch, and the feature pull request
 merges to `main` only when every leaf is completed, CI succeeds on its head,
 and the required human acceptance is recorded for the tracking issue and that
 head. In leaf mode the required acceptance is recorded for the leaf and its

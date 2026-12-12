@@ -15,7 +15,10 @@ review loops, traceability, and the handoff to human acceptance.
 
 Require approved source artifacts, the final implementation state, Chapter 6
 `verified-and-agent-validated` for that exact diff, a traceability matrix, and
-the draft pull request when one is used. Return `documentation-blocked` when a
+the draft pull request when one is used. Chapter 6
+`verification-and-validation-escalated` also counts when the caller names the
+`ISSUE-<number>-limitations.json` file in which the human accepted the
+limitations. Return `documentation-blocked` when a
 gate or required documentation environment is unavailable.
 
 Require the policy version, approved workflow profile, change factors, Chapter

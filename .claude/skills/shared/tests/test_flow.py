@@ -387,6 +387,7 @@ def test_pr_title() -> None:
         ("gh api repos/o/r/issues/5/labels -f labels[]=auto-merge", "deny"),
         ("uv run python .claude/skills/shared/scripts/flow.py approve docs/x.md --apply", "ask"),
         ("uv run python .claude/skills/shared/scripts/flow.py accept --pr 5 --apply", "ask"),
+        ("uv run python .claude/skills/shared/scripts/flow.py accept-limitations --issue 5 --apply", "ask"),
         ("uv run python .claude/skills/shared/scripts/afk_delivery.py --issue 5 --publish", "ask"),
         ("uv run python .claude/skills/shared/scripts/flow.py next", None),
     ],

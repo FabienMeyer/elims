@@ -13,7 +13,9 @@ record only an explicitly supplied result.
 
 ## Entry gate
 
-Require Chapter 6 `verified-and-agent-validated`, Chapter 7
+Require Chapter 6 `verified-and-agent-validated` (or
+`verification-and-validation-escalated` with the human decision in
+`ISSUE-<number>-limitations.json`), Chapter 7
 `documentation-complete`, the exact candidate commit, the current draft pull
 request, and a complete traceability matrix. Recompute
 `human_acceptance_required` from the risk, approved workflow profile, and
@@ -33,7 +35,8 @@ the whole feature. The feature runner (`afk_feature.py`) starts it headless
 when every leaf is completed, with the main tracking issue as the target and
 the Chapter 6 and Chapter 7 assessments of every leaf as evidence. Then:
 
-- Require Chapter 6 `high/pass` and Chapter 7 `pass` assessments for every
+- Require Chapter 6 `high/pass` (or `medium/escalate` with the human decision
+  in `ISSUE-<number>-limitations.json`) and Chapter 7 `pass` assessments for every
   leaf instead of one leaf's reports. Compute the requirement with
   `feature_acceptance_required` from the package profile and factors and every
   leaf.

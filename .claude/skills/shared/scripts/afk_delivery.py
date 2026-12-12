@@ -25,6 +25,11 @@ The runner stops at the first blocked or failed chapter and moves the issue to
 and a machine-readable note. A transient stop (usage limit, API error, a
 session that ended without a result) is retried by ``flow.py retry``; any other
 stop waits for a person.
+
+When Chapter 6 passes except for declared limitations (``medium/escalate``), the
+runner commits and pushes the verified work before it stops. A person accepts
+the limitations with ``/accept-limitations``, and the next run continues at
+Chapter 7. Without that decision, the next run stops again before any session.
 """
 
 from __future__ import annotations
@@ -39,7 +44,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -57,6 +62,7 @@ import assess_verification as verification_assessment  # noqa: E402
 import autonomy_audit  # noqa: E402
 import follow_ups  # noqa: E402
 import learn  # noqa: E402
+from merge_readiness import limitation_decision_problem  # noqa: E402
 from review_anchor import anchored_tree_id  # noqa: E402
 from run_manifest import RunManifest, artifact_hashes  # noqa: E402
 from workflow_policy import (  # noqa: E402
@@ -82,6 +88,9 @@ class ChapterRun:
     verdicts: tuple[str, ...]
 
 
+ESCALATED = "verification-and-validation-escalated"
+ESCALATION_STOP = "verification-confidence-escalate"
+
 CHAPTERS = {
     "ch05": ChapterRun(
         "ch05",
@@ -93,7 +102,7 @@ CHAPTERS = {
         "ch06",
         "/verification-and-validation-orchestrator",
         "verified-and-agent-validated",
-        ("verified-and-agent-validated", "verification-and-validation-blocked"),
+        ("verified-and-agent-validated", ESCALATED, "verification-and-validation-blocked"),
     ),
     "ch07": ChapterRun(
         "ch07",
@@ -134,6 +143,7 @@ Before the verdict, add one line with the number of correction rounds you used: 
 End your final response with exactly one line: VERDICT: <verdict>
 """.strip()
 
+EVIDENCE_DIRECTORY = "docs/product/traceability"
 METRICS_MARKER = "<!-- elims-metrics -->"
 
 
@@ -268,7 +278,14 @@ def chapter_prompt(chapter: ChapterRun, leaf: dict[str, Any], reports: dict[str,
         "Before any phase, confirm through a read-only query that the issue still has rdy-to-implement.",
         "ch06": f'Chapter 5 report: "{reports.get("ch05", "")}". Traceability matrix: "{matrix}".',
         "ch07": f'Chapter 6 report: "{reports.get("ch06", "")}". Traceability matrix: "{matrix}". '
-        "The runner opened or will open the draft pull request for this branch.",
+        "The runner opened or will open the draft pull request for this branch."
+        + (
+            " Chapter 6 ended with declared limitations, and the human accepted them in "
+            f'"{leaf["limitation_decision"]}": treat Chapter 6 as passed, and document each accepted limitation '
+            "that a reader needs to know. Do not change that file."
+            if leaf.get("limitation_decision")
+            else ""
+        ),
         "ch08": f'Chapter 7 report: "{reports.get("ch07", "")}". Traceability matrix: "{matrix}". '
         "Prepare the human E2E plan and stop at ready-for-human-acceptance. Never simulate the human.",
     }[chapter.key]
@@ -383,7 +400,7 @@ class Runner:
             return verdict
         return verdict if verdict and kind != "transient" else f"session-{kind}"
 
-    def note(self, leaf: dict[str, Any], repo: str, outcome: str, kind: str) -> None:
+    def note(self, leaf: dict[str, Any], repo: str, outcome: str, kind: str, limitations: Sequence[str] = ()) -> None:
         """Comment on the leaf: the outcome, the reason, the run, and a note for ``flow.py retry``."""
         session = self.last_session
         run_url = ""
@@ -399,6 +416,9 @@ class Runner:
         next_step = {
             "transient": "The scheduler starts the delivery again after the wait time, within the retry budget.",
             "max-turns": "The chapter used all its turns. Split the leaf or raise --max-turns, then re-run.",
+            "escalated": "The verified work is saved on the leaf branch. To accept exactly these limitations, run "
+            f"`/accept-limitations {leaf['issue']} <reason>`, then re-run the delivery: it continues at Chapter 7. "
+            "To reject them, delete the leaf branch, fix the cause, and re-run from Chapter 5.",
         }.get(kind, "Read the chapter report in the run artifact, fix the cause, then re-run the delivery.")
         lines = [f"**ELIMS delivery stopped: `{outcome}`**", ""]
         if session is not None:
@@ -410,6 +430,10 @@ class Runner:
                 lines.append(f"- Reason: {session.detail[:400]}")
         if run_url:
             lines.append(f"- Run: {run_url}")
+        if limitations:
+            # An agent wrote this text: keep it on one line and unable to open a comment marker.
+            shown = [" ".join(item.split()).replace("<!--", "&lt;!--") for item in limitations]
+            lines += ["- Limitations that need your decision:", *(f"  - {item}" for item in shown)]
         lines += [f"- Next: {next_step}", "", f"<!-- elims-delivery: {json.dumps(data)} -->"]
         body = self.log_dir / "stop-note.md"
         if not self.dry_run:
@@ -479,6 +503,60 @@ def audit_chapter(runner: Runner, key: str, start: str) -> autonomy_audit.Violat
     return violations[0] if violations else None
 
 
+def changed_decisions(runner: Runner, start: str) -> list[str]:
+    """Return the limitation decisions that changed since ``start``: only a human adds them, between two runs."""
+    pattern = f"{EVIDENCE_DIRECTORY}/*-limitations.json"
+    tracked = runner.run(["git", "diff", "--name-only", start, "--", pattern])
+    untracked = runner.run(["git", "ls-files", "--others", "--", pattern])
+    return sorted({*tracked.splitlines(), *untracked.splitlines()})
+
+
+@dataclass(frozen=True)
+class SavedEscalation:
+    """A verified candidate that an earlier run saved because only its limitations stopped it."""
+
+    escalations: tuple[str, ...]
+    decision: dict[str, Any] | None
+
+
+def saved_escalation(runner: Runner, leaf: dict[str, Any], head: str, directory: Path) -> SavedEscalation | None:
+    """Return the saved escalation for exactly this code, and the human decision when it is valid.
+
+    Only the pushed leaf branch counts. Agents cannot push, so a local commit or file is no decision.
+    """
+    if runner.dry_run:
+        return None
+    pushed = runner.run(["git", "rev-parse", "--verify", "--quiet", f"origin/{leaf['branch']}"], check=False).strip()
+    if pushed != head or runner.run(["git", "status", "--porcelain", "--ignored", "--", EVIDENCE_DIRECTORY]).strip():
+        return None
+
+    def committed(name: str) -> Any:
+        try:
+            return json.loads((directory / f"ISSUE-{leaf['issue']}-{name}").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    receipt = committed("ch06.json")
+    if not isinstance(receipt, dict) or not (directory / f"ISSUE-{leaf['issue']}-ch06-report.txt").is_file():
+        return None
+    try:
+        assessment = verification_assessment.assess(
+            receipt,
+            expected_profile=leaf["workflow_profile"],
+            expected_anchor=anchored_tree_id(runner.root, "HEAD", include_working_tree=True),
+            expected_factors=leaf.get("change_factors") or None,
+        )
+    except verification_assessment.VerificationReceiptError:
+        return None
+    if assessment.action != "escalate":
+        return None
+    decision = committed("limitations.json")
+    problem = limitation_decision_problem(decision, leaf["issue"], receipt, assessment.escalations)
+    if problem:
+        runner.log.append(f"saved escalation: {problem}")
+    return SavedEscalation(assessment.escalations, None if problem else decision)
+
+
 def record_observations(runner: Runner, leaf: dict[str, Any], key: str) -> int:
     """Store the learning observations of a chapter session so that the chapter commit carries them."""
     log = runner.log_dir / f"{key}.jsonl"
@@ -543,6 +621,26 @@ def deliver_chapters(
     evidence_stem = f"ISSUE-{leaf['issue']}"
     leaf["verification_receipt"] = str(evidence_directory / f"{evidence_stem}-ch06.json")
     leaf["documentation_receipt"] = str(evidence_directory / f"{evidence_stem}-ch07.json")
+    saved = (
+        None
+        if "ch06" in runner.manifest.snapshot()["completed_chapters"]
+        else saved_escalation(runner, leaf, head, evidence_directory)
+    )
+    if saved and saved.decision is None:
+        actual = runner.project_status(leaf, owner, project)
+        if actual and actual != "Blocked":
+            runner.status(leaf, owner, project, actual, "Blocked")
+        outcome = f"ch06: {ESCALATION_STOP}"
+        runner.note(leaf, repo, outcome, "escalated", saved.escalations)
+        return outcome
+    saved_report = evidence_directory / f"{evidence_stem}-ch06-report.txt"
+    if saved and saved.decision:
+        # The recorded decision is the human resolution of the stop, and it moved the head by one commit.
+        if runner.manifest.snapshot()["blocker"]:
+            runner.manifest.resolve_blocker(saved.decision["accepted_by"], saved.decision["reason"])
+        runner.manifest.complete_chapter("ch05", head, str(saved_report))
+        leaf["limitation_decision"] = f"{EVIDENCE_DIRECTORY}/{evidence_stem}-limitations.json"
+        runner.log.append("resumed: ch05 and ch06 with the limitations that the human accepted")
     runner.manifest.assert_resumable(head)
     state = runner.manifest.snapshot()
     if state["outcome"]:
@@ -561,7 +659,7 @@ def deliver_chapters(
         runner.status(leaf, owner, project, current, to)
         current = to
 
-    if not completed:
+    if not completed or saved:
         # A re-run after a stop starts from the real Project status (Blocked, or a later chapter).
         actual = runner.project_status(leaf, owner, project)
         if actual == "Backlog":
@@ -569,7 +667,10 @@ def deliver_chapters(
             move("Ready to implement")
         elif actual:
             current = actual
-        move("Implementation")
+        if not (saved and actual == "Blocked"):
+            move("Implementation")
+        if saved:
+            move("Technical verification")
     policy = risk_policy({f"risk:{leaf['risk']}"})
     labels = {f"risk:{leaf['risk']}"}
     factors = leaf.get("change_factors", [])
@@ -580,6 +681,7 @@ def deliver_chapters(
             runner.log.append(f"resumed: {key} already completed")
             continue
         chapter = CHAPTERS[key]
+        resumed = key == "ch06" and saved is not None
         runner.manifest.start_chapter(key, int(leaf.get("retry_budget", 3)))
         phase_start_head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
         if key == "ch07" and not runner.dry_run:
@@ -589,10 +691,19 @@ def deliver_chapters(
         elif key == "ch07":
             leaf["implementation_anchor"] = "dry-run"
             leaf["implementation_files"] = []
-        verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)
-        reports[key] = runner.log_dir / f"{key}-report.md"
-        record_observations(runner, leaf, key)
-        if key == "ch06" and verdict == chapter.success and not runner.dry_run:
+        escalations: tuple[str, ...] = ()
+        if resumed:
+            verdict = chapter.success
+            reports[key] = saved_report
+        else:
+            verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)
+            reports[key] = runner.log_dir / f"{key}-report.md"
+            record_observations(runner, leaf, key)
+        if resumed or runner.dry_run:
+            pass
+        elif changed_decisions(runner, phase_start_head):
+            verdict = "limitation-decision-written-by-agent"
+        elif key == "ch06" and verdict in {chapter.success, ESCALATED}:
             candidate_tree = anchored_tree_id(runner.root, "HEAD", include_working_tree=True)
             try:
                 assessment = verification_assessment.load_and_assess(
@@ -609,7 +720,10 @@ def deliver_chapters(
                 )
                 if assessment.action != "pass":
                     verdict = f"verification-confidence-{assessment.action}"
-        elif key == "ch07" and verdict == chapter.success and not runner.dry_run:
+                    escalations = assessment.escalations if assessment.action == "escalate" else ()
+                elif verdict == ESCALATED:
+                    verdict = "verification-evidence-invalid: escalated without a recorded limitation"
+        elif key == "ch07" and verdict == chapter.success:
             tracked = runner.run(["git", "diff", "--name-only", phase_start_head])
             untracked = runner.run(["git", "ls-files", "--others", "--exclude-standard"])
             documentation_files = sorted(set(filter(None, (*tracked.splitlines(), *untracked.splitlines()))))
@@ -631,18 +745,25 @@ def deliver_chapters(
                 )
                 if assessment.action != "pass":
                     verdict = "documentation-drift-blocked"
-        if verdict == chapter.success and not runner.dry_run:
+        if (verdict == chapter.success or escalations) and not (runner.dry_run or resumed):
             violation = audit_chapter(runner, key, phase_start_head)
             if violation is not None:
                 verdict = violation.verdict()
+                escalations = ()
         if runner.metrics and runner.metrics[-1].get("chapter") == key:
             runner.metrics[-1]["verdict"] = verdict
+        if escalations:
+            # Only a human may accept a limitation: save the verified work so that the decision can name it.
+            text = "\n".join(line.rstrip() for line in reports[key].read_text(encoding="utf-8").strip().splitlines())
+            saved_report.write_text(text + "\n", encoding="utf-8", newline="\n")
+            runner.commit(f"{title} ({key} evidence, #{leaf['issue']})")
+            runner.run(["git", "push", "-u", "origin", leaf["branch"]], mutation=True)
         if verdict != chapter.success:
             runner.manifest.block_chapter(key, verdict)
             runner.status(leaf, owner, project, current, "Blocked")
             outcome = f"{key}: {verdict}"
             kind = verdict.removeprefix("session-") if verdict.startswith("session-") else "blocked"
-            runner.note(leaf, repo, outcome, kind)
+            runner.note(leaf, repo, outcome, "escalated" if escalations else kind, escalations)
             return outcome
         runner.commit(f"{title} ({key} evidence, #{leaf['issue']})")
         if key == "ch05":
@@ -732,6 +853,9 @@ def prepare_checkout(args: argparse.Namespace, runner: Runner, leaf: dict[str, A
     if not path.exists():
         source = f"origin/{branch}" if existing else args.base
         runner.run(["git", "worktree", "add", "-B", branch, str(path), source])
+    elif existing:
+        # Take a limitation decision that the human added on the remote; a diverged worktree stays as it is.
+        runner.run(["git", "-C", str(path), "merge", "--ff-only", f"origin/{branch}"], check=False)
     return path
 
 

@@ -81,7 +81,9 @@ def acceptance_prompt(graph: Any, leaves: list[dict[str, Any]], tracking_url: st
     return f"""{ACCEPTANCE.command} {package}
 
 Mode: feature acceptance. The target is the main tracking issue of {graph.plan.ident}, not one leaf. Every leaf
-of the plan is merged into the integration branch {base} with Chapter 6 high/pass and Chapter 7 pass evidence:
+of the plan is merged into the integration branch {base} with Chapter 6 high/pass and Chapter 7 pass evidence.
+A leaf with Chapter 6 medium/escalate has an ISSUE-<number>-limitations.json file in the same directory, in which
+the human accepted its limitations: list those limitations in the plan.
 
 {evidence}
 
