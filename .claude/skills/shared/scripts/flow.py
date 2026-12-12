@@ -33,6 +33,10 @@ Commands:
   workflow merges after CI passes. For a feature pull request (head
   ``integration/<tracking>-<slug>``), the receipt names the tracking issue and
   every leaf of the plan must have passing Chapter 6 and 7 evidence.
+- ``accept-limitations --issue N [--reason TEXT --expect DIGEST --apply]``: show
+  the limitations that stopped a verified leaf in Chapter 6, and record the
+  human decision to accept exactly those for exactly that code. It commits one
+  file to the leaf branch on the remote and does not touch this checkout.
 """
 
 from __future__ import annotations
@@ -46,6 +50,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -57,7 +62,12 @@ for import_root in (SCRIPTS, SHARED):
     if str(import_root) not in sys.path:
         sys.path.insert(0, str(import_root))
 
-from merge_readiness import valid_human_acceptance  # noqa: E402
+from merge_readiness import (  # noqa: E402
+    limitation_decision,
+    limitation_decision_problem,
+    receipt_digest,
+    valid_human_acceptance,
+)
 from workflow_policy import (  # noqa: E402
     DEFAULT_MAX_PARALLEL,
     DEFAULT_TRANSIENT_RETRIES,
@@ -859,7 +869,16 @@ def passing_evidence(directory: Path, issue: int) -> None:
         documentation = json.loads((directory / f"ISSUE-{issue}-ch07-assessment.json").read_text())
     except (OSError, json.JSONDecodeError) as error:
         raise FlowError(f"missing or malformed merge-readiness evidence for #{issue}: {error}") from error
-    if verification.get("confidence") != "high" or verification.get("action") != "pass":
+    if verification.get("confidence") == "medium" and verification.get("action") == "escalate":
+        try:
+            receipt = json.loads((directory / f"ISSUE-{issue}-ch06.json").read_text(encoding="utf-8"))
+            decision = json.loads((directory / f"ISSUE-{issue}-limitations.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise FlowError(f"#{issue}: Chapter 6 limitations have no readable human decision: {error}") from error
+        problem = limitation_decision_problem(decision, issue, receipt, verification.get("escalations") or [])
+        if problem:
+            raise FlowError(f"#{issue}: Chapter 6 limitations are not accepted: {problem}")
+    elif verification.get("confidence") != "high" or verification.get("action") != "pass":
         raise FlowError(f"#{issue}: Chapter 6 evidence is not high/pass")
     if documentation.get("action") != "pass":
         raise FlowError(f"#{issue}: Chapter 7 evidence is not pass")
@@ -930,6 +949,100 @@ def accept(root: Path, pr: int, apply: bool) -> list[str]:
     return [*log, "applied: Ready to merge", f"applied: `{MERGE_LABEL}` label. The merge workflow merges after CI."]
 
 
+# --------------------------------------------------------------------------- accept limitations
+
+
+def git(root: Path, *args: str, stdin: str | None = None, env: dict[str, str] | None = None) -> str:
+    result = subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
+        cwd=root,
+        env=env,
+        input=stdin.encode() if stdin is not None else None,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise FlowError(f"git {args[0]} failed: {result.stderr.decode(errors='replace').strip()}")
+    return result.stdout.decode(errors="replace").strip()
+
+
+def accept_limitations(
+    root: Path, issue: int, *, by: str, reason: str, date: str, expect: str, apply: bool
+) -> list[str]:
+    """Show the limitations of the saved Chapter 6 evidence of a leaf, or record that a human accepts them."""
+    # Imported here: the config workflow checks out this file without them.
+    import assess_verification
+    from review_anchor import anchored_tree_id
+
+    leaf = resolve_leaf(root, issue)
+    if leaf["state"] != "OPEN":
+        raise FlowError(f"#{issue} is not open")
+    heads = git(root, "ls-remote", "--heads", "origin")
+    branches = re.findall(rf"\trefs/heads/([a-z]+/{issue}-[a-z0-9-]+)$", heads, re.MULTILINE)
+    if len(branches) != 1:
+        raise FlowError(f"#{issue} needs exactly one leaf branch on the remote, found {len(branches)}")
+    branch = branches[0]
+    git(root, "fetch", "--quiet", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+    tip = git(root, "rev-parse", f"refs/remotes/origin/{branch}")
+    directory = "docs/product/traceability"
+    try:
+        receipt = json.loads(git(root, "show", f"{tip}:{directory}/ISSUE-{issue}-ch06.json"))
+        git(root, "cat-file", "-e", f"{tip}:{directory}/ISSUE-{issue}-ch06-report.txt")
+    except (FlowError, json.JSONDecodeError) as error:
+        raise FlowError(f"#{issue} has no saved Chapter 6 evidence on {branch}") from error
+    try:
+        assessment = assess_verification.assess(
+            receipt,
+            expected_profile=leaf["workflow_profile"],
+            expected_anchor=anchored_tree_id(root, tip, include_working_tree=False),
+            expected_factors=leaf["change_factors"] or None,
+        )
+    except (assess_verification.VerificationReceiptError, AttributeError) as error:
+        raise FlowError(f"#{issue}: the Chapter 6 receipt is invalid: {error}") from error
+    if assessment.action == "block":
+        raise FlowError(f"#{issue}: only limitations can be accepted: {'; '.join(assessment.blockers)}")
+    if assessment.action == "pass":
+        raise FlowError(f"#{issue} has no limitation to accept")
+
+    evidence = receipt["evidence"]
+    digest = receipt_digest(receipt)
+    log = [f"branch: {branch} at {tip[:12]}", "limitations:"]
+    for item in assessment.escalations:
+        name = item.partition(":")[0]
+        detail = f" ({evidence[name]['reason']})" if name in evidence else ""
+        log.append(f"- {item}{detail}")
+    log.append(f"receipt: {digest}")
+    if not apply:
+        return [*log, f"planned: record your decision on {branch}"]
+    if not by.strip():
+        raise FlowError("pass --by <human name>")
+    if not reason.strip():
+        raise FlowError("pass --reason with the human's reason for accepting the limitations")
+    if not expect.strip():
+        raise FlowError("pass --expect <receipt> from the plan, so that the decision covers what the human read")
+    if expect.strip() != digest:
+        raise FlowError("the evidence changed since the plan; show the limitations again")
+
+    decision = limitation_decision(issue, receipt, assessment.escalations, by, reason, date)
+    content = json.dumps(decision, indent=2, sort_keys=True) + "\n"
+    blob = git(root, "hash-object", "-w", "--stdin", stdin=content)
+    path = f"{directory}/ISSUE-{issue}-limitations.json"
+    with tempfile.TemporaryDirectory() as folder:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(folder) / "index")}
+        git(root, "read-tree", tip, env=env)
+        git(root, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
+        tree = git(root, "write-tree", env=env)
+    message = f"chore(repository): accept the Chapter 6 limitations of #{issue}"
+    commit = git(root, "commit-tree", tree, "-p", tip, "-m", message)
+    # Not forced: the push fails when the branch moved after the fetch.
+    git(root, "push", "--quiet", "origin", f"{commit}:refs/heads/{branch}")
+    return [
+        *log,
+        f"applied: {path} on {branch} ({commit[:12]})",
+        f"next: gh workflow run elims-delivery.yml -f issue={issue}",
+    ]
+
+
 # --------------------------------------------------------------------------- cli
 
 
@@ -976,6 +1089,13 @@ def main(argv: list[str] | None = None) -> int:
     accept_p = sub.add_parser("accept")
     accept_p.add_argument("--pr", type=int, required=True)
     accept_p.add_argument("--apply", action="store_true")
+    limits_p = sub.add_parser("accept-limitations")
+    limits_p.add_argument("--issue", type=int, required=True)
+    limits_p.add_argument("--reason", default="", help="why the human accepts the limitations")
+    limits_p.add_argument("--expect", default="", help="receipt digest that the plan printed")
+    limits_p.add_argument("--by")
+    limits_p.add_argument("--date", default=dt.date.today().isoformat())
+    limits_p.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
     root = args.root.resolve()
 
@@ -1070,6 +1190,20 @@ def main(argv: list[str] | None = None) -> int:
                         handle.write(f"{key}={str(value).lower() if isinstance(value, bool) else value}\n")
         elif args.command == "accept":
             for line in accept(root, args.pr, args.apply):
+                print(line)
+            return 0 if args.apply else 2
+        elif args.command == "accept-limitations":
+            if hasattr(sys.stdout, "reconfigure"):
+                sys.stdout.reconfigure(encoding="utf-8")  # agents write the limitations in any characters
+            for line in accept_limitations(
+                root,
+                args.issue,
+                by=args.by or git_user(root),
+                reason=args.reason,
+                date=args.date,
+                expect=args.expect,
+                apply=args.apply,
+            ):
                 print(line)
             return 0 if args.apply else 2
     except FlowError as error:

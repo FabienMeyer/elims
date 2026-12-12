@@ -24,9 +24,11 @@ The human gates are: PRD approval, definition approval (the specification and
 its ADR or no-ADR assessment together), and human acceptance of the feature.
 The human records approvals with `/approve` and acceptance with `/accept`.
 `/product-workflow-orchestrator` asks for the PRD (when it is a draft) and the
-definition in one consolidated decision. Never run `/approve`, `/accept`,
-`flow.py approve --apply`, `flow.py approve-plan --apply`, or
-`flow.py accept --apply` on your own initiative. `/next` shows the pending gate
+definition in one consolidated decision. When only declared limitations stop a
+verified leaf in Chapter 6, the human accepts them with `/accept-limitations`.
+Never run `/approve`, `/accept`, `/accept-limitations`,
+`flow.py approve --apply`, `flow.py approve-plan --apply`,
+`flow.py accept --apply`, or `flow.py accept-limitations --apply` on your own initiative. `/next` shows the pending gate
 or the next command, and `/status` shows the full report (also kept in the
 pinned "ELIMS status" issue).
 

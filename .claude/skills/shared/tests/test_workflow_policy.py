@@ -22,6 +22,7 @@ from workflow_policy import (  # noqa: E402
     recommend_profile,
     risk_label,
     risk_policy,
+    verification_evidence,
 )
 
 
@@ -135,6 +136,18 @@ def test_unknown_evidence_profile_fails_closed() -> None:
     assert contract.security_review is True
     assert contract.rollback_validation is True
     assert contract.human_acceptance is True
+
+
+def test_chapter_6_leaves_later_evidence_to_its_own_gates() -> None:
+    factors = {"infrastructure", "security"}
+    contract = evidence_contract("critical", factors)
+    assert contract.documentation_review is True
+    assert contract.human_acceptance is True
+    assert human_acceptance_required({"risk:low"}, "critical", factors) is True
+
+    needed = {name for name, value in contract.__dict__.items() if value}
+    assert needed - set(verification_evidence("critical", factors)) == {"documentation_review", "human_acceptance"}
+    assert verification_evidence("unknown") == verification_evidence("critical")
 
 
 def test_evidence_gaps_reports_only_required_missing_fields() -> None:

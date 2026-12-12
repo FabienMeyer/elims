@@ -24,13 +24,18 @@ def load() -> ModuleType:
 
 verification = load()
 
+from workflow_policy import evidence_contract  # noqa: E402 - the script adds the shared directory to the path
+
+LATER_CHAPTERS = {"documentation_review", "human_acceptance"}
+
 
 def receipt(profile: str = "trivial") -> dict:
-    required = asdict(verification.evidence_contract(profile))
+    """Return a complete Chapter 6 receipt: it cannot hold the evidence of Chapters 7 and 8."""
+    required = asdict(evidence_contract(profile))
     evidence = {
         name: {"result": "pass", "anchor": "tree", "command": "pytest", "artifact": "report.txt"}
         for name, needed in required.items()
-        if needed
+        if needed and name not in LATER_CHAPTERS
     }
     return {
         "policy_version": verification.POLICY_VERSION,
@@ -47,9 +52,20 @@ def receipt(profile: str = "trivial") -> dict:
     }
 
 
-def test_complete_receipt_has_high_confidence() -> None:
-    result = verification.assess(receipt())
-    assert (result.confidence, result.action) == ("high", "pass")
+@pytest.mark.parametrize("profile", ["trivial", "standard", "significant", "critical"])
+def test_complete_receipt_has_high_confidence(profile: str) -> None:
+    result = verification.assess(receipt(profile))
+    assert (result.confidence, result.action, result.blockers) == ("high", "pass", ())
+    assert not LATER_CHAPTERS & set(result.required_evidence)
+
+
+@pytest.mark.parametrize("profile", ["trivial", "standard", "significant", "critical"])
+def test_every_chapter_6_item_still_blocks_when_missing(profile: str) -> None:
+    for name in receipt(profile)["evidence"]:
+        value = receipt(profile)
+        del value["evidence"][name]
+        result = verification.assess(value)
+        assert (result.action, result.blockers) == ("block", (f"{name}: required evidence is missing",))
 
 
 def test_missing_required_evidence_blocks() -> None:

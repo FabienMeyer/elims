@@ -10,7 +10,7 @@ applies each transition:
 
 - `flow.py` owns approvals (human approvals and the policy approval of a
   reviewed issue plan), dependency waves within the parallel limit, transient
-  retries, and acceptance handoff;
+  retries, acceptance handoff, and the human decision on Chapter 6 limitations;
 - `afk_planning.py` owns unattended Chapter 3–4 routing after the human
   definition approval;
 - `afk_delivery.py` owns unattended Chapter 5–8 routing for one leaf;
@@ -43,11 +43,23 @@ passing Chapter 6 and 7 evidence, and the human accepts the complete feature
 once, on its pull request to `main`, whenever the package profile, its factors,
 or any leaf requires acceptance. Leaf mode keeps one acceptance per leaf.
 
+The Chapter 6 receipt holds only Chapter 6 evidence. The evidence contract also
+requires `documentation_review` and `human_acceptance`, but later gates own
+them: the Chapter 7 receipt and the recorded human acceptance. Do not record
+either in the Chapter 6 receipt.
+
 Chapter 6 confidence is categorical rather than a percentage. Complete,
 independent, same-anchor evidence is `high/pass`. Justified not-applicable
 evidence or a declared limitation is `medium/escalate` and requires an explicit
 human decision. Missing, failed, skipped, malformed, non-independent, or
 wrong-anchor evidence is `low/block`. An agent cannot waive either outcome.
+
+The human records the decision on an escalation with `/accept-limitations`. It
+writes `ISSUE-<number>-limitations.json`, which names the exact limitations,
+the receipt digest, the review anchor, the human, and the reason. It is valid
+only for that receipt and that code, and it never covers `low/block`. The
+assessment stays `medium/escalate`. The delivery runner trusts a decision only
+on the pushed leaf branch, and blocks a chapter whose session changed one.
 
 A `risk:low` or `risk:medium` label permits an acceptance waiver only when the
 approved profile and factors also make human acceptance unnecessary. Security, privacy,

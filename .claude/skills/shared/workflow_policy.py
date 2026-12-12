@@ -224,6 +224,18 @@ def evidence_contract(profile: str, factors: list[str] | tuple[str, ...] | set[s
     )
 
 
+# Evidence that a later chapter produces and gates: the Chapter 7 receipt (assess_documentation.py)
+# and the recorded human acceptance (flow.py accept). The Chapter 6 receipt cannot hold it, because
+# neither exists yet and the Chapter 7 documentation changes the tree that Chapter 6 verified.
+LATER_CHAPTER_EVIDENCE = frozenset({"documentation_review", "human_acceptance"})
+
+
+def verification_evidence(profile: str, factors: list[str] | tuple[str, ...] | set[str] = ()) -> tuple[str, ...]:
+    """Return the evidence that the Chapter 6 receipt must hold for a profile and its factors."""
+    contract = evidence_contract(profile, factors)
+    return tuple(name for name, needed in contract.__dict__.items() if needed and name not in LATER_CHAPTER_EVIDENCE)
+
+
 def evidence_gaps(required: EvidenceContract, declared: Mapping[str, bool]) -> tuple[str, ...]:
     """Return required evidence fields that are absent or declared false."""
     return tuple(name for name, needed in required.__dict__.items() if needed and declared.get(name) is not True)

@@ -192,10 +192,41 @@ Chapter 6 also writes `ISSUE-<number>-ch06.json` and
 `ISSUE-<number>-ch06-assessment.json` under `docs/product/traceability/`. The
 assessment checks the approved profile, current policy, verifier independence,
 candidate tree, required evidence, commands, artifacts, exceptions, and
-limitations. Only `high/pass` continues unattended. `medium/escalate` stops for
-an explicit human decision, while `low/block` stops for correction. A numeric
+limitations. It does not ask for the documentation review or the human
+acceptance, because Chapter 7 and the acceptance gate check them later.
+Only `high/pass` continues unattended. `medium/escalate` stops for
+an explicit human decision (see Accept limitations), while `low/block` stops
+for correction. A numeric
 confidence percentage is deliberately not used because the evidence categories
 are gates, not interchangeable weighted signals.
+
+### Accept limitations
+
+A leaf can pass every check and still declare a limitation, for example a
+check that does not apply. The runner then commits the verified work to the
+leaf branch, pushes it without a pull request, moves the leaf to `Blocked`,
+and lists the limitations in a comment on the issue.
+
+- **To accept them**, run `/accept-limitations <issue> <reason>` in Claude Code.
+  It shows each limitation and, after your confirmation, adds
+  `ISSUE-<number>-limitations.json` to the leaf branch. Your checkout does not
+  change. Then re-run the delivery. It continues at Chapter 7 and does not
+  repeat Chapters 5 and 6.
+- **To reject them**, delete the leaf branch, fix the cause, and re-run the
+  delivery. It starts at Chapter 5.
+
+If you re-run the delivery without a decision, it stops again immediately and
+uses no Claude session. The decision applies only to the listed limitations,
+the exact evidence receipt, and the exact code. If one of them changes, the
+decision is not valid. Only the pushed leaf branch counts, and the runner
+blocks a chapter whose agents added or changed a decision file. The record
+contains your Git user name and your reason, and the repository keeps it.
+
+The runner cannot verify who pushed the decision. Anyone with write access to
+the repository can push a file to the leaf branch, the same as for the other
+evidence files.
+
+### Documentation and acceptance evidence
 
 Chapter 7 writes `ISSUE-<number>-ch07.json` and
 `ISSUE-<number>-ch07-assessment.json` in the same directory. The runner
@@ -332,6 +363,7 @@ the real Project status, so you do not move the card back by hand.
 | Stop | Class | What happens |
 | --- | --- | --- |
 | Usage limit, rate limit, overload, API or network error, session without result | `transient` | The hourly label-wave run starts the delivery again after `ELIMS_RETRY_AFTER_MINUTES` (default 60), at most three times in a row. |
+| Verified, with limitations to accept | `escalated` | Needs you: run `/accept-limitations <issue> <reason>`, then re-run the delivery. |
 | All turns used | `max-turns` | Needs you: split the leaf or raise `--max-turns`. |
 | Chapter verdict `*-blocked`, evidence invalid, other session error | `blocked`, `error` | Needs you: read the comment and the chapter report artifact. |
 

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -51,6 +53,43 @@ def valid_human_acceptance(receipt: Any, issue: int, commit: str) -> tuple[bool,
     ):
         return False, "every required human scenario must have an explicit pass"
     return True, ""
+
+
+def receipt_digest(receipt: dict[str, Any]) -> str:
+    """Return the SHA-256 digest of a receipt's content, independent of its formatting."""
+    return hashlib.sha256(json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def limitation_decision(
+    issue: int, receipt: dict[str, Any], escalations: Sequence[str], by: str, reason: str, date: str
+) -> dict[str, Any]:
+    """Return the record of a human decision that accepts exactly ``escalations`` of one Chapter 6 receipt."""
+    return {
+        "policy_version": POLICY_VERSION,
+        "source": "human-supplied",
+        "issue": issue,
+        "review_anchor": receipt.get("review_anchor"),
+        "receipt_sha256": receipt_digest(receipt),
+        "accepted": list(escalations),
+        "accepted_by": by.strip(),
+        "accepted_at": date,
+        "reason": reason.strip(),
+    }
+
+
+def limitation_decision_problem(
+    decision: Any, issue: int, receipt: dict[str, Any], escalations: Sequence[str]
+) -> str | None:
+    """Return why ``decision`` does not accept exactly these escalations of this receipt, or ``None``."""
+    if not isinstance(decision, dict):
+        return "the limitation decision is missing or malformed"
+    if any(not _text(decision.get(name)) for name in ("accepted_by", "accepted_at", "reason")):
+        return "the limitation decision needs a human name, a date, and a reason"
+    expected = limitation_decision(
+        issue, receipt, escalations, decision["accepted_by"], decision["reason"], decision["accepted_at"]
+    )
+    different = sorted(name for name, value in expected.items() if decision.get(name) != value)
+    return f"the limitation decision does not match: {', '.join(different)}" if different else None
 
 
 def assess(data: dict[str, Any]) -> MergeReadiness:

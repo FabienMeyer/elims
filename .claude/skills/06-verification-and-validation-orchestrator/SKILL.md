@@ -30,6 +30,9 @@ Require the policy version and approved workflow profile. Use
 receipt requested by the caller, then run
 `${CLAUDE_SKILL_DIR}/../shared/scripts/assess_verification.py` with the approved
 profile and exact review-anchor tree. Missing or malformed receipts fail closed.
+The receipt holds only the items that `assess_verification.py` returns as
+`required_evidence`. Do not record `documentation_review` or
+`human_acceptance`: Chapters 7 and 8 own their gates.
 
 ## GitHub operations
 
@@ -67,9 +70,12 @@ plan these steps and record the plan, but do not apply them.
    identities, applicable change factors, limitations, and every justified
    `not-applicable` result in the evidence receipt.
 8. Accept `high/pass`. Treat `low/block` as
-   `verification-and-validation-blocked`. Treat `medium/escalate` as blocked
-   pending one explicit human decision; report each escalation reason and do
-   not silently convert it to a pass.
+   `verification-and-validation-blocked`. When the assessment is
+   `medium/escalate`, both passes succeeded, and nothing else stops the
+   chapter, return `verification-and-validation-escalated` and report each
+   escalation reason. The runner saves the work and a human decides; never
+   convert an escalation to a pass, drop a limitation to avoid it, or write an
+   `ISSUE-<number>-limitations.json` file.
 9. After Chapter 6 passes, commit and push the work branch only with explicit
    authorization. Confirm that the pushed head commit has the same review
    anchor as both passes (`review_anchor.py --head <commit>`). Then plan or open
@@ -88,7 +94,10 @@ circuit breaker, to every correction route.
 Return `verified-and-agent-validated` only when `/technical-verifier` returns
 `pass` and `/system-validator` returns `pass` or justified `not-applicable` for
 the same final diff and review anchor, and every required security and
-electronics verification returns `pass`. Report the anchor, commands, scenario
+electronics verification returns `pass`, and the assessment is `high/pass`.
+Return `verification-and-validation-escalated` when the same conditions hold
+but the assessment is `medium/escalate`. Return
+`verification-and-validation-blocked` in every other case. Report the anchor, commands, scenario
 evidence, defects and resolutions, traceability, draft pull-request state,
 Project state, skipped checks, limitations, residual risks, receipt path,
 confidence, and assessment action.
