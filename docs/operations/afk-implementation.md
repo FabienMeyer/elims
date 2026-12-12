@@ -200,7 +200,7 @@ for correction. A numeric
 confidence percentage is deliberately not used because the evidence categories
 are gates, not interchangeable weighted signals.
 
-#### Accept limitations
+### Accept limitations
 
 A leaf can pass every check and still declare a limitation, for example a
 check that does not apply. The runner then commits the verified work to the
@@ -226,7 +226,7 @@ The runner cannot verify who pushed the decision. Anyone with write access to
 the repository can push a file to the leaf branch, the same as for the other
 evidence files.
 
-#### Documentation evidence
+### Documentation and acceptance evidence
 
 Chapter 7 writes `ISSUE-<number>-ch07.json` and
 `ISSUE-<number>-ch07-assessment.json` in the same directory. The runner
