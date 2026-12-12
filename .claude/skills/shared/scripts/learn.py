@@ -31,6 +31,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from session_stream import authored_strings
+
 LEARNING = Path(".claude/learning")
 BLOCK = re.compile(r"```elims-observation[^\n]*\n(.*?)```", re.DOTALL)
 PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -78,17 +82,6 @@ def parse(raw: Any, source: str = "") -> Observation | None:
     )
 
 
-def strings(value: Any) -> Iterable[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from strings(item)
-
-
 def extract(text: str) -> list[Observation]:
     found: list[Observation] = []
     for block in BLOCK.findall(text):
@@ -103,17 +96,15 @@ def extract(text: str) -> list[Observation]:
 
 
 def extract_stream(stream: str) -> list[Observation]:
-    """Return the observations in a ``stream-json`` session log, subagent reports included."""
+    """Return the observations in a ``stream-json`` session log, subagent reports included.
+
+    The output of non-agent tools is skipped, so a template block in a rule file that an agent read
+    does not count (``session_stream``).
+    """
     found: list[Observation] = []
-    for line in stream.splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            found.extend(extract(line))
-            continue
-        for text in strings(event):
-            if "elims-observation" in text:
-                found.extend(extract(text))
+    for text in authored_strings(stream):
+        if "elims-observation" in text:
+            found.extend(extract(text))
     return found
 
 

@@ -6,8 +6,10 @@ are equal. A working tree and a commit that contain the same files produce the
 same tree identifier, so the anchor survives committing the change.
 
 Paths in ``EXCLUDED_PATHS`` are left out of every anchor. They hold delivery
-evidence, such as the traceability matrix, that records anchors. Including
-them would make recording an anchor change the anchor.
+evidence that the runner or the agents record after a review: the traceability
+matrix, which records anchors, and the learning observations, which the
+delivery runner commits after each chapter. Including them would make
+recording that evidence change the anchor.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-EXCLUDED_PATHS = ("docs/product/traceability",)
+EXCLUDED_PATHS = ("docs/product/traceability", ".claude/learning/observations")
 
 
 def git(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None) -> str:

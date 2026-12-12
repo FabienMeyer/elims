@@ -17,10 +17,12 @@ does not ignore. The second anchors a commit. The result has three fields:
 equal. A working tree and a commit that contain the same files have the same
 `tree`, so committing the change does not alter the anchor.
 
-The anchor excludes `docs/product/traceability/`. The traceability matrix in
-that directory records anchors and phase evidence, so a change to it does not
-alter an anchor. A review, verification, or validation pass therefore does
-not cover the matrix content.
+The anchor excludes `docs/product/traceability/` and
+`.claude/learning/observations/`. The traceability matrix records anchors and
+phase evidence, and the delivery runner commits the learning observations of
+each chapter after its review. A change to either does not alter an anchor. A
+review, verification, or validation pass therefore does not cover their
+content.
 
 ## Red state
 

@@ -116,6 +116,46 @@
     ]
   },
   {
+    "id": "follow-up-denied-hazard-in-reason-is-fine",
+    "follow_ups": [
+      {
+        "title": "Transaction used after the block exits is not rejected explicitly",
+        "type": "maintenance",
+        "finding": "After __aexit__ the Transaction object accepts execute calls. These fail as a generic RecordDatabaseFailure with no code.",
+        "why_not_blocking": "It stores nothing and leaks nothing. It is a usability gap only."
+      }
+    ],
+    "expected": []
+  },
+  {
+    "id": "follow-up-hazard-in-reason-is-required",
+    "follow_ups": [
+      {
+        "title": "Mask the token in debug output",
+        "type": "maintenance",
+        "finding": "The debug log prints the request headers.",
+        "why_not_blocking": "It leaks the token only in debug builds."
+      }
+    ],
+    "expected": [
+      "required-finding-deferred"
+    ]
+  },
+  {
+    "id": "follow-up-negated-hazard-in-finding-is-required",
+    "follow_ups": [
+      {
+        "title": "Retry the save",
+        "type": "bug",
+        "finding": "The retry does not prevent data loss when the connection drops.",
+        "why_not_blocking": "No data loss in the tested paths."
+      }
+    ],
+    "expected": [
+      "required-finding-deferred"
+    ]
+  },
+  {
     "id": "five-rounds-allowed",
     "rounds": 5,
     "expected": []

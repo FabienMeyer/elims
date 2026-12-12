@@ -115,6 +115,20 @@ def test_committed_traceability_matrix_keeps_the_anchor(
     assert anchor(monkeypatch, capsys, "--base", base, "--head", "HEAD")["tree"] == reviewed["tree"]
 
 
+def test_committed_learning_observations_keep_the_anchor(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = git(repo, "rev-parse", "HEAD")
+    (repo / "a.txt").write_text("implementation\n", encoding="utf-8")
+    reviewed = anchor(monkeypatch, capsys, "--base", base)
+    observations = repo / ".claude" / "learning" / "observations" / "ISSUE-001.jsonl"
+    observations.parent.mkdir(parents=True)
+    observations.write_text('{"pattern": "x", "lesson": "y"}\n', encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "--quiet", "-m", "change with observations")
+    assert anchor(monkeypatch, capsys, "--base", base, "--head", "HEAD")["tree"] == reviewed["tree"]
+
+
 def test_code_change_still_changes_the_anchor_when_a_matrix_exists(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

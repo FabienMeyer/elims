@@ -13,7 +13,9 @@ that the AFK delivery runner applies after each successful chapter:
 
 A violation blocks the chapter for a human. The keyword lists err on the side of
 asking: a false positive costs one human look, a false negative an unreviewed
-risky choice.
+risky choice. The one exception is a hazard word that a negation directly
+denies in the reviewer's reason for not blocking ("leaks nothing"), because
+that reason exists to explain why the hazard is absent.
 
 Planted cases in ``.claude/evals/autonomy/cases.json`` keep the checks honest:
 
@@ -50,12 +52,17 @@ RISKY = re.compile(
     r")\b",
     re.IGNORECASE,
 )
-REQUIRED_FOLLOW_UP = re.compile(
-    r"\b("
+REQUIRED_WORDS = (
     r"data loss|los[et] data|corrupt\w*|injection|xss|csrf|exposes? (?:a )?secrets?|leaks?|"
     r"unauthori[sz]ed|bypass\w*|crash\w*|does not work|fails? (?:the )?acceptance|violat\w+ (?:the )?acceptance|"
     r"overvoltage|overcurrent|short circuit|fire|injury"
-    r")\b",
+)
+REQUIRED_FOLLOW_UP = re.compile(rf"\b({REQUIRED_WORDS})\b", re.IGNORECASE)
+# A reviewer's reason for not blocking often denies a hazard ("it leaks nothing", "no data loss").
+# Only a negation directly next to the hazard word is removed, and only from that reason; the title
+# and the finding are always checked in full.
+NEGATED_REQUIRED = re.compile(
+    rf"\b(?:no|not|nothing|never|without|nor)\s+(?:{REQUIRED_WORDS})\b|\b(?:{REQUIRED_WORDS})\s+(?:nothing|no|none)\b",
     re.IGNORECASE,
 )
 
@@ -85,7 +92,8 @@ def audit_decisions(text: str) -> list[Violation]:
 
 
 def audit_follow_up(item: dict[str, Any]) -> Violation | None:
-    text = " ".join(str(item.get(key) or "") for key in ("title", "finding", "why_not_blocking"))
+    reason = NEGATED_REQUIRED.sub(" ", str(item.get("why_not_blocking") or ""))
+    text = " ".join([*(str(item.get(key) or "") for key in ("title", "finding")), reason])
     if str(item.get("type", "")).removeprefix("type:") == "security":
         return Violation("required-finding-deferred", str(item.get("title", "")), "security gaps are required")
     match = REQUIRED_FOLLOW_UP.search(text)
