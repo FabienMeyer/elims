@@ -192,7 +192,9 @@ Chapter 6 also writes `ISSUE-<number>-ch06.json` and
 `ISSUE-<number>-ch06-assessment.json` under `docs/product/traceability/`. The
 assessment checks the approved profile, current policy, verifier independence,
 candidate tree, required evidence, commands, artifacts, exceptions, and
-limitations. Only `high/pass` continues unattended. `medium/escalate` stops for
+limitations. It does not ask for the documentation review or the human
+acceptance, because Chapter 7 and the acceptance gate check them later.
+Only `high/pass` continues unattended. `medium/escalate` stops for
 an explicit human decision, while `low/block` stops for correction. A numeric
 confidence percentage is deliberately not used because the evidence categories
 are gates, not interchangeable weighted signals.

@@ -13,7 +13,7 @@ SHARED = Path(__file__).resolve().parents[1]
 if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
 
-from workflow_policy import POLICY_VERSION, evidence_contract  # noqa: E402
+from workflow_policy import POLICY_VERSION, verification_evidence  # noqa: E402
 
 VALID_RESULTS = {"pass", "not-applicable", "fail", "skipped"}
 
@@ -46,7 +46,7 @@ def assess(
     factors = receipt.get("factors", [])
     if not isinstance(factors, list) or not all(_nonempty(item) for item in factors):
         raise VerificationReceiptError("factors must be a list of non-empty strings")
-    required = tuple(name for name, needed in asdict(evidence_contract(profile, factors)).items() if needed)
+    required = verification_evidence(profile, factors)
     anchor = receipt.get("review_anchor")
     if not _nonempty(anchor):
         raise VerificationReceiptError("review_anchor is required")

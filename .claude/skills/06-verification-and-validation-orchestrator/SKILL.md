@@ -30,6 +30,9 @@ Require the policy version and approved workflow profile. Use
 receipt requested by the caller, then run
 `${CLAUDE_SKILL_DIR}/../shared/scripts/assess_verification.py` with the approved
 profile and exact review-anchor tree. Missing or malformed receipts fail closed.
+The receipt holds only the items that `assess_verification.py` returns as
+`required_evidence`. Do not record `documentation_review` or
+`human_acceptance`: Chapters 7 and 8 own their gates.
 
 ## GitHub operations
 
