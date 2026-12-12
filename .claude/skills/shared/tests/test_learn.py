@@ -43,6 +43,21 @@ def test_extract_stream_reads_reviewer_blocks() -> None:
     assert [item.pattern for item in found] == ["frontend-missing-error-state"]
 
 
+def test_extract_stream_ignores_a_template_that_an_agent_printed() -> None:
+    printed = f"```elims-observation\n{json.dumps(observation())}\n```"
+    stream = "\n".join(
+        json.dumps(event)
+        for event in (
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash"}]}},
+            {
+                "type": "user",
+                "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": printed}]},
+            },
+        )
+    )
+    assert learn.extract_stream(stream) == []
+
+
 def test_record_appends_new_lines_only(tmp_path: Path) -> None:
     item = learn.parse(observation())
     assert item is not None

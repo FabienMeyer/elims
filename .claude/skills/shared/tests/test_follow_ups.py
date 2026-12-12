@@ -52,6 +52,25 @@ def test_extract_stream_finds_subagent_reports() -> None:
     assert [item.title for item in items] == ["Cache the instrument list"]
 
 
+def test_extract_stream_ignores_a_template_that_an_agent_printed() -> None:
+    template = {**ITEM, "title": "Short imperative title"}
+    printed = f"```elims-follow-up\n{json.dumps(template)}\n```"
+    stream = "\n".join(
+        json.dumps(event)
+        for event in (
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash"}]}},
+            {
+                "type": "user",
+                "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": printed}]},
+                "tool_use_result": {"stdout": printed},
+            },
+            {"type": "result", "result": REPORT},
+        )
+    )
+    items = fu.unique(fu.extract_stream(stream), "#12")
+    assert [item.title for item in items] == ["Cache the instrument list"]
+
+
 def test_unknown_type_falls_back_to_maintenance() -> None:
     item = fu.parse_item({**ITEM, "type": "style"})
     assert item is not None and item.type == "maintenance"

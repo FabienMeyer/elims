@@ -32,6 +32,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from session_stream import authored_strings
+
 FOLLOW_UP_LABEL = "follow-up"
 TYPES = frozenset({"bug", "refactor", "maintenance", "documentation", "security", "performance", "migration"})
 BLOCK = re.compile(r"```elims-follow-up[^\n]*\n(.*?)```", re.DOTALL)
@@ -119,29 +123,16 @@ def extract(text: str) -> list[FollowUp]:
     return items
 
 
-def strings(value: Any) -> Iterable[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from strings(item)
-
-
 def extract_stream(stream: str) -> list[FollowUp]:
-    """Return the follow-ups in a ``stream-json`` session log, subagent reports included."""
+    """Return the follow-ups in a ``stream-json`` session log, subagent reports included.
+
+    The output of non-agent tools is skipped, so a template block in a rule file that an agent read
+    does not count (``session_stream``).
+    """
     items: list[FollowUp] = []
-    for line in stream.splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            items.extend(extract(line))
-            continue
-        for text in strings(event):
-            if "elims-follow-up" in text:
-                items.extend(extract(text))
+    for text in authored_strings(stream):
+        if "elims-follow-up" in text:
+            items.extend(extract(text))
     return items
 
 
