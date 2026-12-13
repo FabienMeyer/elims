@@ -607,6 +607,8 @@ Items 16 and 17 change the first two:
 
 On 2026-12-07, after the sixth review, Fabien Meyer confirmed these items:
 
+<!-- markdownlint-disable MD029 -->
+
 16. **Library error text in development (B-2).** A process removes the error
     text of libraries only when it is not in `development` or `test`.
     Credentials and personal data stay forbidden in all environments (LR-17b).
@@ -616,6 +618,8 @@ On 2026-12-07, after the sixth review, Fabien Meyer confirmed these items:
     the rules for failed processes, these rules move to the sibling PRD "Safe,
     structured production logs". Plain-text output of failed processes is then
     an accepted risk until that delivery.
+
+<!-- markdownlint-enable MD029 -->
 
 A prototype of the failure cases on 2026-12-07 found three details. They are not
 separate owner decisions. The definition approval confirms them:

@@ -721,12 +721,14 @@ None. On 2026-12-07, the owner confirmed:
 ## Agent decisions
 
 [AGENT-DECISION] D-1: Which leaf changes the host module of `elims-utils` for the capture point (third issue review, R-1)
+
 - Options: ISSUE-001 builds the capture point; ISSUE-010 builds it and ISSUE-005 waits for ISSUE-010.
 - Choice: ISSUE-010 builds it, and ISSUE-005 depends on ISSUE-010.
 - Reason: the issue reviewer recommends it, and the runtime check is then active when ISSUE-005, ISSUE-006, and ISSUE-007 add their failure tests.
 - Reversal: change one dependency and one resource entry before publication.
 
 [AGENT-DECISION] D-2: Does ISSUE-010 change `backend/tests/test_security.py` (third issue review)
+
 - Options: ISSUE-010 changes the file; ISSUE-010 only runs the existing test.
 - Choice: ISSUE-010 only runs the existing test.
 - Reason: the query-string test already exists. ISSUE-001 updates it for the new pipeline, and ISSUE-002 updates it for the rename. ISSUE-002 depends on ISSUE-001.
