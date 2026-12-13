@@ -47,7 +47,7 @@ jobs:
             echo "A lessons pull request is still open. Merge or close it first."
             exit 0
           fi
-          uv run --no-project --python 3.13 python .claude/skills/shared/scripts/learn.py \
+          uv run --no-project --python 3.13 python .claude/skills/elims-factory/skills/shared/scripts/learn.py \
             --write --pr-body artifacts/lessons-pr.md
           if git diff --quiet -- .claude/learning/lessons.md; then
             echo "No new lessons."

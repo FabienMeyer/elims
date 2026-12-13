@@ -12,7 +12,7 @@ name: ELIMS main guard
 #    repository allows it), reopen the leaf, move it to `Blocked`, and explain
 #    why on the leaf. Any other failing commit gets a `type:bug` issue instead.
 # When the rerun passes, the failure was flaky: open a `follow-up` issue that
-# names the failed jobs (see .claude/skills/shared/rules/flaky-tests.md).
+# names the failed jobs (see .claude/skills/elims-factory/skills/shared/rules/flaky-tests.md).
 #
 # Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml), so that the
 # revert pull request starts CI.
@@ -95,7 +95,7 @@ jobs:
           body="CI on main failed in the first attempt of $RUN_URL ($SHA) and passed on the rerun.
           Failed jobs: $failed.
 
-          Quarantine or fix the flaky test (see \`.claude/skills/shared/rules/flaky-tests.md\`).
+          Quarantine or fix the flaky test (see \`.claude/skills/elims-factory/skills/shared/rules/flaky-tests.md\`).
           Not authorized for implementation: triage it first."
           GH_TOKEN="$AUTOMATION_TOKEN" gh issue create --repo "$REPOSITORY" --title "$title" \
             --label follow-up --label type:maintenance --body "$body" ||
@@ -147,7 +147,7 @@ jobs:
             "The automatic merge of #$pr broke CI on main ($RUN_URL, failed after one rerun). The main guard opened $new to revert it and moved this leaf to \`Blocked\`. Fix the cause, then add \`rdy-to-implement\` again."
           gh issue edit "$issue" --repo "$REPOSITORY" --remove-label rdy-to-implement || true
           url="https://github.com/$REPOSITORY/issues/$issue"
-          project=(.claude/skills/06-verification-and-validation-orchestrator/scripts/github_project.py --owner "$OWNER" --project "$PROJECT" --url "$url")
+          project=(.claude/skills/elims-factory/skills/06-verification-and-validation-orchestrator/scripts/github_project.py --owner "$OWNER" --project "$PROJECT" --url "$url")
           current="$(uv run --no-project --python 3.13 python "${project[@]}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("current") or "")')"
           [ -z "$current" ] || [ "$current" = "Blocked" ] ||
             uv run --no-project --python 3.13 python "${project[@]}" --to Blocked --from-status "$current" --apply

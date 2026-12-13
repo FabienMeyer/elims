@@ -67,7 +67,7 @@ The launcher explicitly prohibits merging, pushing, deploying, publishing, chang
 
 The project settings file `.claude/settings.json` registers a `PreToolUse`
 hook. Before Claude Code runs a Bash or PowerShell command, the hook
-`.claude/skills/shared/hooks/guard_gated_mutations.py` examines the command.
+`.claude/skills/elims-factory/skills/shared/hooks/guard_gated_mutations.py` examines the command.
 The hook applies to the main session and to every subagent that a skill
 starts.
 
@@ -112,7 +112,7 @@ ruleset.
 
 ### Change the hook
 
-The tests in `.claude/skills/shared/tests/test_guard_gated_mutations.py`
+The tests in `.claude/skills/elims-factory/skills/shared/tests/test_guard_gated_mutations.py`
 define the expected result for each command. Add a test case before you
 change the command lists. To review or disable hooks in a session, open
 `/hooks` in Claude Code.
@@ -156,7 +156,7 @@ git update-ref -d refs/elims/red/<leaf identifier>
 
 ## AFK delivery: Chapters 5 to 8 in one run
 
-`.claude/skills/shared/scripts/afk_delivery.py` takes one labelled leaf from
+`.claude/skills/elims-factory/skills/shared/scripts/afk_delivery.py` takes one labelled leaf from
 Chapter 5 to the human gate. It resolves the approved plan, PRD,
 specification, architecture result, risk, and branch from the issue number,
 then starts each chapter orchestrator in its own headless Claude Code session:
@@ -171,8 +171,8 @@ The runner continues only when a chapter returns its success verdict. On any
 other verdict it stops and moves the issue to `Blocked`.
 
 ```powershell
-uv run python .claude/skills/shared/scripts/afk_delivery.py --issue 42 --dry-run
-uv run python .claude/skills/shared/scripts/afk_delivery.py --issue 42 --publish
+uv run python .claude/skills/elims-factory/skills/shared/scripts/afk_delivery.py --issue 42 --dry-run
+uv run python .claude/skills/elims-factory/skills/shared/scripts/afk_delivery.py --issue 42 --publish
 ```
 
 | Option | Purpose |
@@ -264,7 +264,7 @@ interrupted attempts before the runner blocks further execution.
 After resolving the reported cause, a human records that decision explicitly:
 
 ```powershell
-py .claude/skills/shared/scripts/run_manifest.py resolve `
+py .claude/skills/elims-factory/skills/shared/scripts/run_manifest.py resolve `
   --directory artifacts/afk-delivery/<issue-number> `
   --by "Release owner" `
   --reason "Reviewed the blocker and corrected its external dependency"
@@ -299,7 +299,7 @@ fix, a merge conflict of the integration branch, or the feature acceptance.
 
 ### Planning autopilot
 
-`.claude/skills/shared/scripts/afk_planning.py` plans every approved package
+`.claude/skills/elims-factory/skills/shared/scripts/afk_planning.py` plans every approved package
 whose plan is not published. It works on `chore/no-issue-plan-<prd>` and keeps
 each stage in a commit there, so an interrupted run continues from the last
 stage:
@@ -326,8 +326,8 @@ repository; applying `rdy-to-implement` to an issue, chained commands, wrapped
 shells, merges, and pushes keep their normal result.
 
 ```powershell
-uv run python .claude/skills/shared/scripts/afk_planning.py --dry-run
-uv run python .claude/skills/shared/scripts/flow.py approve-plan <plan> # plan only; --apply is the runner's
+uv run python .claude/skills/elims-factory/skills/shared/scripts/afk_planning.py --dry-run
+uv run python .claude/skills/elims-factory/skills/shared/scripts/flow.py approve-plan <plan> # plan only; --apply is the runner's
 ```
 
 ### Feature mode
@@ -387,7 +387,7 @@ The Claude plan is fixed, so the workflows spread it over time.
 
 `ELIMS main guard` watches CI on `main`. A failure is rerun once. If the rerun
 passes, the failure was flaky and becomes a `follow-up` issue
-(`.claude/skills/shared/rules/flaky-tests.md`). If it fails again and the commit
+(`.claude/skills/elims-factory/skills/shared/rules/flaky-tests.md`). If it fails again and the commit
 came from an automatic merge, the guard opens a revert pull request
 (auto-merged when the repository allows it), reopens the leaf, removes
 `rdy-to-implement`, and moves it to `Blocked` with an explanation. Any other
@@ -413,7 +413,7 @@ blocking verdicts, follow-ups, and lessons.
 ## Hardware acceptance
 
 For a hardware leaf, the E2E test author prepares a bench record from
-`.claude/skills/shared/templates/hardware-bench-acceptance-template.md`: unit,
+`.claude/skills/elims-factory/skills/shared/templates/hardware-bench-acceptance-template.md`: unit,
 calibrated equipment, safety precautions, rail limits, and one row per
 scenario. The human fills in every measured value and signs; the result
 recorder blocks an incomplete record.
@@ -427,7 +427,7 @@ contradicts an accepted decision or lowers a gate, and anything costly to
 reverse. They decide the rest with the recommended choice (repository precedent
 first, then a workflow lesson, then the smallest reversible option) and record
 it as `[AGENT-DECISION]`
-(`.claude/skills/shared/rules/autonomous-decisions.md`). This applies to the
+(`.claude/skills/elims-factory/skills/shared/rules/autonomous-decisions.md`). This applies to the
 PRD, the specification, the ADR or no-ADR assessment, the issue plan, and
 implementation. The consolidated definition approval lists every agent
 decision; an override is recorded and teaches the workflow.
@@ -450,7 +450,7 @@ session.
 
 A chapter passes when the approved behavior works and the safety floor holds.
 Reviewers classify each finding as required, follow-up, or optional
-(`.claude/skills/shared/rules/review-convergence.md`). Only required findings
+(`.claude/skills/elims-factory/skills/shared/rules/review-convergence.md`). Only required findings
 start a correction cycle. On a second correction pass, a remaining finding that
 is not a failure of approved behavior or a safety-floor gap becomes a follow-up.
 
@@ -464,8 +464,8 @@ other idea.
 In an interactive run, preview and open the follow-ups of a review report:
 
 ```powershell
-uv run python .claude/skills/shared/scripts/follow_ups.py --from <report> --repo FabienMeyer/elims --source <issue>
-uv run python .claude/skills/shared/scripts/follow_ups.py --from <report> --repo FabienMeyer/elims --source <issue> --apply
+uv run python .claude/skills/elims-factory/skills/shared/scripts/follow_ups.py --from <report> --repo FabienMeyer/elims --source <issue>
+uv run python .claude/skills/elims-factory/skills/shared/scripts/follow_ups.py --from <report> --repo FabienMeyer/elims --source <issue> --apply
 ```
 
 ## Workflows
@@ -522,7 +522,7 @@ prompts for the value and keeps it out of the shell history.
 | Feature acceptance (unless the policy permits the waiver) | `/acceptance-result-recorder`, then `/accept <feature pull request>` | One acceptance per leaf and the manual merge |
 
 `/next` prints the pending gate or the exact next command with resolved paths.
-`/status` shows the full report of `.claude/skills/shared/scripts/status.py`, the
+`/status` shows the full report of `.claude/skills/elims-factory/skills/shared/scripts/status.py`, the
 same report as the pinned **ELIMS status** issue. Mark an open question in a
 draft or proposed artifact with a trailing `?`, `[OPEN]`, or `TBD` so that the
 report lists it.

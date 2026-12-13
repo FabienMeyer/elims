@@ -1,0 +1,14 @@
+{
+  "name": "elims",
+  "description": "Claude Code plugins that live in the ELIMS monorepo",
+  "owner": {
+    "name": "FabienMeyer"
+  },
+  "plugins": [
+    {
+      "name": "elims-factory",
+      "source": "./.claude/skills/elims-factory",
+      "description": "The ELIMS software factory: gated delivery skills, commands, hooks, runner scripts, and stack reviewers"
+    }
+  ]
+}

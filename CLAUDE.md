@@ -15,7 +15,11 @@ sources for commands and required checks.
 
 ## Software factory
 
-Use the delivery skills in `.claude/skills/` for product changes. Start a new
+The factory is the `elims-factory` Claude Code plugin in `.claude/skills/elims-factory/`
+(see its `README.md`). It loads after workspace trust; headless runner sessions load it
+with `--plugin-dir`. The gate and MCP guard hooks stay in `.claude/settings.json`.
+
+Use the delivery skills in `.claude/skills/elims-factory/skills/` for product changes. Start a new
 or materially changed product behavior with `/idea-shaper`. Follow the skill
 handoffs and approval gates in order. Do not bypass human approval, independent
 review, issue-label, verification, documentation, or acceptance gates.
@@ -39,18 +43,18 @@ destructive data, hardware, deployment, user interface).
 
 Ask the human only for risky decisions; decide the others with the
 recommended choice and record them as `[AGENT-DECISION]`
-(`.claude/skills/shared/rules/autonomous-decisions.md`). Read and apply
+(`.claude/skills/elims-factory/skills/shared/rules/autonomous-decisions.md`). Read and apply
 `.claude/learning/lessons.md` before shaping, implementing, or reviewing.
 Check library APIs against the installed version (`.venv`, `frontend/node_modules`).
-Use MCP servers only as `.claude/skills/shared/rules/mcp-servers.md` allows;
+Use MCP servers only as `.claude/skills/elims-factory/skills/shared/rules/mcp-servers.md` allows;
 Playwright MCP may only open the local app.
 
 Reviews aim for good enough: only required findings start a correction cycle,
 for at most five rounds.
 Non-blocking findings go in `elims-follow-up` blocks and become `follow-up`
-GitHub issues (`.claude/skills/shared/rules/review-convergence.md`). Inside a
+GitHub issues (`.claude/skills/elims-factory/skills/shared/rules/review-convergence.md`). Inside a
 runner session, write only the artifacts of the skill. A test that passes on an
-unchanged rerun is flaky (`.claude/skills/shared/rules/flaky-tests.md`), not a
+unchanged rerun is flaky (`.claude/skills/elims-factory/skills/shared/rules/flaky-tests.md`), not a
 finding.
 
 When an approved definition reaches `main`, the `ELIMS planning` workflow
@@ -63,7 +67,7 @@ answers there. The `ELIMS label waves` workflow then labels one leaf at a time
 reason.
 
 After a leaf receives `rdy-to-implement`, the AFK delivery runner
-(`.claude/skills/shared/scripts/afk_delivery.py`, also started by the
+(`.claude/skills/elims-factory/skills/shared/scripts/afk_delivery.py`, also started by the
 `ELIMS delivery` workflow) runs Chapters 5 to 7 in fresh sessions. In feature
 mode (the default) the leaf merges into the plan's integration branch after CI,
 and when every leaf is merged the `ELIMS feature` workflow prepares one human
@@ -104,8 +108,8 @@ Run focused checks while developing and proportionate regression checks before
 reporting completion. The core Python checks are:
 
 ```powershell
-uv run ruff check backend packages scripts docs/hooks.py .claude/skills
-uv run ruff format --check backend packages scripts docs/hooks.py .claude/skills
+uv run ruff check backend packages scripts docs/hooks.py .claude/skills/elims-factory/skills
+uv run ruff format --check backend packages scripts docs/hooks.py .claude/skills/elims-factory/skills
 uv run mypy backend/app packages/elims-cli/src packages/elims-utils/src packages/elims-com/src packages/elims-database/src packages/elims-instruments/src
 uv run pytest --cov --cov-report=term-missing
 ```

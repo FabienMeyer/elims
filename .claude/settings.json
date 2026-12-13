@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "statusLine": {
     "type": "command",
-    "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/shared/hooks/elims_factory.py\" statusline",
+    "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/elims-factory/skills/shared/hooks/elims_factory.py\" statusline",
     "padding": 0
   },
   "hooks": {
@@ -12,7 +12,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/shared/hooks/guard_gated_mutations.py\"",
+            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/elims-factory/skills/shared/hooks/guard_gated_mutations.py\"",
             "shell": "bash",
             "timeout": 15,
             "onFailure": "block",
@@ -25,56 +25,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/shared/hooks/guard_mcp.py\"",
+            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/elims-factory/skills/shared/hooks/guard_mcp.py\"",
             "shell": "bash",
             "timeout": 15,
             "onFailure": "block",
             "statusMessage": "Checking the ELIMS MCP policy"
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Edit|MultiEdit|Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/shared/hooks/format_python.py\"",
-            "shell": "bash",
-            "timeout": 90,
-            "statusMessage": "Formatting Python with ruff"
-          },
-          {
-            "type": "command",
-            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/shared/hooks/format_frontend.py\"",
-            "shell": "bash",
-            "timeout": 90,
-            "statusMessage": "Formatting frontend with Biome"
-          }
-        ]
-      }
-    ],
-    "Notification": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/shared/hooks/notify_gate.py\"",
-            "shell": "bash",
-            "timeout": 15
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/shared/hooks/notify_gate.py\"",
-            "shell": "bash",
-            "timeout": 15
           }
         ]
       }
@@ -90,6 +45,7 @@
     }
   },
   "enabledPlugins": {
-    "kicad-happy@kicad-happy": true
+    "kicad-happy@kicad-happy": true,
+    "elims-factory@skills-dir": true
   }
 }

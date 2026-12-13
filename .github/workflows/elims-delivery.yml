@@ -103,7 +103,7 @@ jobs:
           ELIMS_AFK_MODEL_CH07: ${{ vars.ELIMS_AFK_MODEL_CH07 }}
           ELIMS_AFK_MODEL_CH08: ${{ vars.ELIMS_AFK_MODEL_CH08 }}
           ELIMS_NOTIFY: "0"
-        run: uv run python .claude/skills/shared/scripts/afk_delivery.py --issue "$ISSUE" --in-place --publish
+        run: uv run python .claude/skills/elims-factory/skills/shared/scripts/afk_delivery.py --issue "$ISSUE" --in-place --publish
 
       - name: Keep the chapter logs and reports
         if: always()

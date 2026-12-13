@@ -37,7 +37,7 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
-testpaths = ["backend/tests", "packages", ".claude/skills"]
+testpaths = ["backend/tests", "packages", ".claude/skills/elims-factory/skills"]
 addopts = "--import-mode=importlib"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
