@@ -29,5 +29,17 @@ and understand artifact lifecycle states. Browse the resulting artifacts under
 | [Workflow reference](operations/workflow-reference.md) | Chapters, gates, evidence, and merge conditions |
 | [AFK implementation](operations/afk-implementation.md) | Automated Chapters 5 through 7 |
 
-The `.claude/skills/` directory contains the executable agent workflow. The
+The `.claude/skills/sw-factory/skills/` directory contains the executable agent workflow. The
 documents here explain its artifact ownership, gates, and operational use.
+
+The workflow ships as the `sw-factory` Claude Code plugin. Interactive
+sessions in this repository load it as a skills-directory plugin after you
+accept the workspace trust dialog. The AFK runners pass `--plugin-dir`, because
+headless sessions do not load project plugins. The delivery-gate and MCP guard
+hooks stay registered in `.claude/settings.json`, so the gates hold even if the
+plugin does not load. The plugin also adds advisory helpers adapted from
+everything-claude-code: the `/stack-review` and `/build-fix` skills, the
+`backend-reviewer`, `frontend-reviewer`, and `build-error-resolver` agents, a
+hook that blocks edits to checker settings (`ELIMS_ALLOW_CONFIG_EDITS=1`
+allows them), and a frontend type check when Claude stops. These helpers never
+replace a delivery gate.

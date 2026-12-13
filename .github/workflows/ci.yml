@@ -49,7 +49,7 @@ jobs:
           match() { printf '%s\n' "$files" | grep -Eq "$1" && echo true || echo false; }
           all="$(match '^\.github/')"
           deps='^(pyproject\.toml|uv\.lock|\.python-version)$'
-          python="$(match "^(backend|packages|scripts|\.claude/skills)/|^docs/hooks\.py$|$deps")"
+          python="$(match "^(backend|packages|scripts|.claude/skills/sw-factory/skills)/|^docs/hooks\.py$|$deps")"
           packages="$(match "^packages/|$deps")"
           backend="$(match "^(backend|packages)/|$deps")"
           frontend="$(match '^frontend/')"
@@ -75,13 +75,13 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with: { version: "0.13.7", enable-cache: true }
       - run: uv sync --locked --only-group dev --only-group quality
-      - run: uv run --no-sync ruff check backend packages scripts docs/hooks.py .claude/skills
-      - run: uv run --no-sync ruff format --check backend packages scripts docs/hooks.py .claude/skills
-      - run: uv run --no-sync python .claude/skills/shared/scripts/validate_workflow.py
-      - run: uv run --no-sync python .claude/skills/shared/scripts/workflow_evals.py
-      - run: uv run --no-sync python .claude/skills/shared/scripts/delivery_evals.py
-      - run: uv run --no-sync python .claude/skills/shared/scripts/autonomy_audit.py --evals
-      - run: uv run --no-sync python .claude/skills/shared/scripts/audit_skills.py
+      - run: uv run --no-sync ruff check backend packages scripts docs/hooks.py .claude/skills/sw-factory/skills
+      - run: uv run --no-sync ruff format --check backend packages scripts docs/hooks.py .claude/skills/sw-factory/skills
+      - run: uv run --no-sync python .claude/skills/sw-factory/skills/shared/scripts/validate_workflow.py
+      - run: uv run --no-sync python .claude/skills/sw-factory/skills/shared/scripts/workflow_evals.py
+      - run: uv run --no-sync python .claude/skills/sw-factory/skills/shared/scripts/delivery_evals.py
+      - run: uv run --no-sync python .claude/skills/sw-factory/skills/shared/scripts/autonomy_audit.py --evals
+      - run: uv run --no-sync python .claude/skills/sw-factory/skills/shared/scripts/audit_skills.py
       - run: git ls-files -z -- '*.yml' '*.yaml' | xargs -0 uv run --no-sync yamllint
 
   infrastructure:

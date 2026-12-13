@@ -1,0 +1,14 @@
+{
+  "name": "elims",
+  "description": "Claude Code plugins that live in the ELIMS monorepo",
+  "owner": {
+    "name": "FabienMeyer"
+  },
+  "plugins": [
+    {
+      "name": "sw-factory",
+      "source": "./.claude/skills/sw-factory",
+      "description": "The ELIMS software factory: gated delivery skills, commands, hooks, runner scripts, and stack reviewers"
+    }
+  ]
+}

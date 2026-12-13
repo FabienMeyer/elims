@@ -93,7 +93,7 @@ jobs:
         run: |
           args=(--publish)
           if [ -n "$PRD" ]; then args+=(--prd "$PRD"); fi
-          uv run python .claude/skills/shared/scripts/afk_planning.py "${args[@]}"
+          uv run python .claude/skills/sw-factory/skills/shared/scripts/afk_planning.py "${args[@]}"
 
       - name: Keep the session logs and reports
         if: always()

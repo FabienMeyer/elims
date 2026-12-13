@@ -45,6 +45,6 @@ jobs:
           REPOSITORY: ${{ needs.config.outputs.repository }}
           DAYS: ${{ inputs.days || 7 }}
         run: |
-          uv run --no-project --python 3.13 python .claude/skills/shared/scripts/factory_report.py \
+          uv run --no-project --python 3.13 python .claude/skills/sw-factory/skills/shared/scripts/factory_report.py \
             --repo "$REPOSITORY" --days "$DAYS" --apply
           cat artifacts/factory-report.md >> "$GITHUB_STEP_SUMMARY"

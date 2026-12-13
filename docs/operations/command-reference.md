@@ -109,10 +109,10 @@ declares a breaking change with `!`.
 ## Python linting, formatting, and typing
 
 ```powershell
-uv run ruff check backend packages scripts docs/hooks.py .claude/skills
-uv run ruff check --fix backend packages scripts docs/hooks.py .claude/skills
-uv run ruff format --check backend packages scripts docs/hooks.py .claude/skills
-uv run ruff format backend packages scripts docs/hooks.py .claude/skills
+uv run ruff check backend packages scripts docs/hooks.py .claude/skills/sw-factory/skills
+uv run ruff check --fix backend packages scripts docs/hooks.py .claude/skills/sw-factory/skills
+uv run ruff format --check backend packages scripts docs/hooks.py .claude/skills/sw-factory/skills
+uv run ruff format backend packages scripts docs/hooks.py .claude/skills/sw-factory/skills
 
 uv run mypy backend/app packages/elims-cli/src packages/elims-utils/src packages/elims-com/src packages/elims-database/src packages/elims-instruments/src
 ```
@@ -352,8 +352,8 @@ These commands require Git, an initialized repository, a configured remote, and 
 ## Complete local verification
 
 ```powershell
-uv run ruff check backend packages scripts docs/hooks.py .claude/skills
-uv run ruff format --check backend packages scripts docs/hooks.py .claude/skills
+uv run ruff check backend packages scripts docs/hooks.py .claude/skills/sw-factory/skills
+uv run ruff format --check backend packages scripts docs/hooks.py .claude/skills/sw-factory/skills
 uv run mypy backend/app packages/elims-cli/src packages/elims-utils/src packages/elims-com/src packages/elims-database/src packages/elims-instruments/src
 uv run pytest --cov --cov-report=term-missing
 uv build --all-packages
