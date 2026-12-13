@@ -49,7 +49,7 @@ jobs:
       - name: Build the report
         env:
           GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
-        run: uv run --no-project --python 3.13 python .claude/skills/elims-factory/skills/shared/scripts/status.py > status.md
+        run: uv run --no-project --python 3.13 python .claude/skills/sw-factory/skills/shared/scripts/status.py > status.md
 
       - name: Update the pinned status issue
         env:

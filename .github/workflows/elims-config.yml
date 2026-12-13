@@ -39,11 +39,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/elims-project.yml
-            .claude/skills/elims-factory/skills/shared/scripts/flow.py
-            .claude/skills/elims-factory/skills/shared/scripts/merge_readiness.py
-            .claude/skills/elims-factory/skills/shared/workflow_policy.py
+            .claude/skills/sw-factory/skills/shared/scripts/flow.py
+            .claude/skills/sw-factory/skills/shared/scripts/merge_readiness.py
+            .claude/skills/sw-factory/skills/shared/workflow_policy.py
           sparse-checkout-cone-mode: false
 
       - name: Read .github/elims-project.yml
         id: config
-        run: python3 .claude/skills/elims-factory/skills/shared/scripts/flow.py config --github-output
+        run: python3 .claude/skills/sw-factory/skills/shared/scripts/flow.py config --github-output

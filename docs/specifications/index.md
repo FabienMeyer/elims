@@ -8,7 +8,7 @@ No system specification is currently active.
 
 ## Lifecycle
 
-1. Use `/specification-shaper` to create a document in `proposed/` from the canonical template in `.claude/skills/elims-factory/skills/shared/templates/`.
+1. Use `/specification-shaper` to create a document in `proposed/` from the canonical template in `.claude/skills/sw-factory/skills/shared/templates/`.
 2. Resolve open business and technical questions.
 3. Record human approval and move it to `approved/`.
 4. Implement and verify against its acceptance criteria.

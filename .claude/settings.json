@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "statusLine": {
     "type": "command",
-    "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/elims-factory/skills/shared/hooks/elims_factory.py\" statusline",
+    "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/sw-factory/skills/shared/hooks/elims_factory.py\" statusline",
     "padding": 0
   },
   "hooks": {
@@ -12,7 +12,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/elims-factory/skills/shared/hooks/guard_gated_mutations.py\"",
+            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/sw-factory/skills/shared/hooks/guard_gated_mutations.py\"",
             "shell": "bash",
             "timeout": 15,
             "onFailure": "block",
@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/elims-factory/skills/shared/hooks/guard_mcp.py\"",
+            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/sw-factory/skills/shared/hooks/guard_mcp.py\"",
             "shell": "bash",
             "timeout": 15,
             "onFailure": "block",
@@ -46,6 +46,6 @@
   },
   "enabledPlugins": {
     "kicad-happy@kicad-happy": true,
-    "elims-factory@skills-dir": true
+    "sw-factory@skills-dir": true
   }
 }

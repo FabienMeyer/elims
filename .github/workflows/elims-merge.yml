@@ -69,14 +69,14 @@ jobs:
           echo "issue=$issue" >> "$GITHUB_OUTPUT"
           if [[ "$BRANCH" == integration/* ]]; then
             [ "$BASE" = "main" ] || { echo "A feature pull request must target main."; exit 1; }
-            uv run --no-project --python 3.13 python .claude/skills/elims-factory/skills/shared/scripts/flow.py feature-check --tracking "$issue"
+            uv run --no-project --python 3.13 python .claude/skills/sw-factory/skills/shared/scripts/flow.py feature-check --tracking "$issue"
             echo "method=merge" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "method=squash" >> "$GITHUB_OUTPUT"
           url="$(gh issue view "$issue" --repo "$REPOSITORY" --json url --jq .url)"
           status="$(uv run --no-project --python 3.13 python \
-            .claude/skills/elims-factory/skills/06-verification-and-validation-orchestrator/scripts/github_project.py \
+            .claude/skills/sw-factory/skills/06-verification-and-validation-orchestrator/scripts/github_project.py \
             --owner "$PROJECT_OWNER" --project "$PROJECT_NUMBER" --url "$url" | python3 -c 'import json,sys; print(json.load(sys.stdin)["current"])')"
           [ "$status" = "Ready to merge" ] || { echo "Issue #$issue is '$status', not 'Ready to merge'."; exit 1; }
 

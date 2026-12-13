@@ -6,8 +6,8 @@
   },
   "plugins": [
     {
-      "name": "elims-factory",
-      "source": "./.claude/skills/elims-factory",
+      "name": "sw-factory",
+      "source": "./.claude/skills/sw-factory",
       "description": "The ELIMS software factory: gated delivery skills, commands, hooks, runner scripts, and stack reviewers"
     }
   ]

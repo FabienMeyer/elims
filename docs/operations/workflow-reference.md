@@ -1,7 +1,7 @@
 # ELIMS workflow reference
 
 The ELIMS workflow moves one approved change through eight chapters. The
-canonical executable policy is `.claude/skills/elims-factory/skills/shared/workflow_policy.py`.
+canonical executable policy is `.claude/skills/sw-factory/skills/shared/workflow_policy.py`.
 Skills interpret specialist evidence; they do not redefine risk exceptions,
 status transitions, or minimum evidence.
 
@@ -29,7 +29,7 @@ pull request that changes KiCad files, comments the report, keeps the JSON as
 evidence, and fails on a critical finding. For dense or BGA boards, the
 optional `pcb-router` MCP server runs a route-and-DRC loop of at most five
 rounds; pin swaps and part moves always go to the human. See
-`.claude/skills/elims-factory/skills/shared/rules/electronics-evidence.md`.
+`.claude/skills/sw-factory/skills/shared/rules/electronics-evidence.md`.
 
 ## Automation boundary
 
@@ -76,10 +76,10 @@ pass invalidates the dependent evidence.
 ## Deterministic checks
 
 ```powershell
-uv run python .claude/skills/elims-factory/skills/shared/scripts/workflow_evals.py
-uv run python .claude/skills/elims-factory/skills/shared/scripts/delivery_evals.py
-uv run python .claude/skills/elims-factory/skills/shared/scripts/validate_workflow.py
-uv run pytest -q .claude/skills/elims-factory/skills/shared/tests
+uv run python .claude/skills/sw-factory/skills/shared/scripts/workflow_evals.py
+uv run python .claude/skills/sw-factory/skills/shared/scripts/delivery_evals.py
+uv run python .claude/skills/sw-factory/skills/shared/scripts/validate_workflow.py
+uv run pytest -q .claude/skills/sw-factory/skills/shared/tests
 ```
 
 The product evaluations plant classification and evidence omissions. The
