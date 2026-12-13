@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -25,6 +28,8 @@ def load(name: str) -> ModuleType:
 factory = load("elims_factory")
 notify = load("notify_gate")
 formatter = load("format_python")
+frontend_formatter = load("format_frontend")
+REPO_FRONTEND = Path(__file__).resolve().parents[4] / "frontend"
 
 
 @pytest.mark.parametrize(
@@ -128,3 +133,89 @@ def test_format_targets_only_repository_python(tmp_path: Path) -> None:
     assert formatter.target_file({"tool_input": {"file_path": str(source)}}, tmp_path) == source.resolve()
     assert formatter.target_file({"tool_input": {"file_path": str(other)}}, tmp_path) is None
     assert formatter.target_file({"tool_input": {"file_path": str(source)}}, tmp_path / "sub") is None
+
+
+def frontend_file(root: Path, relative: str, text: str = "export const x = 1\n") -> Path:
+    path = root / "frontend" / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def run_frontend_hook(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], root: Path, path: Path
+) -> tuple[int, str]:
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(root))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_input": {"file_path": str(path)}})))
+    code = frontend_formatter.main()
+    return code, capsys.readouterr().err
+
+
+def test_frontend_format_targets_only_biome_files_in_frontend(tmp_path: Path) -> None:
+    source = frontend_file(tmp_path, "src/App.tsx")
+    styles = frontend_file(tmp_path, "src/index.css", "a {}\n")
+    markdown = frontend_file(tmp_path, "README.md", "# x\n")
+    vendored = frontend_file(tmp_path, "node_modules/pkg/index.js")
+    built = frontend_file(tmp_path, "dist/assets/app.js")
+    backend = tmp_path / "backend" / "app.ts"
+    backend.parent.mkdir()
+    backend.write_text("export const x = 1\n", encoding="utf-8")
+
+    def target(path: Path) -> Path | None:
+        return frontend_formatter.target_file({"tool_input": {"file_path": str(path)}}, tmp_path)
+
+    assert target(source) == source.resolve()
+    assert target(styles) == styles.resolve()
+    assert target(markdown) is None
+    assert target(vendored) is None
+    assert target(built) is None
+    assert target(backend) is None
+    assert target(tmp_path / "frontend" / "src" / "missing.ts") is None
+    assert frontend_formatter.target_file({"tool_input": {}}, tmp_path) is None
+
+
+def test_frontend_format_skips_without_biome_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = frontend_file(tmp_path, "src/App.tsx")
+    assert run_frontend_hook(monkeypatch, capsys, tmp_path, source) == (0, "")
+
+
+def test_frontend_format_reports_remaining_biome_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = frontend_file(tmp_path, "src/App.tsx")
+    calls: list[list[str]] = []
+
+    def fake_biome(command: list[str], args: list[str], frontend: Path) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        failed = "--write" not in args
+        return subprocess.CompletedProcess(args, 1 if failed else 0, "src/App.tsx lint/x" if failed else "", "")
+
+    monkeypatch.setattr(frontend_formatter, "biome_command", lambda frontend: ["biome"])
+    monkeypatch.setattr(frontend_formatter, "biome", fake_biome)
+    code, err = run_frontend_hook(monkeypatch, capsys, tmp_path, source)
+    assert code == 2
+    assert "frontend/src/App.tsx" in err and "lint/x" in err
+    assert [args[:2] for args in calls] == [["check", "--write"], ["check", "--no-errors-on-unmatched"]]
+    assert all(args[-1] == "src/App.tsx" for args in calls)
+
+
+@pytest.mark.skipif(
+    frontend_formatter.biome_command(REPO_FRONTEND) is None, reason="frontend dependencies are not installed"
+)
+def test_frontend_format_runs_real_biome(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shutil.copy(REPO_FRONTEND / "biome.json", frontend_file(tmp_path, "biome.json"))
+    command = frontend_formatter.biome_command(REPO_FRONTEND)
+    monkeypatch.setattr(frontend_formatter, "biome_command", lambda frontend: command)
+
+    messy = frontend_file(tmp_path, "src/messy.ts", "export const  x = 'a';\n")
+    assert run_frontend_hook(monkeypatch, capsys, tmp_path, messy) == (0, "")
+    assert messy.read_text(encoding="utf-8") == 'export const x = "a"\n'
+
+    broken = frontend_file(tmp_path, "src/broken.ts", "export function f() {\n  debugger\n}\n")
+    code, err = run_frontend_hook(monkeypatch, capsys, tmp_path, broken)
+    assert code == 2
+    assert "noDebugger" in err

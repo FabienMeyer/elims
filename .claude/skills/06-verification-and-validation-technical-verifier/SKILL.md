@@ -48,7 +48,7 @@ Remain read-only except for normal ephemeral artifacts created by tests, builds,
    - If the focused test command cannot run in a fresh copy of the tree, record the static result, report the replay as a skipped check with the reason, and do not claim that Red was replayed.
 3. Run the focused tests and relevant broader regression tests on the final state. Confirm that the Red tests now pass.
 4. Run applicable static analysis, formatting or lint checks, type checks, builds, and packaging checks.
-5. Exercise technical success and negative paths needed to verify permissions, security, privacy, data effects, migrations, rollback, compatibility, and operations. Leave complete user journeys to `/system-validator`.
+5. Exercise technical success and negative paths needed to verify permissions, security, privacy, data effects, migrations, rollback, compatibility, and operations. When the diff changes backend Python, use the checks in `../shared/rules/backend-review-checklist.md` to choose these paths. Leave complete user journeys to `/system-validator`.
 6. Verify test sensitivity by inspecting assertions and, when practical, using mutation tooling or an equivalent non-destructive check.
 7. Verify performance claims using the cited calculations, measurements, benchmarks, profiles, or query evidence. Reject unsupported claims.
 8. Recompute the review anchor as `${CLAUDE_SKILL_DIR}/../shared/rules/review-anchor.md` describes. Confirm it equals the supplied anchor and the anchor that received the latest code-review `pass`. Return `blocked` when it differs. Cite the anchor in the report.

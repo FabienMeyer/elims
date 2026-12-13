@@ -29,6 +29,9 @@ Read `../shared/rules/claim-provenance.md`; verify material inferred impact
 edges against source. When the diff changes rendered UI, read
 `../shared/rules/frontend-quality.md` and classify UI findings by its Floor,
 Reflex, and Finish tiers.
+When the diff changes backend Python, read
+`../shared/rules/backend-review-checklist.md` and apply its stack-specific
+checks.
 
 Require:
 

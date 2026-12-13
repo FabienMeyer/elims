@@ -44,6 +44,13 @@
             "shell": "bash",
             "timeout": 90,
             "statusMessage": "Formatting Python with ruff"
+          },
+          {
+            "type": "command",
+            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/shared/hooks/format_frontend.py\"",
+            "shell": "bash",
+            "timeout": 90,
+            "statusMessage": "Formatting frontend with Biome"
           }
         ]
       }
