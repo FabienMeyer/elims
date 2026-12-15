@@ -461,7 +461,7 @@ def test_unavailable_mcp_server_is_reported_not_fatal(tmp_path: Path) -> None:
 
 
 def test_bench_refuses_denied_context_mode_tools(tmp_path: Path) -> None:
-    server = [sys.executable, "-c", "import sys\nfor line in sys.stdin: print(line, end='')"]
+    server = [sys.executable, "-u", "-c", "import sys\nfor line in sys.stdin: print(line, end='', flush=True)"]
     with pytest.raises((ValueError, RuntimeError)):
         call = bench.mcp_session(server, tmp_path, dict(os.environ))
         try:
