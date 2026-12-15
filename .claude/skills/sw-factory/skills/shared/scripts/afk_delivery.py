@@ -62,6 +62,7 @@ import assess_verification as verification_assessment  # noqa: E402
 import autonomy_audit  # noqa: E402
 import follow_ups  # noqa: E402
 import learn  # noqa: E402
+import usage_metrics  # noqa: E402
 from merge_readiness import limitation_decision_problem  # noqa: E402
 from review_anchor import anchored_tree_id  # noqa: E402
 from run_manifest import RunManifest, artifact_hashes  # noqa: E402
@@ -157,40 +158,30 @@ def chapter_model(key: str, default: str | None) -> str | None:
     return os.environ.get(f"ELIMS_AFK_MODEL_{key.upper()}") or default or None
 
 
-def session_metrics(stream: str, key: str, model: str | None) -> dict[str, Any]:
-    """Summarize one chapter session from its ``stream-json`` result event."""
+# The reviewer whose repeated invocation marks a correction round in each chapter.
+CHAPTER_REVIEWERS = {"ch05": "code-reviewer", "ch06": "technical-verifier", "ch07": "documentation-reviewer"}
+
+
+def session_metrics(
+    stream: str, key: str, model: str | None, *, command: str = "", attempt: int | None = None
+) -> dict[str, Any]:
+    """Summarize one chapter session from its ``stream-json`` log (see ``usage_metrics``)."""
     metrics: dict[str, Any] = {"chapter": key, "model": model or "default"}
-    for line in stream.splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(event, dict) and event.get("type") == "result":
-            usage = event.get("usage") or {}
-            metrics |= {
-                "duration_s": round(float(event.get("duration_ms") or 0) / 1000),
-                "turns": int(event.get("num_turns") or 0),
-                "input_tokens": int(usage.get("input_tokens") or 0)
-                + int(usage.get("cache_creation_input_tokens") or 0),
-                "cached_tokens": int(usage.get("cache_read_input_tokens") or 0),
-                "output_tokens": int(usage.get("output_tokens") or 0),
-            }
-            if event.get("total_cost_usd") is not None:
-                metrics["cost_usd"] = round(float(event["total_cost_usd"]), 4)
-            # ``modelUsage`` covers forked skills and subagents too, so it shows the models that really ran.
-            models = event.get("modelUsage") or {}
-            if isinstance(models, dict) and models:
-                metrics["models"] = {
-                    str(name): {
-                        "output_tokens": int(entry.get("outputTokens") or 0),
-                        "cost_usd": round(float(entry.get("costUSD") or 0), 4),
-                    }
-                    for name, entry in sorted(models.items())
-                    if isinstance(entry, dict)
-                }
+    if command:
+        declared = usage_metrics.skill_settings(SKILLS, command.lstrip("/"))
+        metrics["orchestrator_model"] = declared["model"]
+        metrics["effort"] = usage_metrics.effective_effort(declared["effort"])
+    if attempt is not None:
+        metrics["attempt"] = attempt
+    metrics |= usage_metrics.session_usage(stream)
     rounds = re.findall(r"^\s*ROUNDS:\s*(\d+)\s*$", result_text(stream), re.MULTILINE)
     if rounds:
         metrics["rounds"] = int(rounds[-1])
+    reviewer = CHAPTER_REVIEWERS.get(key)
+    reviews = (metrics.get("ai_calls") or {}).get(f"skill:{reviewer}", 0) if reviewer else 0
+    if reviews:
+        # Counted from the log, so it does not depend on the orchestrator's own ROUNDS line.
+        metrics["rounds_observed"] = reviews - 1
     return metrics
 
 
@@ -416,7 +407,8 @@ class Runner:
         (self.log_dir / f"{chapter.key}.jsonl").write_text(stream, encoding="utf-8")
         text = result_text(stream)
         (self.log_dir / f"{chapter.key}-report.md").write_text(text, encoding="utf-8")
-        self.metrics.append(session_metrics(stream, chapter.key, model))
+        attempt = self.manifest.snapshot()["attempts"].get(chapter.key) if self.manifest else None
+        self.metrics.append(session_metrics(stream, chapter.key, model, command=chapter.command, attempt=attempt))
         verdict = parse_verdict(text, chapter)
         self.last_session = session_outcome(stream, returncode, self.last_stderr)
         kind = self.last_session.classify(verdict is not None)
@@ -490,6 +482,8 @@ def report_metrics(
         "chapters": runner.metrics,
         "finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "run": os.environ.get("GITHUB_RUN_ID", "local"),
+        "schema": usage_metrics.SCHEMA,
+        "billing": usage_metrics.billing_mode(),
     }
     if runner.dry_run or not runner.metrics:
         return record
