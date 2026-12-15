@@ -481,6 +481,12 @@ def deliver(args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], conf
     return outcome
 
 
+def leaf_scope(leaf: dict[str, Any]) -> str:
+    """Return the scope of a leaf from its canonical title, such as ``database`` for ``[database] ...``."""
+    match = re.match(r"\s*\[([a-z][a-z-]*)\]", str(leaf.get("title") or ""))
+    return match.group(1) if match else "unknown"
+
+
 def report_metrics(
     runner: Runner, leaf: dict[str, Any], repo: str, outcome: str, duration_s: int, follow_ups_created: int
 ) -> dict[str, Any]:
@@ -489,6 +495,8 @@ def report_metrics(
         "issue": leaf["issue"],
         "risk": leaf.get("risk"),
         "workflow_profile": leaf.get("workflow_profile"),
+        "scope": leaf_scope(leaf),
+        "change_factors": sorted(leaf.get("change_factors") or []),
         "outcome": outcome,
         "duration_s": duration_s,
         "follow_ups": follow_ups_created,

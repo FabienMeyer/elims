@@ -57,25 +57,12 @@ runner session, write only the artifacts of the skill. A test that passes on an
 unchanged rerun is flaky (`.claude/skills/sw-factory/skills/shared/rules/flaky-tests.md`), not a
 finding.
 
-When an approved definition reaches `main`, the `ELIMS planning` workflow
-(`afk_planning.py`) runs product review, issue shaping, and issue review
-headless, records the plan's policy approval (its basis is the human
-definition approval), publishes the issues, and merges the plan. A question
-that the agents may not decide opens an `elims-planning` issue; the owner
-answers there. The `ELIMS label waves` workflow then labels one leaf at a time
-(`ELIMS_MAX_PARALLEL`) and restarts deliveries that stopped for a transient
-reason.
-
-After a leaf receives `rdy-to-implement`, the AFK delivery runner
-(`.claude/skills/sw-factory/skills/shared/scripts/afk_delivery.py`, also started by the
-`ELIMS delivery` workflow) runs Chapters 5 to 7 in fresh sessions. In feature
-mode (the default) the leaf merges into the plan's integration branch after CI,
-and when every leaf is merged the `ELIMS feature` workflow prepares one human
-acceptance and opens the feature pull request to `main`. In leaf mode each leaf
-stops at its own acceptance unless the policy waives it for `risk:low` or
-`risk:medium`. Inside a
-runner session, the runner owns commits, pushes, pull requests, and Project
-status: plan them, but do not apply them.
+After definition approval, the `ELIMS planning`, `ELIMS label waves`,
+`ELIMS delivery`, and `ELIMS feature` workflows plan, publish, label, and
+deliver the leaves headless (Chapters 5 to 7 in fresh sessions), then prepare
+one human acceptance per feature. Read `docs/operations/afk-implementation.md`
+before you work on them. Inside a runner session, the runner owns commits,
+pushes, pull requests, and Project status: plan them, but do not apply them.
 
 Do not infer `rdy-to-implement` or `auto-merge`, add them, or begin Chapter 5
 implementation without the evidence required by the implementation skill. Do not mutate
