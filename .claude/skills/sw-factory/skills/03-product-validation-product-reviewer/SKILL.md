@@ -7,11 +7,14 @@ context: fork
 agent: Explore
 background: false
 model: opus
+effort: high
 ---
 
 # Product Reviewer
 
 Perform an independent, read-only review in a fresh context. The arguments contain all artifact paths. Do not rely on shaping conversations or unstated intent.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
 
 ## Review inputs
 
@@ -33,7 +36,6 @@ Canonical resources:
 - ADR template: `${CLAUDE_SKILL_DIR}/../shared/templates/architecture-decision-requirements-template.md`
 - No-ADR assessment template: `${CLAUDE_SKILL_DIR}/../shared/templates/product-requirements-document-assessment-template.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
-- Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
 - Frozen artifacts: `${CLAUDE_SKILL_DIR}/../shared/rules/frozen-artifacts.md`
 - Small PRDs: `${CLAUDE_SKILL_DIR}/../shared/rules/small-prd.md`
 - Review convergence: `${CLAUDE_SKILL_DIR}/../shared/rules/review-convergence.md`
@@ -125,6 +127,5 @@ Return only a review report with:
 8. Workflow profile result, factor coverage, override validity, and evidence-contract gaps.
 9. ASD-STE100-assisted language findings.
 10. Exact restart or revision target and questions the responsible shaper must reopen.
-11. Context report in the required shared format.
 
 Do not edit artifacts, invoke another skill, approve the package, or recommend implementation. Only the human can give final approval.

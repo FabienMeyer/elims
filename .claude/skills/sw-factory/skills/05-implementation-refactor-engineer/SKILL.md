@@ -13,6 +13,10 @@ model: sonnet
 
 Improve the internal design of a completed Green implementation while preserving behavior, passing tests, accepted architecture, and bidirectional traceability.
 
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/quiet-commands.md` before you run tests, builds, or other commands.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
+
 ## Entry gate
 
 Use `$ARGUMENTS` to locate the approved leaf issue, PRD, specification, ADR or no-ADR assessment, and optional persisted traceability matrix. Read the repository guidance, current diff, relevant code, and tests.

@@ -48,6 +48,7 @@ ACCEPTANCE = ChapterRun(
     "/human-acceptance-orchestrator",
     "ready-for-human-acceptance",
     ("ready-for-human-acceptance", "human-acceptance-blocked"),
+    browser=True,
 )
 
 

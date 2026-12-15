@@ -22,7 +22,6 @@ Canonical resources:
 - Change assessment: `${CLAUDE_SKILL_DIR}/../shared/scripts/assess_change.py`
 - PRD template: `${CLAUDE_SKILL_DIR}/../shared/templates/product-requirements-document-template.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
-- Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
 - Frozen artifacts: `${CLAUDE_SKILL_DIR}/../shared/rules/frozen-artifacts.md`
 - Small PRDs: `${CLAUDE_SKILL_DIR}/../shared/rules/small-prd.md`
 - Domain language: `${CLAUDE_SKILL_DIR}/../shared/rules/domain-language.md`
@@ -122,8 +121,6 @@ rule.
 - Report both artifact paths, the selected profile, evidence contract, sibling
   outcomes, unresolved questions, assumptions, size result, and the next gate:
   human PRD approval.
-- Append the required context report to the task result, brief, and each PRD
-  created or revised.
 
 Until Chapters 2–4 support brief-only delivery, every profile still produces a
 PRD and follows the existing gates. Do not shorten the live workflow merely

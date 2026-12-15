@@ -13,6 +13,10 @@ model: sonnet
 
 Create the smallest meaningful automated tests for one approved leaf issue and prove the Red phase in a fresh context. Do not implement production behavior.
 
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/quiet-commands.md` before you run tests, builds, or other commands.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
+
 ## Inputs and gate
 
 Use `$ARGUMENTS` to locate the approved leaf issue, PRD, specification, and ADR or no-ADR assessment. Read the repository guidance, relevant existing tests, and only the production interfaces needed to test observable behavior.

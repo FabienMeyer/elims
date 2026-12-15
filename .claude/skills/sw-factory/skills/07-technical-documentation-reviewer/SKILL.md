@@ -14,6 +14,8 @@ model: sonnet
 Review the Chapter 7 documentation in a fresh, read-only context. Do not edit
 the work under review.
 
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
+
 ## Entry gate
 
 Require approved artifacts, the final verified implementation, the Chapter 6

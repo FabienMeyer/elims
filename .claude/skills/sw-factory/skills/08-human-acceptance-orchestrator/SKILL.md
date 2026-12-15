@@ -4,6 +4,7 @@ description: Prepare and gate human E2E acceptance for one verified and document
 argument-hint: "<leaf> <approved artifacts> <Chapter 7 report> [traceability matrix]"
 disable-model-invocation: true
 model: haiku
+effort: low
 ---
 
 # Human Acceptance Orchestrator

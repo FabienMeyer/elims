@@ -7,12 +7,15 @@ context: fork
 agent: general-purpose
 background: false
 model: haiku
+effort: low
 ---
 
 # Acceptance Result Recorder
 
 Record a result supplied by the human who executed the approved E2E plan. The
 human owns the decision; preserve it exactly.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
 
 ## Entry gate
 

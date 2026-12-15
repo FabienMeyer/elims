@@ -27,7 +27,6 @@ If evidence is missing, stop with `issue-planning-blocked` and identify the miss
 - Issue-plan template: `${CLAUDE_SKILL_DIR}/../shared/templates/issue-plan-template.md`
 - Workflow policy: `${CLAUDE_SKILL_DIR}/../shared/rules/workflow-policy.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
-- Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
 - Assumption lifecycle: `${CLAUDE_SKILL_DIR}/../shared/rules/assumption-lifecycle.md`
 - Frozen artifacts: `${CLAUDE_SKILL_DIR}/../shared/rules/frozen-artifacts.md`
 - Issue, label, and branch conventions: `docs/contributing/issues-and-branches.md`
@@ -85,7 +84,6 @@ explicit human unfreeze decision.
     (`/approve <issue plan>`).
 16. After explicit human approval, give the user the command `/github-issue-publisher <approved-plan> <passing-review-report> <owner/repository>` to publish the approved hierarchy. Include the verified repository identity.
 17. Record the returned local-identifier-to-GitHub-URL mapping in the issue plan. For `partial` or `blocked`, stop and present the exact reconciliation or authorization required; do not continue to implementation.
-18. Append the required context report to the task result and each issue plan created or revised.
 
 ## Hierarchy rules
 

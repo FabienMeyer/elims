@@ -539,3 +539,44 @@ plan's usage where it matters most:
 | `opus` | Architecture shaper, product and issue reviewers, code reviewer, diagnostic engineer, technical verifier: the independent checks that stop costly correction loops. |
 
 If an orchestrator on `haiku` misroutes a correction, set it back to `sonnet`.
+
+A skill's `model` and `effort` apply only when the skill starts the turn with
+`/name` or runs as a forked subagent (`context: fork`). A skill that another
+skill invokes inline keeps the session model. For this reason, every reviewer,
+verifier, and engineer runs forked, and each chapter session runs on the model
+of its orchestrator.
+
+Each skill keeps the default effort (`medium`) unless its frontmatter sets
+another level:
+
+| Effort | Skills |
+| --- | --- |
+| `high` | Architecture shaper, product and issue reviewers, code reviewer, diagnostic engineer, technical, security, and electronics verifiers. |
+| `low` | Chapter 7 and 8 orchestrators, issue publisher, acceptance result recorder. |
+
+The `CLAUDE_CODE_EFFORT_LEVEL` environment variable overrides every skill
+level, so do not set it in the runner workflows.
+
+## Token use
+
+Most tokens of a chapter are context that each turn reads again. These rules
+keep that context small:
+
+- The runner starts every session with `--strict-mcp-config`. Only Chapter 6
+  and Chapter 8 sessions load the project MCP servers (`.mcp.json`, Playwright),
+  because only their skills drive the local app.
+- Skills that run commands follow
+  `.claude/skills/sw-factory/skills/shared/rules/quiet-commands.md`: focused
+  checks first, quiet reporters, the tail of long logs, and no rerun of a check
+  that passed on unchanged files.
+- Every forked skill follows
+  `.claude/skills/sw-factory/skills/shared/rules/compact-handoff.md`: its final
+  response gives the verdict and the actionable findings in full, one line per
+  passed check, and paths instead of copied content.
+- Artifacts no longer carry a hand-written `context-report` block. The run
+  metrics below measure the real usage.
+
+Each `elims-metrics` comment records the cost of each chapter (`cost_usd`) and
+the models that really ran in it (`models`, forked skills included). The
+weekly **ELIMS factory report** sums them per chapter. Use these values, not
+the requested chapter model, to decide a model or effort change.

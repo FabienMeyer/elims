@@ -115,7 +115,9 @@ def aggregate(records: list[dict[str, Any]]) -> dict[str, Any]:
             "mean_rounds": round(statistics.mean(rounds), 1) if rounds else None,
             "output_tokens": sum(int(c.get("output_tokens", 0)) for c in runs),
             "input_tokens": sum(int(c.get("input_tokens", 0)) for c in runs),
-            "models": sorted({str(c.get("model", "default")) for c in runs}),
+            "cost_usd": round(sum(float(c.get("cost_usd", 0)) for c in runs), 2),
+            # Prefer the models that really ran (forked skills included) over the requested chapter model.
+            "models": sorted({str(name) for c in runs for name in (c.get("models") or [c.get("model", "default")])}),
         }
     return {
         "runs": len(records),
@@ -149,14 +151,16 @@ def render(summary: dict[str, Any], since: dt.date, extra: dict[str, int]) -> st
             "",
             "## Chapters",
             "",
-            "| Chapter | Sessions | Median min | Median turns | Mean rounds | Input tokens | Output tokens | Models |",
-            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+            "| Chapter | Sessions | Median min | Median turns | Mean rounds | Input tokens | Output tokens "
+            "| Cost (USD) | Models |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
         ]
         for key, row in summary["chapters"].items():
             rounds = "n/a" if row["mean_rounds"] is None else row["mean_rounds"]
             lines.append(
                 f"| {key} | {row['sessions']} | {row['median_minutes']} | {row['median_turns']} | {rounds} | "
-                f"{row['input_tokens']:,} | {row['output_tokens']:,} | {', '.join(row['models'])} |"
+                f"{row['input_tokens']:,} | {row['output_tokens']:,} | {row['cost_usd']:.2f} | "
+                f"{', '.join(row['models'])} |"
             )
         costly = max(summary["chapters"].items(), key=lambda item: item[1]["output_tokens"])
         lines += ["", f"Most plan usage: **{costly[0]}**. Consider a smaller model there if its quality allows."]

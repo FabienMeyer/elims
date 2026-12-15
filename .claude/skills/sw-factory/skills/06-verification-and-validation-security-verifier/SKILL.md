@@ -7,12 +7,17 @@ context: fork
 agent: Explore
 background: false
 model: opus
+effort: high
 ---
 
 # Security Verifier
 
 Verify one candidate when its evidence contract requires `security_review`.
 Remain independent from implementation and remediation.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/quiet-commands.md` before you run tests, builds, or other commands.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
 
 ## Entry gate
 

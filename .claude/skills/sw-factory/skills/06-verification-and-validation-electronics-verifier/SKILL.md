@@ -7,12 +7,15 @@ context: fork
 agent: general-purpose
 background: false
 model: opus
+effort: high
 ---
 
 # Electronics Verifier
 
 Independently verify one reviewed hardware leaf in a fresh, read-only Chapter 6
 context. Do not repair the design.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
 
 ## Entry gate
 
