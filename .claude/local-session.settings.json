@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/sw-factory/skills/shared/scripts/local_model.py\" guard",
+            "shell": "bash",
+            "timeout": 15,
+            "onFailure": "block",
+            "statusMessage": "Checking that factory skills stay on Claude"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-project --quiet python \"$CLAUDE_PROJECT_DIR/.claude/skills/sw-factory/skills/shared/scripts/local_model.py\" guard",
+            "shell": "bash",
+            "timeout": 15,
+            "onFailure": "block",
+            "statusMessage": "Checking that factory skills stay on Claude"
+          }
+        ]
+      }
+    ]
+  }
+}
