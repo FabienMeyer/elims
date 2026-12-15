@@ -24,6 +24,9 @@ frontmatter names. For that reason:
 1. Install Ollama 0.14 or later from [ollama.com](https://ollama.com/download).
 2. Pull a coding model that supports tool calls and fits in your GPU memory, for
    example `ollama pull qwen3-coder` or `ollama pull gpt-oss:20b`.
+   On a 12 GB GPU with 64 GB of system RAM, both fit with part of the model in
+   system RAM. They are mixture-of-experts models with few active parameters, so
+   the offload stays usable; expect slower answers than Claude.
 3. Give it a context window of at least 64k tokens. Claude Code sends a large
    system prompt, and a smaller window truncates it. Set
    `OLLAMA_CONTEXT_LENGTH=65536` before `ollama serve`, or set the Ollama app's
