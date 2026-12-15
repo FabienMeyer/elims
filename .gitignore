@@ -27,3 +27,4 @@ artifacts/afk-delivery/
 .worktrees/
 artifacts/checks/
 artifacts/review-context/
+artifacts/benchmark/

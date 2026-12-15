@@ -52,7 +52,8 @@ def parse_comment(body: str) -> dict[str, Any] | None:
 
 
 def collect(gh: Gh, repo: str, since: dt.date) -> list[dict[str, Any]]:
-    query = f'repo:{repo} "elims-metrics" in:comments updated:>={since.isoformat()}'
+    # The search API now requires is:issue or is:pull-request; metrics comments live on leaf issues.
+    query = f'repo:{repo} is:issue "elims-metrics" in:comments updated:>={since.isoformat()}'
     numbers = json.loads(
         gh(
             [
@@ -308,8 +309,8 @@ def main(argv: list[str] | None = None) -> int:
     since = dt.datetime.now(dt.UTC).date() - dt.timedelta(days=args.days)
     records = collect(run_gh, args.repo, since)
     extra = {
-        "in_delivery": count(run_gh, args.repo, "is:open label:rdy-to-implement"),
-        "follow_ups": count(run_gh, args.repo, f"label:follow-up created:>={since.isoformat()}"),
+        "in_delivery": count(run_gh, args.repo, "is:issue is:open label:rdy-to-implement"),
+        "follow_ups": count(run_gh, args.repo, f"is:issue label:follow-up created:>={since.isoformat()}"),
         "lessons": lesson_count(args.root),
     }
     report = render(aggregate(records), since, extra)
