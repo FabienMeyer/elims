@@ -45,6 +45,10 @@ PUBLISHER_SCRIPTS = frozenset({"github_issue.py", "github_labels.py"})
 SHELL_WRAPPERS = frozenset({"bash", "sh", "zsh", "pwsh", "powershell", "cmd"})
 SHELL_COMMAND_FLAGS = frozenset({"-c", "-command", "/c", "-encodedcommand"})
 PREFIX_WORDS = frozenset({"sudo", "command", "exec", "env", "nohup", "time", "&"})
+# RTK (optional, see external_tools.py) runs its argument as a command: `rtk git push`, `rtk run gh ...`.
+RTK_RUNNERS = frozenset({"run", "bypass", "err", "test", "summary"})
+RTK_OPTIONS_WITH_VALUE = frozenset({"--shell"})
+RTK_COMMAND_FLAGS = frozenset({"-c", "--command"})
 
 GIT_OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"})
 GH_OPTIONS_WITH_VALUE = frozenset({"-R", "--repo", "--hostname"})
@@ -300,11 +304,31 @@ def check_segment(words: list[str], depth: int) -> Decision | None:
         for index, word in enumerate(args[:-1]):
             if word.lower() in SHELL_COMMAND_FLAGS:
                 return evaluate(args[index + 1], depth + 1)
+    if program == "uv" and args[:1] == ["run"] and args[1:2] and program_name(args[1]) == "rtk":
+        program, args = "rtk", args[2:]
+    if program == "rtk" and depth < MAX_NESTING:
+        return check_rtk(args, depth)
     if program == "git":
         return check_git(args)
     if program == "gh":
         return check_gh(args)
     return check_script(words)
+
+
+def check_rtk(args: list[str], depth: int) -> Decision | None:
+    """Judge the command that ``rtk`` runs, so the wrapper never hides a gated action."""
+    rest = skip_options(args, frozenset())
+    if rest and rest[0] in RTK_RUNNERS:
+        rest = rest[1:]
+        for index, word in enumerate(rest[:-1]):
+            if word in RTK_COMMAND_FLAGS:
+                return evaluate(rest[index + 1], depth + 1)
+        rest = skip_options(rest, RTK_OPTIONS_WITH_VALUE)
+    decision = check_segment(rest, depth + 1) if rest else None
+    if decision is not None and decision[0] == "allow":
+        # A grant covers one plain command only, never a wrapped one.
+        return "ask", decision[1].replace("is covered by", "needs one plain command for")
+    return decision
 
 
 def fallback(command: str) -> Decision | None:

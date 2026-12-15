@@ -12,7 +12,7 @@ repository at `.claude/skills/sw-factory/`.
 | `skills/build-fix`, `skills/stack-review` | Helper skills adapted from everything-claude-code |
 | `commands/` | `/approve`, `/accept`, `/next`, `/status`, and the other factory commands |
 | `agents/` | `backend-reviewer`, `frontend-reviewer`, `build-error-resolver` |
-| `hooks/hooks.json` | Formatters, config protection, frontend type check, gate notifications |
+| `hooks/hooks.json` | Formatters, config protection, frontend type check, gate notifications, optional RTK rewrite |
 
 ## How it loads
 
@@ -44,6 +44,14 @@ the plugin being loaded, so the gates stay closed if the plugin fails to load.
   with `ELIMS_ALLOW_CONFIG_EDITS=1` when a human wants Claude to change them.
 - `frontend_typecheck.py` (Stop) runs `tsc -b` once when the response changed
   frontend TypeScript files and returns type errors to Claude.
+
+## Optional external token tools
+
+`rtk_rewrite.py` (PreToolUse, `Bash`) does nothing unless `ELIMS_RTK=1`. Then it
+prefixes a reviewed read-only command with the pinned `rtk` so its output is
+shorter. It never approves or denies a call. Context Mode is an optional MCP
+server for Chapter 6 runner sessions (`ELIMS_CONTEXT_MODE=1`). See
+`docs/operations/external-token-tools.md`.
 
 ## Attribution
 

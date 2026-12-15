@@ -25,3 +25,4 @@ artifacts/afk-implementation/
 artifacts/afk-delivery/
 .claude/settings.local.json
 .worktrees/
+.elims-cache/

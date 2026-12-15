@@ -56,6 +56,14 @@ factory, reviews, and runners keep using Claude; see
 ./scripts/claude-local.ps1 -Model qwen3-coder
 ```
 
+Optional external token tools (RTK, Context Mode) are off by default; see
+[external token tools](external-token-tools.md).
+
+```powershell
+uv run python .claude/skills/sw-factory/skills/shared/external_tools.py status
+uv run python .claude/skills/sw-factory/skills/shared/scripts/external_tools_bench.py outputs
+```
+
 ## Install dependencies
 
 ```powershell
