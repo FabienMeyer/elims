@@ -87,7 +87,8 @@ def skill_calls(stream: str) -> Counter[str]:
         for item in content:
             if not isinstance(item, dict) or item.get("type") != "tool_use":
                 continue
-            data = item.get("input") if isinstance(item.get("input"), dict) else {}
+            raw = item.get("input")
+            data: dict[str, Any] = raw if isinstance(raw, dict) else {}
             if item.get("name") == "Skill":
                 name = str(data.get("skill") or data.get("command") or "unknown").lstrip("/")
                 calls[f"skill:{name.split()[0] if name else 'unknown'}"] += 1

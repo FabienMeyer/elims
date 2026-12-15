@@ -193,9 +193,9 @@ def run(
     key = cache_key(root, command, inputs, env_names) if reuse_allowed(reuse) else None
     cache = log_dir / "cache" / f"{key}.json" if key else None
     if cache and cache.is_file():
-        result = json.loads(cache.read_text(encoding="utf-8"))
-        if result.get("exit_code") == 0 and Path(result.get("log", "")).is_file():
-            return result | {"reused": True}
+        saved: dict[str, Any] = json.loads(cache.read_text(encoding="utf-8"))
+        if saved.get("exit_code") == 0 and Path(saved.get("log", "")).is_file():
+            return saved | {"reused": True}
     started = time.monotonic()
     exit_code, output, timed_out = execute(command, timeout)
     duration = round(time.monotonic() - started, 1)
