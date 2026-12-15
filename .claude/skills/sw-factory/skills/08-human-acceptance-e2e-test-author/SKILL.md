@@ -15,6 +15,10 @@ Create the Chapter 8 procedure that a designated human will execute against an
 approved pull-request build or preview environment. Author the plan; do not
 execute it or infer acceptance.
 
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/quiet-commands.md` before you run tests, builds, or other commands.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
+
 ## Entry gate
 
 Require approved artifacts, Chapter 6 pass, Chapter 7

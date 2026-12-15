@@ -13,6 +13,10 @@ model: sonnet
 
 Validate the completed change as a user, operator, integration consumer, or connected-device participant would experience it. Confirm approved observable behavior after technical verification; never repair the work under test.
 
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/quiet-commands.md` before you run tests, builds, or other commands.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
+
 ## Entry gate
 
 Use `$ARGUMENTS` to locate the approved leaf issue, PRD, specification, architecture result, and optional persisted traceability matrix. Read the approved user journeys, observable acceptance criteria, test environment guidance, and latest technical-verification report.

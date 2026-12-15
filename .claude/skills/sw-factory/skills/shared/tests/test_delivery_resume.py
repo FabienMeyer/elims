@@ -83,6 +83,11 @@ def test_chapter_model_and_session_metrics(monkeypatch: object) -> None:
                 "cache_read_input_tokens": 900,
                 "output_tokens": 70,
             },
+            "total_cost_usd": 1.234567,
+            "modelUsage": {
+                "claude-opus-5-5": {"outputTokens": 50, "costUSD": 1.2},
+                "claude-haiku-5-5": {"outputTokens": 20, "costUSD": 0.034567},
+            },
         }
     )
     metrics = afk.session_metrics(stream, "ch05", "opus")
@@ -94,6 +99,11 @@ def test_chapter_model_and_session_metrics(monkeypatch: object) -> None:
         "input_tokens": 15,
         "cached_tokens": 900,
         "output_tokens": 70,
+        "cost_usd": 1.2346,
+        "models": {
+            "claude-haiku-5-5": {"output_tokens": 20, "cost_usd": 0.0346},
+            "claude-opus-5-5": {"output_tokens": 50, "cost_usd": 1.2},
+        },
         "rounds": 2,
     }
 
@@ -132,3 +142,26 @@ def test_audit_blocks_a_risky_agent_decision(tmp_path: Path) -> None:
     runner.metrics = [{"chapter": "ch05", "rounds": 7}]
     (logs / "ch05-report.md").write_text("VERDICT: implementation-complete\n", encoding="utf-8")
     assert afk.audit_chapter(runner, "ch05", "abc").kind == "round-limit-exceeded"  # type: ignore[union-attr]
+
+
+def test_only_browser_chapters_load_the_project_mcp_servers(tmp_path: Path) -> None:
+    import json
+    import subprocess
+
+    commands: list[list[str]] = []
+
+    def execute(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        result = {"type": "result", "subtype": "success", "result": "VERDICT: implementation-complete"}
+        return subprocess.CompletedProcess(command, 0, json.dumps(result), "")
+
+    runner = afk.Runner(root=tmp_path, publish=False, dry_run=False, log_dir=tmp_path / "logs", execute=execute)
+    args = argparse.Namespace(permission_mode="auto", max_turns=10)
+    for key in ("ch05", "ch06", "ch07", "ch08"):
+        runner.claude(afk.CHAPTERS[key], afk.CHAPTERS[key].command, args)
+    loaded = {
+        key: "--mcp-config" in command for key, command in zip(("ch05", "ch06", "ch07", "ch08"), commands, strict=True)
+    }
+    assert all("--strict-mcp-config" in command for command in commands)
+    assert loaded == {"ch05": False, "ch06": True, "ch07": False, "ch08": True}
+    assert str(tmp_path / ".mcp.json") in commands[1]

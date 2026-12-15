@@ -13,6 +13,10 @@ model: sonnet
 
 Implement the Green phase for one approved leaf issue. Write production code and required supporting resources; do not orchestrate TDD, refactoring, review, or validation.
 
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/quiet-commands.md` before you run tests, builds, or other commands.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
+
 ## Entry gate
 
 Use `$ARGUMENTS` to locate the leaf issue and its approved PRD, specification, and ADR or no-ADR assessment. Read the repository guidance and the minimum affected code and documentation.

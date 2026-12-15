@@ -87,6 +87,8 @@ class ChapterRun:
     command: str
     success: str
     verdicts: tuple[str, ...]
+    # Load the project MCP servers (Playwright) only in sessions whose skills drive the local app.
+    browser: bool = False
 
 
 ESCALATED = "verification-and-validation-escalated"
@@ -104,6 +106,7 @@ CHAPTERS = {
         "/verification-and-validation-orchestrator",
         "verified-and-agent-validated",
         ("verified-and-agent-validated", ESCALATED, "verification-and-validation-blocked"),
+        browser=True,
     ),
     "ch07": ChapterRun(
         "ch07",
@@ -116,6 +119,7 @@ CHAPTERS = {
         "/human-acceptance-orchestrator",
         "ready-for-human-acceptance",
         ("ready-for-human-acceptance", "human-acceptance-blocked", "human-accepted", "human-rejected"),
+        browser=True,
     ),
 }
 
@@ -171,6 +175,19 @@ def session_metrics(stream: str, key: str, model: str | None) -> dict[str, Any]:
                 "cached_tokens": int(usage.get("cache_read_input_tokens") or 0),
                 "output_tokens": int(usage.get("output_tokens") or 0),
             }
+            if event.get("total_cost_usd") is not None:
+                metrics["cost_usd"] = round(float(event["total_cost_usd"]), 4)
+            # ``modelUsage`` covers forked skills and subagents too, so it shows the models that really ran.
+            models = event.get("modelUsage") or {}
+            if isinstance(models, dict) and models:
+                metrics["models"] = {
+                    str(name): {
+                        "output_tokens": int(entry.get("outputTokens") or 0),
+                        "cost_usd": round(float(entry.get("costUSD") or 0), 4),
+                    }
+                    for name, entry in sorted(models.items())
+                    if isinstance(entry, dict)
+                }
     rounds = re.findall(r"^\s*ROUNDS:\s*(\d+)\s*$", result_text(stream), re.MULTILINE)
     if rounds:
         metrics["rounds"] = int(rounds[-1])
@@ -384,6 +401,10 @@ class Runner:
         command = [binary, "-p", "--permission-mode", args.permission_mode, "--max-turns", str(args.max_turns)]
         # Headless sessions skip project-enabled plugins, so load the factory plugin explicitly.
         command += ["--plugin-dir", str(self.root / PLUGIN_DIR)]
+        # MCP tool definitions cost context on every turn, so start no MCP server unless the chapter needs one.
+        command += ["--strict-mcp-config"]
+        if chapter.browser:
+            command += ["--mcp-config", str(self.root / ".mcp.json")]
         model = chapter_model(chapter.key, getattr(args, "model", None))
         if model:
             command += ["--model", model]

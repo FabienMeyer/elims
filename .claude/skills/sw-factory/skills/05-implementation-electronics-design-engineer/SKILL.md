@@ -15,6 +15,10 @@ Implement the electronic-design portion of one approved hardware leaf. Work as
 a Chapter 5 implementation specialist; do not approve or independently verify
 your own design.
 
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/quiet-commands.md` before you run tests, builds, or other commands.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
+
 ## Entry gate
 
 Require the same approved artifacts, authoritative `rdy-to-implement` label,

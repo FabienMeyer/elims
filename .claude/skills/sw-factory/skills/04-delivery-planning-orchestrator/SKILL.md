@@ -33,9 +33,8 @@ consolidated-approval mode, accept the exact provisional package with Product
 Reviewer `pass`. Defer product-package and issue-plan approval to one
 consolidated gate immediately before publication.
 
-Read `docs/contributing/issues-and-branches.md` and
-`${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md` before coordinating
-the workflow.
+Read `docs/contributing/issues-and-branches.md` before coordinating the
+workflow.
 
 ## Workflow
 
@@ -139,7 +138,7 @@ autopilot mode, return `issue-plan-reviewed` after the shape session and
 `planning-needs-decision` when a question needs the owner.
 Report the package paths, approved plan path and revision, review report,
 repository, publication verdict, identifier-to-URL mapping, and any residual
-risks. Append the required context report.
+risks.
 
 The next eligible command for a published implementation leaf is
 `/implementation-orchestrator` with the authoritative leaf issue and approved

@@ -4,6 +4,7 @@ description: Assess an approved ELIMS specification for significant architectura
 argument-hint: "<approved PRD path> <proposed or approved specification path> [existing ADR path]"
 disable-model-invocation: true
 model: opus
+effort: high
 ---
 
 # Architecture Shaper
@@ -28,7 +29,6 @@ Canonical resources:
 - ADR template: `${CLAUDE_SKILL_DIR}/../shared/templates/architecture-decision-requirements-template.md`
 - No-ADR assessment template: `${CLAUDE_SKILL_DIR}/../shared/templates/product-requirements-document-assessment-template.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
-- Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
 - Claim provenance: `${CLAUDE_SKILL_DIR}/../shared/rules/claim-provenance.md`
 - Autonomous decisions: `${CLAUDE_SKILL_DIR}/../shared/rules/autonomous-decisions.md`
 - Lessons: `.claude/learning/lessons.md`
@@ -84,7 +84,6 @@ Do not create an ADR for routine implementation detail or a decision already gov
 8. Report unresolved decisions, uncovered evidence, and the next gate: the
    definition approval, in which the human approves the specification and the
    ADR or no-ADR assessment together (`/approve <specification> <ADR or assessment>`).
-9. Append the required context report to the task result and each ADR or assessment created or revised.
 
 ## Boundaries
 

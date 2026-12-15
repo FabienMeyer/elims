@@ -7,12 +7,17 @@ context: fork
 agent: general-purpose
 background: false
 model: opus
+effort: high
 ---
 
 # Diagnostic Engineer
 
 Establish an evidence-backed root cause and regression-test seam before a bug
 fix enters Red. Diagnose only; do not change production behavior.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/quiet-commands.md` before you run tests, builds, or other commands.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
 
 ## Entry gate
 

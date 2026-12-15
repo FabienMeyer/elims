@@ -4,6 +4,7 @@ description: Coordinate reader-facing technical documentation and independent do
 argument-hint: "<leaf> <PRD> <specification> <architecture result> <Chapter 6 report> [traceability matrix]"
 disable-model-invocation: true
 model: haiku
+effort: low
 ---
 
 # Technical Documentation Orchestrator

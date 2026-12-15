@@ -14,6 +14,8 @@ model: sonnet
 Detect material divergence between selected documents and the implementation in
 a fresh, read-only context. Produce evidence; do not edit documents or code.
 
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
+
 ## Inputs
 
 Require a document path or directory and enough lifecycle context to distinguish

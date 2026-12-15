@@ -7,11 +7,16 @@ context: fork
 agent: Explore
 background: false
 model: opus
+effort: high
 ---
 
 # Code Reviewer
 
 Review a completed implementation in a fresh, read-only context. Return evidence and a verdict; never modify the work under review.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/quiet-commands.md` before you run tests, builds, or other commands.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
 
 ## Inputs and gate
 

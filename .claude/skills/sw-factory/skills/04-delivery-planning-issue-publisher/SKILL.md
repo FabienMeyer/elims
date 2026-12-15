@@ -7,6 +7,7 @@ context: fork
 agent: general-purpose
 background: false
 model: haiku
+effort: low
 ---
 
 # GitHub Issue Publisher
@@ -15,8 +16,10 @@ Publish an approved ELIMS issue hierarchy to GitHub. This skill mutates only
 issues and the required `rdy-to-implement` and `workflow:*` labels in the
 explicitly supplied repository.
 
-Read `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md` before publication and append its context report to every task result. This skill never edits local files. Issue Shaper records the returned mapping in the issue plan.
+This skill never edits local files. Issue Shaper records the returned mapping in the issue plan.
 Read `docs/contributing/issues-and-branches.md` and reject publication when an approved title or label set does not follow its canonical convention.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
 
 ## Entry gate
 
@@ -96,7 +99,5 @@ Return exactly one verdict:
 - `blocked`: no safe mutation could start or a conflict requires human direction.
 
 Return the target repository, plan revision, verdict, operation log, identifier-to-URL mapping, label verification, hierarchy verification, failures, and remaining actions.
-
-End the result with the required context report.
 
 Do not implement issues, modify local artifacts, approve the plan, merge, deploy, or change unrelated GitHub state.

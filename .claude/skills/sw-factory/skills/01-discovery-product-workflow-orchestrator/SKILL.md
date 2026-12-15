@@ -24,8 +24,8 @@ that prevents specification, a passing size assessment, and an exact
 explicit human decision because it changes the permitted product scope.
 
 Run `${CLAUDE_SKILL_DIR}/../shared/scripts/validate_workflow.py` against the PRD.
-Read the shared context-reporting, frozen-artifact, review-convergence, and
-autonomous-decisions rules, and `.claude/learning/lessons.md`.
+Read the shared frozen-artifact, review-convergence, and autonomous-decisions
+rules, and `.claude/learning/lessons.md`.
 Return `product-workflow-blocked` with missing evidence when an entry gate fails.
 
 ## Workflow record
@@ -109,8 +109,8 @@ match. Never create a duplicate merely because this is a new session.
 ## Completion report
 
 Return `product-workflow-complete` after the recorded definition approval.
-Report the approved artifacts, review reports, the merge that starts the
-planning workflow, and the required context report.
+Report the approved artifacts, review reports, and the merge that starts the
+planning workflow.
 
 The next eligible command for a published implementation leaf is
 `/implementation-orchestrator`.

@@ -7,11 +7,14 @@ context: fork
 agent: Explore
 background: false
 model: opus
+effort: high
 ---
 
 # Issue Reviewer
 
 Perform an independent, read-only review in a fresh context. Review every issue in the proposed hierarchy and return evidence-based verdicts. Do not rely on the issue-shaping conversation or unstated intent.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
 
 ## Entry gate
 
@@ -31,7 +34,6 @@ Canonical resources:
 - Issue-plan template: `${CLAUDE_SKILL_DIR}/../shared/templates/issue-plan-template.md`
 - Workflow policy: `${CLAUDE_SKILL_DIR}/../shared/rules/workflow-policy.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
-- Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
 - Review convergence: `${CLAUDE_SKILL_DIR}/../shared/rules/review-convergence.md`
 - Assumption lifecycle: `${CLAUDE_SKILL_DIR}/../shared/rules/assumption-lifecycle.md`
 - Issue, label, and branch conventions: `docs/contributing/issues-and-branches.md`
@@ -139,6 +141,5 @@ Return only a review report with:
 9. Blocking findings with artifact, section, and evidence.
 10. Follow-ups in one `elims-follow-up` block, and the patterns of required findings in one `elims-observation` block (review-convergence rule), and ASD-STE100-assisted language findings.
 11. Exact revision target and the questions the responsible shaper must reopen.
-12. Context report in the required shared format.
 
 Do not edit the issue plan, source artifacts, code, or external tracker. Do not invoke another skill or approve the hierarchy. Only a human can approve the reviewed issue plan.

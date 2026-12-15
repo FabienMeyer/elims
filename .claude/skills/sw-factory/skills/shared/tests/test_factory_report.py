@@ -37,7 +37,15 @@ RECORDS = [
         "finished": "2026-12-07T10:00:00Z",
         "chapters": [
             {"chapter": "ch05", "model": "opus", "duration_s": 600, "turns": 40, "rounds": 2, "output_tokens": 9000},
-            {"chapter": "ch07", "model": "sonnet", "duration_s": 120, "turns": 10, "output_tokens": 1000},
+            {
+                "chapter": "ch07",
+                "model": "sonnet",
+                "duration_s": 120,
+                "turns": 10,
+                "output_tokens": 1000,
+                "cost_usd": 0.5,
+                "models": {"claude-haiku-5-5": {}, "claude-sonnet-5-5": {}},
+            },
         ],
     },
     {
@@ -70,6 +78,8 @@ def test_aggregate_and_render() -> None:
     text = report.render(summary, dt.date(2026, 12, 1), {"in_delivery": 2, "follow_ups": 3, "lessons": 4})
     assert "Most plan usage: **ch05**" in text
     assert "| ch07 | 1 | 2.0 | 10 | n/a |" in text
+    assert "| 0.50 | claude-haiku-5-5, claude-sonnet-5-5 |" in text
+    assert summary["chapters"]["ch05"]["models"] == ["opus"]
     assert "(`rdy-to-implement`): 2" in text
 
 

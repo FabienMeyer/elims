@@ -28,7 +28,6 @@ Canonical resources:
 - Change brief template: `${CLAUDE_SKILL_DIR}/../shared/templates/change-brief-template.md`
 - Specification template: `${CLAUDE_SKILL_DIR}/../shared/templates/specification-template.md`
 - Language guidance: `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`
-- Context reporting: `${CLAUDE_SKILL_DIR}/../shared/rules/context-reporting.md`
 - Assumption lifecycle: `${CLAUDE_SKILL_DIR}/../shared/rules/assumption-lifecycle.md`
 - Domain language: `${CLAUDE_SKILL_DIR}/../shared/rules/domain-language.md`
 
@@ -70,7 +69,6 @@ and do not infer a lower profile.
     evidence-contract gaps, and the next step: architecture shaping of the
     proposed specification. The human approves the specification together with
     its architecture result in one definition approval (`/approve <specification> <ADR or assessment>`).
-12. Append the required context report to the task result and each specification created or revised.
 
 ## Boundaries
 

@@ -15,6 +15,8 @@ Document one final, verified implementation for its actual users, operators,
 integrators, and maintainers. Change documentation only; never repair or
 reinterpret implementation behavior.
 
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
+
 ## Entry gate
 
 Require approved source artifacts, Chapter 6

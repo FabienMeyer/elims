@@ -7,11 +7,16 @@ context: fork
 agent: general-purpose
 background: false
 model: opus
+effort: high
 ---
 
 # Technical Verifier
 
 Verify independently that one reviewed leaf issue was built correctly. Work in a fresh, read-only context before black-box system validation. Verify evidence; never repair the work being verified.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/quiet-commands.md` before you run tests, builds, or other commands.
+
+Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write the final response.
 
 ## Entry gate
 
