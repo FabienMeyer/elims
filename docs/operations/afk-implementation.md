@@ -584,4 +584,3 @@ effort, models, AI calls, attempts, and correction rounds of each chapter. See
 [Factory optimization](factory-optimization.md) for the fields, the check
 runner, delegation, and the benchmark. Use these values, not the requested
 chapter model, to decide a model or effort change.
-
