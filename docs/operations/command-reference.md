@@ -48,6 +48,14 @@ Codex. Restart the client after configuration changes so its KiCad tools are
 loaded. Serialize all board mutations, audit placement before routing, and run
 KiCad DRC plus human visual review after routing.
 
+For small interactive chores, start Claude Code on a local Ollama model. The
+factory, reviews, and runners keep using Claude; see
+[local models](local-models.md).
+
+```powershell
+./scripts/claude-local.ps1 -Model qwen3-coder
+```
+
 ## Install dependencies
 
 ```powershell
