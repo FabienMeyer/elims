@@ -45,7 +45,7 @@ export ELIMS_LOCAL_SESSION=1
 
 args=()
 if [[ "$local_only" == 1 ]]; then
-  # No MCP server and no web tools: nothing in the session reaches a remote service.
+  # No cloud inference, no MCP server, and no web tools. Bash can still reach the network.
   # The tool list comes first because --disallowedTools takes every value up to the next option.
   args+=(--disallowedTools WebFetch WebSearch --strict-mcp-config)
 fi

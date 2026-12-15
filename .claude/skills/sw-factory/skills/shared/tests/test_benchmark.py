@@ -87,3 +87,17 @@ def test_cli_round_trip(tmp_path: Path) -> None:
         == 0
     )
     assert "## docs" in (tmp_path / "r.md").read_text(encoding="utf-8")
+
+
+def test_completeness_spans_resumed_runs_and_missing_rounds_are_unknown() -> None:
+    first = run(1, "backend", 1.0, 10)
+    first["outcome"] = "ch07: session-transient"
+    first["chapters"] = first["chapters"][:2]
+    resumed = run(1, "backend", 1.0, 10)
+    resumed["finished"] = "2026-12-09T00:00:00Z"
+    resumed["chapters"] = [{"chapter": "ch07", "verdict": "documentation-complete"}]
+    summary = bench.summarize([first, resumed])
+    assert summary["verification_completeness"] == 1.0
+    assert summary["mean_rounds"] == 0.0  # only the chapter with recorded rounds counts
+    no_rounds = bench.summarize([{"issue": 2, "outcome": "x", "chapters": [{"chapter": "ch05"}]}])
+    assert no_rounds["mean_rounds"] is None

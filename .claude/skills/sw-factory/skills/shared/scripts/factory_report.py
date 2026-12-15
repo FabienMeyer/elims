@@ -54,24 +54,34 @@ def parse_comment(body: str) -> dict[str, Any] | None:
 def collect(gh: Gh, repo: str, since: dt.date) -> list[dict[str, Any]]:
     # The search API now requires is:issue or is:pull-request; metrics comments live on leaf issues.
     query = f'repo:{repo} is:issue "elims-metrics" in:comments updated:>={since.isoformat()}'
-    numbers = json.loads(
-        gh(
-            [
-                "gh",
-                "api",
-                "-X",
-                "GET",
-                "search/issues",
-                "-f",
-                f"q={query}",
-                "-f",
-                "per_page=100",
-                "--jq",
-                "[.items[].number]",
-            ]
+    numbers: list[int] = []
+    # The search API returns at most 100 items per page and 1,000 in all.
+    for page in range(1, 11):
+        found = json.loads(
+            gh(
+                [
+                    "gh",
+                    "api",
+                    "-X",
+                    "GET",
+                    "search/issues",
+                    "-f",
+                    f"q={query}",
+                    "-f",
+                    "per_page=100",
+                    "-f",
+                    f"page={page}",
+                    "--jq",
+                    "[.items[].number]",
+                ]
+            )
+            or "[]"
         )
-        or "[]"
-    )
+        numbers += found
+        if len(found) < 100:
+            break
+    else:
+        print("warning: more than 1,000 issues have metrics; shorten the window", file=sys.stderr)
     records = []
     for number in numbers:
         bodies = json.loads(

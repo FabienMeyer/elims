@@ -96,3 +96,16 @@ def test_session_logs_and_missing_artifacts_are_refused(repo: Path) -> None:
         )
     with pytest.raises(FileNotFoundError):
         context.build(repo, base="main", head=None, leaf="L", artifacts={"prd": "missing.md"}, matrix=None, evidence=[])
+
+
+def test_changes_on_the_base_after_the_fork_are_not_listed(repo: Path) -> None:
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "leaf work")
+    git(repo, "branch", "leaf")
+    git(repo, "checkout", "-q", "-b", "other", "main~1")
+    (repo / "other.py").write_text("X = 1\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "another leaf")
+    git(repo, "checkout", "-q", "leaf")
+    packet = context.build(repo, base="other", head="leaf", leaf="L", artifacts=ARTIFACTS, matrix=None, evidence=[])
+    assert [f["path"] for f in packet["changed_files"]] == ["app.py"]

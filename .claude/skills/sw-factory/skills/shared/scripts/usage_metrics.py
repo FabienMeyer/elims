@@ -91,7 +91,8 @@ def skill_calls(stream: str) -> Counter[str]:
             data: dict[str, Any] = raw if isinstance(raw, dict) else {}
             if item.get("name") == "Skill":
                 name = str(data.get("skill") or data.get("command") or "unknown").lstrip("/")
-                calls[f"skill:{name.split()[0] if name else 'unknown'}"] += 1
+                # Runner sessions load the factory with --plugin-dir, so skills arrive as ``sw-factory:<name>``.
+                calls[f"skill:{(name.split() or ['unknown'])[0].split(':')[-1]}"] += 1
             elif item.get("name") in AGENT_TOOLS:
                 calls[f"agent:{data.get('subagent_type') or 'general-purpose'}"] += 1
     return calls

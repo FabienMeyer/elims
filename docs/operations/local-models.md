@@ -67,7 +67,7 @@ Ollama on another address. Your normal `claude` command keeps using Claude.
 ## Local-only mode
 
 Add `--local-only` (Bash) or `-LocalOnly` (PowerShell), or set
-`ELIMS_LOCAL_ONLY=1`, when nothing may leave the machine:
+`ELIMS_LOCAL_ONLY=1`, when no prompt may reach a hosted model:
 
 ```bash
 scripts/claude-local.sh --local-only qwen3-coder
@@ -80,6 +80,13 @@ scripts/claude-local.sh --local-only qwen3-coder
 The preflight then requires a loopback Ollama host (`localhost`, `127.0.0.1`,
 or `::1`), and the session starts with no MCP server (`--strict-mcp-config`)
 and without the `WebFetch` and `WebSearch` tools.
+
+Local-only mode stops cloud inference and the tools that reach remote services
+on their own. It does not isolate the machine: commands that the session runs
+through `Bash`, such as `git push`, `curl`, or a package install, can still use
+the network, and the gate guard still asks before risky ones. When code must
+not leave the machine at all, block outbound traffic for the session with the
+operating system firewall.
 
 ## Simple tasks without Claude Code
 

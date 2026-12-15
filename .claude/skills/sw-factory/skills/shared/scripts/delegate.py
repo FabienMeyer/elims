@@ -170,10 +170,13 @@ def run(
             "reason": "gating work runs only as its skill",
         }
     attempts: list[dict[str, str]] = []
+    if tier and tier not in task.tiers:
+        return {"task": kind, "status": "refused", "reason": f"{kind} may not run on {tier}"}
+    if tier in {"haiku", "sonnet", "opus"}:
+        # run calls no cloud model: name the requested tier for the caller to start.
+        return {"task": kind, "status": "escalate", "to": tier, "attempts": attempts}
     tiers = [tier] if tier else [t for t in task.tiers if t in {"deterministic", "local"}]
     for current in tiers:
-        if current not in task.tiers:
-            return {"task": kind, "status": "refused", "reason": f"{kind} may not run on {current}"}
         try:
             if current == "deterministic":
                 answer = deterministic(kind, source)
@@ -183,13 +186,10 @@ def run(
                 answer = validate(
                     kind, chat(task.prompt, source, host=host, model=model, timeout=timeout), source, root
                 )
-            else:
-                break
             return {"task": kind, "status": "done", "tier": current, "answer": answer, "attempts": attempts}
         except Escalate as reason:
             attempts.append({"tier": current, "reason": str(reason)})
-    last = tiers[-1] if tiers else task.tiers[0]
-    target = next_tier(task, last) if last in task.tiers else None
+    target = next_tier(task, tiers[-1]) if tiers else task.tiers[0]
     return {"task": kind, "status": "escalate", "to": target, "attempts": attempts}
 
 

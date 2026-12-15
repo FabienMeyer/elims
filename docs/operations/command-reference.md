@@ -54,7 +54,7 @@ factory, reviews, and runners keep using Claude; see
 
 ```powershell
 ./scripts/claude-local.ps1 -Model qwen3-coder
-./scripts/claude-local.ps1 -LocalOnly -Model qwen3-coder   # nothing leaves the machine
+./scripts/claude-local.ps1 -LocalOnly -Model qwen3-coder   # no cloud inference, MCP, or web tools
 ```
 
 Run a check with a compact result and the full log kept as evidence, and

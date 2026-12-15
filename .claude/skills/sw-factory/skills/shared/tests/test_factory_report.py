@@ -164,3 +164,18 @@ def test_reported_zero_cost_is_not_unknown() -> None:
     unknown = report.aggregate([{"issue": 3, "outcome": "x", "chapters": [{"chapter": "ch07"}]}])
     assert zero["api_equivalent_cost_usd"] == 0.0
     assert unknown["api_equivalent_cost_usd"] is None
+
+
+def test_collect_pages_through_the_search_and_requires_is_issue() -> None:
+    searches: list[list[str]] = []
+
+    def gh(command: list[str]) -> str:
+        if "search/issues" in command:
+            searches.append(command)
+            page = int(next(a for a in command if a.startswith("page=")).split("=")[1])
+            return json.dumps(list(range(100)) if page == 1 else [100])
+        return "[]"
+
+    report.collect(gh, "o/r", dt.date(2026, 12, 1))
+    assert len(searches) == 2
+    assert all("is:issue" in next(a for a in s if a.startswith("q=")) for s in searches)

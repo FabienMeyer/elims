@@ -131,7 +131,7 @@ def test_session_metrics_records_effort_attempt_and_observed_rounds(monkeypatch:
 
     assert isinstance(monkeypatch, pytest.MonkeyPatch)
     monkeypatch.delenv("CLAUDE_CODE_EFFORT_LEVEL", raising=False)
-    review = {"type": "tool_use", "name": "Skill", "input": {"skill": "code-reviewer", "args": "leaf"}}
+    review = {"type": "tool_use", "name": "Skill", "input": {"skill": "sw-factory:code-reviewer", "args": "leaf"}}
     tdd = {"type": "tool_use", "name": "Skill", "input": {"skill": "tdd-engineer"}}
     events = [
         {"type": "assistant", "message": {"content": [tdd]}},

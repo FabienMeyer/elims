@@ -63,19 +63,25 @@ SECRET_PATTERNS = (
     re.compile(r"(?i)(authorization:\s*bearer\s+)[^\s\"']+"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL),
 )
-FAILURE = re.compile(
+# Test failures come first, then other specific formats; generic words only fill the budget left.
+TEST_FAILURE = re.compile(
+    r"^FAILED\s|^ERROR\s+\S+::|"  # pytest summary lines
+    r"^E\s{2,}|"  # pytest assertion detail
+    r"^_{3,} .+ _{3,}$|"  # pytest failure header
+    r"^\s*(FAIL|\u00d7|\u2717|\u2718)\s"  # Vitest and Playwright failures
+)
+STRONG_FAILURE = re.compile(
     r"^(FAILED|ERROR)\s|"  # pytest summary lines
     r"^E\s{2,}|"  # pytest assertion detail
     r"^_{3,} .+ _{3,}$|"  # pytest failure header
-    r"\b\d+ (failed|errors?)\b|"  # pytest and Vitest counts
     r"^\s*(FAIL|\u00d7|\u2717|\u2718)\s|"  # Vitest and Playwright failures
     r"^\S+:\d+(:\d+)?:? (error|[A-Z]{1,4}\d{2,4})\b|"  # mypy, ruff, compilers
     r"\berror TS\d+|"  # TypeScript
     r"^Traceback \(most recent call last\)|"
-    r"^\w*(Error|Exception)(:|$)|"
-    r"\b(error|failed|failure|fatal)\b",
-    re.IGNORECASE,
+    r"^\w*(Error|Exception)(:|$)"
 )
+WEAK_FAILURE = re.compile(r"\b(error|failed|failure|fatal)\b", re.IGNORECASE)
+SUMMARY = re.compile(r"\b\d+ (failed|errors?|passed)\b|^Tests\s+\d+|^=+ .*(failed|error).* =+$", re.IGNORECASE)
 PYTEST_COUNTS = re.compile(r"(?:^|\s)(\d+) (passed|failed|errors?|skipped|xfailed|xpassed)\b")
 VITEST_COUNTS = re.compile(r"Tests\s+(?:(\d+) failed \| )?(\d+) passed")
 
@@ -91,12 +97,35 @@ def redact(text: str, env: Mapping[str, str] | None = None) -> str:
     return text
 
 
+def _window(index: int, size: int) -> range:
+    return range(max(0, index - CONTEXT), min(size, index + CONTEXT + 1))
+
+
 def extract_failures(lines: Sequence[str], limit: int = MAX_FAILURE_LINES) -> list[str]:
-    """Return the failure lines with a little context, in order, without duplicates."""
-    keep: set[int] = set()
-    for index, line in enumerate(lines):
-        if FAILURE.search(line):
-            keep.update(range(max(0, index - CONTEXT), min(len(lines), index + CONTEXT + 1)))
+    """Return the failure lines with a little context, in log order, within ``limit`` lines.
+
+    The final summary lines are always kept. Specific failure formats are kept before generic
+    lines that only contain a word such as "error", so captured log noise cannot push out the
+    failure that matters.
+    """
+    size = len(lines)
+    summary = [i for i in range(size) if SUMMARY.search(lines[i])][-3:]
+    tests = [i for i in range(size) if TEST_FAILURE.search(lines[i])]
+    seen = set(tests)
+    strong = [i for i in range(size) if i not in seen and STRONG_FAILURE.search(lines[i])]
+    seen |= set(strong)
+    weak = [i for i in range(size) if i not in seen and WEAK_FAILURE.search(lines[i])]
+    if not (summary or tests or strong or weak):
+        return []
+    keep: set[int] = set(summary)
+    for group in (tests, strong, weak):
+        for index in group:
+            window = set(_window(index, size)) | {index}
+            if len(keep | window) > limit:
+                window = {index}
+            if len(keep | window) <= limit:
+                keep |= window
+    candidates = set(summary) | {j for i in tests + strong + weak for j in _window(i, size)}
     selected: list[str] = []
     previous = -2
     for index in sorted(keep):
@@ -104,9 +133,9 @@ def extract_failures(lines: Sequence[str], limit: int = MAX_FAILURE_LINES) -> li
             selected.append("...")
         selected.append(lines[index])
         previous = index
-        if len(selected) >= limit:
-            selected.append(f"... ({len(keep) - len(selected)} more lines in the log)")
-            break
+    left = len(candidates - keep)
+    if left:
+        selected.append(f"... ({left} more matching lines in the log)")
     return selected
 
 
@@ -121,12 +150,16 @@ def test_counts(text: str) -> dict[str, int]:
     return counts
 
 
+class ReuseUnavailable(RuntimeError):
+    """The input files cannot be listed reliably, so a reuse key would be unsafe."""
+
+
 def files_of(root: Path, inputs: Iterable[str]) -> list[Path]:
     """Tracked and untracked (not ignored) files under the inputs, or under ``root`` without inputs."""
     command = ["git", "ls-files", "-co", "--exclude-standard", "--", *inputs]
     listed = subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)  # noqa: S603
     if listed.returncode != 0:
-        return sorted(p for name in inputs for p in [root / name] if p.is_file())
+        raise ReuseUnavailable(f"cannot list the input files with git: {listed.stderr.strip()}")
     return sorted(root / line for line in listed.stdout.splitlines() if (root / line).is_file())
 
 
@@ -190,7 +223,12 @@ def run(
     inputs: Sequence[str] = (),
     env_names: Sequence[str] = (),
 ) -> dict[str, Any]:
-    key = cache_key(root, command, inputs, env_names) if reuse_allowed(reuse) else None
+    log_dir = log_dir if log_dir.is_absolute() else root / log_dir
+    try:
+        key = cache_key(root, command, inputs, env_names) if reuse_allowed(reuse) else None
+    except ReuseUnavailable:
+        # Without a reliable file list the key could miss a change: run the check instead.
+        key = None
     cache = log_dir / "cache" / f"{key}.json" if key else None
     if cache and cache.is_file():
         saved: dict[str, Any] = json.loads(cache.read_text(encoding="utf-8"))

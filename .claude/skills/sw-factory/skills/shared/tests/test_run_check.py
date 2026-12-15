@@ -139,3 +139,24 @@ def test_cli_exits_with_the_command_code(tmp_path: Path) -> None:
     completed = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
     assert completed.returncode == 5
     assert json.loads(completed.stdout)["exit_code"] == 5
+
+
+def test_noise_cannot_push_out_the_failure_or_the_summary() -> None:
+    lines = [f"ERROR app.db connection retry {i}" for i in range(80)]
+    lines += ["", "FAILED tests/test_x.py::test_y - assert 1 == 2", "=== 1 failed, 9 passed in 1.0s ==="]
+    selected = check.extract_failures(lines)
+    assert len([line for line in selected if not line.startswith("...")]) <= check.MAX_FAILURE_LINES
+    assert any("FAILED tests/test_x.py::test_y" in line for line in selected)
+    assert any("1 failed, 9 passed" in line for line in selected)
+    assert selected[-1].startswith("... (") and "more matching lines" in selected[-1]
+
+
+def test_reuse_is_refused_outside_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ELIMS_CHECK_REUSE", raising=False)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    command = script(tmp_path, "print('1 passed')\n")
+    first = check.run(command, name="n", log_dir=Path("logs"), root=tmp_path, reuse=True)
+    second = check.run(command, name="n", log_dir=Path("logs"), root=tmp_path, reuse=True)
+    assert first["reused"] is False and second["reused"] is False
+    assert Path(first["log"]).parent == tmp_path / "logs"

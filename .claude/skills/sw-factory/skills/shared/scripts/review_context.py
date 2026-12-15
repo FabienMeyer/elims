@@ -78,6 +78,8 @@ def build(
             raise ValueError(f"evidence path {path} holds agent session content; pass check logs or receipts instead")
     base_commit = git("rev-parse", "--verify", f"{base}^{{commit}}", cwd=root)
     head_commit = git("rev-parse", "--verify", f"{head}^{{commit}}", cwd=root) if head else None
+    # Measure the change from the fork point, so commits that reached the base later are not listed as this leaf's.
+    fork_point = git("merge-base", base_commit, head_commit or "HEAD", cwd=root)
     return {
         "leaf": leaf,
         "approved": {kind: digest(root, path) for kind, path in sorted(artifacts.items())},
@@ -87,7 +89,8 @@ def build(
             "source": head_commit or "working-tree",
             "tree": anchored_tree_id(root, head_commit or "HEAD", include_working_tree=head_commit is None),
         },
-        "changed_files": changed_files(root, base_commit, head_commit),
+        "fork_point": fork_point,
+        "changed_files": changed_files(root, fork_point, head_commit),
         "evidence": {"traceability_matrix": matrix, "references": sorted(evidence)},
         "instructions": "Recompute the anchor before the review. Read any other file you need.",
     }

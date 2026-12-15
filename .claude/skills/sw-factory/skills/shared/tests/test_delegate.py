@@ -86,3 +86,11 @@ def test_drafts_are_marked_and_tiers_are_enforced() -> None:
     draft = delegate.run("draft-docs", "change", chat=answer("# Title"))
     assert draft["answer"].startswith("<!-- Local model draft")
     assert delegate.run("draft-docs", "x", tier="deterministic")["status"] == "refused"
+
+
+def test_a_requested_cloud_tier_is_named_not_called() -> None:
+    chat = answer("x")
+    result = delegate.run("summarize-log", LOG, tier="haiku", chat=chat)
+    assert result == {"task": "summarize-log", "status": "escalate", "to": "haiku", "attempts": []}
+    assert chat.calls == []
+    assert delegate.run("summarize-log", LOG, tier="opus")["status"] == "refused"

@@ -56,13 +56,24 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     chapters = [usage_metrics.normalized(c) for r in records for c in r.get("chapters") or []]
     summary = factory_report.aggregate(records)
     leaves = max(summary["leaves"], 1)
-    rounds = [int(c.get("rounds_observed", c.get("rounds", 0)) or 0) for c in chapters if c.get("chapter") in SUCCESS]
-    accepted = [r for r in records if factory_report.accepted(str(r.get("outcome", "")))]
+    # Only chapters that recorded rounds count; a missing value is unknown, not zero.
+    rounds = [
+        int(c["rounds_observed"] if "rounds_observed" in c else c["rounds"])
+        for c in chapters
+        if c.get("chapter") in SUCCESS and ("rounds_observed" in c or "rounds" in c)
+    ]
+    by_leaf: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for record in records:
+        by_leaf[record.get("issue")].append(record)
+    accepted = [
+        runs for runs in by_leaf.values() if any(factory_report.accepted(str(r.get("outcome", ""))) for r in runs)
+    ]
+    # Judge each accepted leaf across all of its runs: a resumed run records only the chapters it re-ran.
     verified = [
-        r
-        for r in accepted
+        runs
+        for runs in accepted
         if all(
-            any(c.get("chapter") == key and c.get("verdict") == verdict for c in r.get("chapters") or [])
+            any(c.get("chapter") == key and c.get("verdict") == verdict for r in runs for c in r.get("chapters") or [])
             for key, verdict in SUCCESS.items()
             if key != "ch05"
         )
