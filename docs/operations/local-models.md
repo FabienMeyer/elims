@@ -18,6 +18,9 @@ frontmatter names. For that reason:
 - Treat local output as a draft. The normal reviews and checks still decide
   whether a change is ready.
 - The gate and MCP guard hooks in `.claude/settings.json` still apply.
+- The launcher adds `.claude/local-session.settings.json`. Its hook blocks
+  every factory skill and command (a typed `/name` or a `Skill` tool call) in
+  the local session.
 
 ## Setup
 
@@ -34,9 +37,15 @@ frontmatter names. For that reason:
 
 ## Start a local session
 
-Run the launcher from the repository root. It checks that Ollama answers, points
-Claude Code at it for this process only, and maps the `haiku`, `sonnet`, and
-`opus` aliases and subagents to the local model.
+Run the launcher from the repository root. Before Claude Code starts, its
+preflight (`local_model.py preflight`) checks within 5 seconds that Ollama
+answers, that the model is pulled, and that the model's context window is at
+least 64k tokens (`ELIMS_LOCAL_MIN_CONTEXT`). When Ollama does not expose the
+configured window, it warns. A failed preflight stops the launcher: Claude Code
+never starts, so a session cannot fall back to Claude. The launcher then points
+Claude Code at Ollama for this process only, removes Claude credentials from
+its environment, maps every model alias and subagent to the local model, and
+sets a request timeout of 10 minutes (`ELIMS_LOCAL_API_TIMEOUT_MS`).
 
 ```powershell
 ./scripts/claude-local.ps1                      # default model qwen3-coder
@@ -54,3 +63,26 @@ PowerShell, put them after `--`:
 `./scripts/claude-local.ps1 -Model qwen3-coder -- -p "explain backend/app/main.py"`.
 Set `ELIMS_LOCAL_MODEL` to change the default model and `OLLAMA_HOST` to reach
 Ollama on another address. Your normal `claude` command keeps using Claude.
+
+## Local-only mode
+
+Add `--local-only` (Bash) or `-LocalOnly` (PowerShell), or set
+`ELIMS_LOCAL_ONLY=1`, when nothing may leave the machine:
+
+```bash
+scripts/claude-local.sh --local-only qwen3-coder
+```
+
+```powershell
+./scripts/claude-local.ps1 -LocalOnly -Model qwen3-coder
+```
+
+The preflight then requires a loopback Ollama host (`localhost`, `127.0.0.1`,
+or `::1`), and the session starts with no MCP server (`--strict-mcp-config`)
+and without the `WebFetch` and `WebSearch` tools.
+
+## Simple tasks without Claude Code
+
+For single-shot tasks such as summarizing a check log or classifying a test
+failure, `delegate.py` calls the Ollama chat API directly and validates the
+answer. See [Factory optimization](factory-optimization.md#model-delegation).
