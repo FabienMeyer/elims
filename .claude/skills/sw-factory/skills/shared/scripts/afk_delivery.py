@@ -90,6 +90,8 @@ class ChapterRun:
     verdicts: tuple[str, ...]
     # Load the project MCP servers (Playwright) only in sessions whose skills drive the local app.
     browser: bool = False
+    # Verification and acceptance evidence is never reused from an earlier check run (run_check.py).
+    fresh_evidence: bool = False
 
 
 ESCALATED = "verification-and-validation-escalated"
@@ -108,6 +110,7 @@ CHAPTERS = {
         "verified-and-agent-validated",
         ("verified-and-agent-validated", ESCALATED, "verification-and-validation-blocked"),
         browser=True,
+        fresh_evidence=True,
     ),
     "ch07": ChapterRun(
         "ch07",
@@ -121,6 +124,7 @@ CHAPTERS = {
         "ready-for-human-acceptance",
         ("ready-for-human-acceptance", "human-acceptance-blocked", "human-accepted", "human-rejected"),
         browser=True,
+        fresh_evidence=True,
     ),
 }
 
@@ -402,7 +406,16 @@ class Runner:
         command += ["--output-format", "stream-json", "--verbose", prompt]
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self.last_returncode = 0
-        stream = self.run(command, check=False)
+        previous = os.environ.get("ELIMS_CHECK_REUSE")
+        if chapter.fresh_evidence:
+            os.environ["ELIMS_CHECK_REUSE"] = "off"
+        try:
+            stream = self.run(command, check=False)
+        finally:
+            if previous is None:
+                os.environ.pop("ELIMS_CHECK_REUSE", None)
+            else:
+                os.environ["ELIMS_CHECK_REUSE"] = previous
         returncode = self.last_returncode
         (self.log_dir / f"{chapter.key}.jsonl").write_text(stream, encoding="utf-8")
         text = result_text(stream)

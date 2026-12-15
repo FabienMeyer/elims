@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import usage_metrics  # noqa: E402
+import usage_metrics
 
 MARKER = "<!-- elims-metrics -->"
 REPORT_TITLE = "ELIMS factory report"

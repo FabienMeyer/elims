@@ -191,12 +191,15 @@ def test_audit_blocks_a_risky_agent_decision(tmp_path: Path) -> None:
 
 def test_only_browser_chapters_load_the_project_mcp_servers(tmp_path: Path) -> None:
     import json
+    import os
     import subprocess
 
     commands: list[list[str]] = []
+    reuse: list[str | None] = []
 
     def execute(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         commands.append(command)
+        reuse.append(os.environ.get("ELIMS_CHECK_REUSE"))
         result = {"type": "result", "subtype": "success", "result": "VERDICT: implementation-complete"}
         return subprocess.CompletedProcess(command, 0, json.dumps(result), "")
 
@@ -210,3 +213,6 @@ def test_only_browser_chapters_load_the_project_mcp_servers(tmp_path: Path) -> N
     assert all("--strict-mcp-config" in command for command in commands)
     assert loaded == {"ch05": False, "ch06": True, "ch07": False, "ch08": True}
     assert str(tmp_path / ".mcp.json") in commands[1]
+    # Chapters 6 and 8 never reuse earlier check results.
+    assert reuse == [None, "off", None, "off"]
+    assert "ELIMS_CHECK_REUSE" not in os.environ
