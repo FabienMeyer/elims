@@ -13,7 +13,7 @@ third-party text into the agent context. Add a server only after this review.
 
 | Server | Version | Use | Limits |
 | --- | --- | --- | --- |
-| Context Mode (`context-mode`, Mert Koseoglu, Elastic-2.0) | `2.2.20` | Off unless `ELIMS_CONTEXT_MODE=1`. Chapter 6 only: index one large local file (a CI log, a report) and search it | No hooks. `ctx_execute`, `ctx_batch`, `ctx_doctor`, `ctx_upgrade`, and `ctx_purge` are removed and denied; `guard_mcp.py` also denies `ctx_index` on a URL, a folder, `.env`, or `secrets/` |
+| Context Mode (`context-mode`, Mert Koseoglu, Elastic-2.0) | `2.2.20` | Off unless `ELIMS_CONTEXT_MODE=1`. Chapter 6 only: index one large local file (a CI log, a report) and search it | No hooks. `ctx_execute`, `ctx_batch`, `ctx_doctor`, `ctx_upgrade`, and `ctx_purge` are removed and denied; `guard_mcp.py` also denies `ctx_index` on a URL, a folder, or a secret path (`.env*`, `secrets/`, `.git/`, keys) |
 
 A Context Mode search result is a pointer, not evidence. Cite the original file
 and the command that made it, and read the original lines before you state a

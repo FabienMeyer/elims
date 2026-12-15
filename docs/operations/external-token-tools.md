@@ -82,7 +82,9 @@ same verification results.
 - **Telemetry and network.** No telemetry. Network calls: URL fetch for
   `ctx_index` (denied in ELIMS), version checks in `ctx_doctor` (denied), and
   `npm` or `gh` in `ctx_upgrade` (denied). `npx` downloads the pinned package
-  from `registry.npmjs.org` once.
+  from `registry.npmjs.org` once. `npx` pins the version but does not check the
+  recorded integrity value; check it yourself with
+  `npm view context-mode@2.2.20 dist.integrity` before the first run.
 - **Storage.** One SQLite FTS5 database per project under
   `CONTEXT_MODE_DATA_DIR`. ELIMS sets it to `.elims-cache/context-mode/ch06/`
   (git-ignored). Indexed text is a copy of repository files and stays on the
@@ -109,7 +111,9 @@ these hold:
 
 Then `git status` becomes `rtk git status` and `uv run ruff check backend`
 becomes `uv run rtk ruff check backend`. RTK runs the same program with the same
-arguments and returns its exit code.
+arguments and returns its exit code. `rtk git log` shows at most 10 commits (50
+with `--oneline`) and shortens long commit bodies with a `[+N lines omitted]`
+notice; run `ELIMS_RTK=0 git log …` when the full history matters.
 
 These stay raw, with the reason checked against 1.3.0:
 
@@ -130,8 +134,9 @@ For a failed command, RTK prints `[full output: rtk recall <hash>]`; run that
 command to read the complete output.
 
 The gate guard reads through RTK: `rtk git push`, `uv run rtk git push`,
-`rtk run …`, `rtk err …`, and `rtk run -c "…"` get the same decision as the
-command without RTK.
+`rtk run …`, `rtk proxy …`, `rtk err …`, a single shell string
+(`rtk run 'gh pr merge 1'`), `-c`, `--command=…`, and `--shell` forms get the
+same decision as the command without RTK.
 
 ### Turn RTK on
 
@@ -175,7 +180,8 @@ With `ELIMS_CONTEXT_MODE=1`, `afk_delivery.py` adds the pinned server to the
 `--strict-mcp-config`, and removes `ctx_execute`, `ctx_batch`, `ctx_doctor`,
 `ctx_upgrade`, and `ctx_purge` with `--disallowedTools`. `guard_mcp.py` denies
 them too, under any server name, and also denies `ctx_index` on a URL, on a
-folder, or on `.env` and `secrets/` paths. The session keeps `ctx_index` (one
+folder, or on secret paths (`.env*`, `secrets/`, `.git/`,
+`settings.local.json`, `*.pem`, `*.key`, `*.p12`, `*.pfx`). The session keeps `ctx_index` (one
 local file or text), `ctx_search`, `ctx_resume`, and `ctx_stats`.
 
 Context Mode never replaces evidence. The indexed file stays where it is, the

@@ -23,6 +23,7 @@ See ``.claude/skills/sw-factory/skills/shared/rules/mcp-servers.md``.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -33,7 +34,10 @@ LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 READ_ONLY = re.compile(r"^(get|list|read|search|view|find|query|describe|show|check)(_|$)")
 PLAYWRIGHT = "mcp__playwright__"
 CONTEXT_MODE_TOOL = re.compile(r"^mcp__(?:[^_]|_(?!_))*context-mode(?:[^_]|_(?!_))*__(ctx_[a-z_]+)$")
-SECRET_PATH = re.compile(r"(^|[\\/])(\.env(\.|$)|secrets([\\/]|$))", re.IGNORECASE)
+SECRET_PATH = re.compile(
+    r"(^|[\\/])(\.env(\.|$)|secrets([\\/]|$)|\.git([\\/]|$)|settings\.local\.json$)|\.(pem|key|p12|pfx)$",
+    re.IGNORECASE,
+)
 CONTEXT_MODE_ALLOWED = frozenset({"ctx_index", "ctx_search", "ctx_resume", "ctx_stats"})
 URL_KEYS = ("url", "href")
 
@@ -68,8 +72,8 @@ def context_mode_decision(name: str, tool_input: Any) -> Decision | None:
     if tool_input.get("url"):
         return "deny", "Context Mode may index only local files and text, not a URL."
     if SECRET_PATH.search(path):
-        return "deny", "Context Mode may not index secret files such as `.env` or `secrets/`."
-    if path and Path(path).is_dir():
+        return "deny", "Context Mode may not index secret files such as `.env`, `secrets/`, `.git/`, or keys."
+    if path and (Path(os.environ.get("CLAUDE_PROJECT_DIR") or ".") / path).is_dir():
         return "deny", "Context Mode may index one file at a time, not a folder, so no secret file is swept in."
     return None
 

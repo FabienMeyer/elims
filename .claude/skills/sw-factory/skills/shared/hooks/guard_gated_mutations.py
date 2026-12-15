@@ -46,7 +46,7 @@ SHELL_WRAPPERS = frozenset({"bash", "sh", "zsh", "pwsh", "powershell", "cmd"})
 SHELL_COMMAND_FLAGS = frozenset({"-c", "-command", "/c", "-encodedcommand"})
 PREFIX_WORDS = frozenset({"sudo", "command", "exec", "env", "nohup", "time", "&"})
 # RTK (optional, see external_tools.py) runs its argument as a command: `rtk git push`, `rtk run gh ...`.
-RTK_RUNNERS = frozenset({"run", "bypass", "err", "test", "summary"})
+RTK_RUNNERS = frozenset({"run", "bypass", "proxy", "err", "test", "summary"})
 RTK_OPTIONS_WITH_VALUE = frozenset({"--shell"})
 RTK_COMMAND_FLAGS = frozenset({"-c", "--command"})
 
@@ -316,14 +316,28 @@ def check_segment(words: list[str], depth: int) -> Decision | None:
 
 
 def check_rtk(args: list[str], depth: int) -> Decision | None:
-    """Judge the command that ``rtk`` runs, so the wrapper never hides a gated action."""
+    """Judge the command that ``rtk`` runs, so the wrapper never hides a gated action.
+
+    ``rtk git push`` runs ``git push``. The runner subcommands run argv, or one
+    string through a shell: ``rtk run 'gh pr merge 1'``, ``rtk run -c …``,
+    ``rtk run --command=…``, and ``rtk err --shell sh '…'``.
+    """
     rest = skip_options(args, frozenset())
     if rest and rest[0] in RTK_RUNNERS:
-        rest = rest[1:]
-        for index, word in enumerate(rest[:-1]):
-            if word in RTK_COMMAND_FLAGS:
-                return evaluate(rest[index + 1], depth + 1)
-        rest = skip_options(rest, RTK_OPTIONS_WITH_VALUE)
+        rest, shell, index = rest[1:], False, 0
+        while index < len(rest) and rest[index].startswith("-"):
+            option, equals, value = rest[index].partition("=")
+            if option in RTK_COMMAND_FLAGS:
+                text = value if equals else (rest[index + 1] if index + 1 < len(rest) else "")
+                return evaluate(text, depth + 1)
+            if option in RTK_OPTIONS_WITH_VALUE:
+                shell = True
+                index += 1 if equals else 2
+                continue
+            index += 1
+        rest = rest[index:]
+        if rest and (shell or len(rest) == 1):
+            return evaluate(" ".join(rest), depth + 1)
     decision = check_segment(rest, depth + 1) if rest else None
     if decision is not None and decision[0] == "allow":
         # A grant covers one plain command only, never a wrapped one.

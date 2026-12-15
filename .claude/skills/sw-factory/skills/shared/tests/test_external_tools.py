@@ -333,6 +333,25 @@ def test_rtk_wrapper_never_hides_a_gated_action(command: str) -> None:
     assert gate.evaluate(f'rtk run -c "{command}"') == plain
 
 
+@pytest.mark.parametrize(
+    "wrapped",
+    [
+        "rtk run --command='gh pr merge 1'",
+        "rtk run 'gh pr merge 1'",
+        "rtk bypass 'gh pr merge 1'",
+        "rtk proxy gh pr merge 1",
+        "rtk err --shell sh 'gh pr merge 1'",
+        "rtk summary --shell=sh 'gh pr merge 1'",
+        "rtk test --shell sh 'gh pr merge 1'",
+        "rtk run -v -c 'gh pr merge 1'",
+    ],
+)
+def test_rtk_shell_string_forms_keep_the_gate(wrapped: str) -> None:
+    assert gate.evaluate(wrapped) == gate.evaluate("gh pr merge 1")
+    label = wrapped.replace("gh pr merge 1", "gh issue edit 1 --add-label rdy-to-implement")
+    assert gate.evaluate(label) == gate.evaluate("gh issue edit 1 --add-label rdy-to-implement")
+
+
 def test_gate_guard_ignores_the_rtk_switch(monkeypatch: pytest.MonkeyPatch) -> None:
     commands = ["git push", "gh pr merge 1", "git status", "python flow.py approve --apply"]
     before = [gate.evaluate(command) for command in commands]
@@ -364,6 +383,9 @@ def test_project_settings_keep_the_guards() -> None:
         ("mcp__context-mode__ctx_index", {"url": "https://example.com"}, "deny"),
         ("mcp__context-mode__ctx_index", {"path": ".env"}, "deny"),
         ("mcp__context-mode__ctx_index", {"path": "config/secrets/key.pem"}, "deny"),
+        ("mcp__context-mode__ctx_index", {"path": ".git/config"}, "deny"),
+        ("mcp__context-mode__ctx_index", {"path": ".claude/settings.local.json"}, "deny"),
+        ("mcp__context-mode__ctx_index", {"path": "deploy/tls.key"}, "deny"),
         ("mcp__context-mode__ctx_execute", {"code": "print(1)", "language": "python"}, "deny"),
         ("mcp__context-mode__ctx_batch", {"commands": []}, "deny"),
         ("mcp__context-mode__ctx_doctor", {}, "deny"),
@@ -379,7 +401,11 @@ def test_mcp_guard_limits_context_mode(tool: str, tool_input: dict[str, object],
     assert (decision[0] if decision else None) == expected
 
 
-def test_mcp_guard_denies_indexing_a_folder(tmp_path: Path) -> None:
+def test_mcp_guard_denies_indexing_a_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "logs").mkdir()
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    relative = mcp_guard.evaluate("mcp__context-mode__ctx_index", {"path": "logs"})
+    assert relative is not None and relative[0] == "deny"
     decision = mcp_guard.evaluate("mcp__context-mode__ctx_index", {"path": str(tmp_path)})
     assert decision is not None and decision[0] == "deny"
 
