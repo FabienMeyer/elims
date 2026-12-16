@@ -4,7 +4,7 @@ Use this area for changes that affect multiple components or the whole product. 
 
 ## Current specifications
 
-- [SPEC-003](proposed/SPEC-003-software-factory-v2.md): Software factory v2 harness hardening and parallel delivery (proposed).
+- [SPEC-003](proposed/SPEC-003-software-factory-v2.md): Software factory v2 harness hardening (proposed).
 
 ## Lifecycle
 

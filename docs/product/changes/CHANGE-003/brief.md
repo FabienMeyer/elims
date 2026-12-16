@@ -1,6 +1,6 @@
 ---
 id: CHANGE-003
-title: Software factory v2 harness hardening and parallel delivery
+title: Software factory v2 harness hardening
 status: draft
 owner: Fabien Meyer
 created: 2026-12-16
@@ -23,8 +23,8 @@ related_prd: docs/product/requirements/draft/PRD-003-software-factory-v2.md
 ## Desired outcome
 
 The ELIMS software factory delivers changes with gates that a model-controlled
-session cannot bypass, with reproducible and recoverable runs, and with safe
-parallel execution that is measured before it is trusted.
+session cannot bypass, and with reproducible and recoverable runs. Delivery
+stays sequential, and the change adds no paid evaluation runs.
 
 ## Affected users and value
 
@@ -32,8 +32,7 @@ parallel execution that is measured before it is trusted.
   A prompt-injected agent cannot fabricate them or merge without them.
 - **Factory maintainer (primary):** can reproduce, recover, and explain every
   run from recorded evidence.
-- **ELIMS contributors (secondary):** get faster verified deliveries when
-  parallel execution is proven safe.
+- **ELIMS contributors (secondary):** get fewer stalled or repeated deliveries.
 
 ## Externally observable behavior
 
@@ -43,7 +42,7 @@ parallel execution that is measured before it is trusted.
   gate files stops with a blocked verdict.
 - Every stopped leaf shows a classified reason and the Blocked status.
 - Run records name the Claude Code version, model, effort, plugin, and policy.
-- Parallel Chapter 6 verification and parallel leaves stay off until enabled.
+- Leaves and Chapter 6 verifiers stay sequential, as today.
 
 ## Affected components
 
@@ -74,7 +73,6 @@ for the security work, leave a gate open. It does not touch production data.
 - Branch protection and rulesets on `main` and `integration/*` are unknown.
 - Whether `disable-model-invocation` blocks orchestrator calls at runtime is
   not verified.
-- The variance of agent sessions, which sets the benchmark size, is unknown.
 
 ## Workflow assessment
 
@@ -96,7 +94,7 @@ for the security work, leave a gate open. It does not touch production data.
 | Security review | Yes | Credential, gate, and injection changes |
 | Migration validation | No | No database schema change |
 | Rollback validation | Yes | Each flag off and each revert restores current behavior |
-| Performance validation | No | Benchmark is a success measure, not a gate |
+| Performance validation | No | No performance-sensitive behavior |
 | Operational validation | Yes | Workflows run on GitHub Actions |
 | Documentation review | Yes | Operations and factory documentation change |
 | Human acceptance | Yes | Critical profile |
@@ -106,8 +104,8 @@ for the security work, leave a gate open. It does not touch production data.
 | Decision | Owner | State | Resolution |
 | --- | --- | --- | --- |
 | Credential split for model sessions | Fabien Meyer | Open | Recommended: read-only `GITHUB_TOKEN` for sessions, PAT kept by the runner |
-| Budget for agent-behavior evals and the benchmark | Fabien Meyer | Open | Recommended: about 30 paired Chapter 6 runs, then review |
-| One PRD for all five waves (size exception) | Fabien Meyer | Decided 2026-12-16 | Approved by decision card |
+| Parallel execution and paid evaluation runs | Fabien Meyer | Decided 2026-12-16 | Out of scope: the plan has limited tokens |
+| One PRD for all waves (size exception) | Fabien Meyer | Decided 2026-12-16 | Approved by decision card |
 
 ## Related documents
 

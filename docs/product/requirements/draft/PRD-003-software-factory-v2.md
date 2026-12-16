@@ -1,6 +1,6 @@
 ---
 id: PRD-003
-title: Software factory v2 harness hardening and parallel delivery
+title: Software factory v2 harness hardening
 status: draft
 owner: Fabien Meyer
 created: 2026-12-16
@@ -26,8 +26,8 @@ The ELIMS software factory runs agent sessions that hold the maintainer's
 GitHub credential, and its human gates are files that an agent can write. This
 PRD makes the factory's guarantees real: no write credential in agent
 sessions, authenticated human gates, deterministic checks after every session,
-reproducible and recoverable runs, and parallel execution that is measured
-before it is enabled. It covers five waves in one PRD under an approved size
+and reproducible and recoverable runs. Delivery stays sequential, and the
+change adds no paid evaluation runs. It covers four waves in one PRD under an approved size
 exception.
 
 ## Problem statement
@@ -37,9 +37,8 @@ the runtime does not enforce that separation. A prompt-injected agent in a
 delivery session can push, label, or move Project status with the inherited
 token. The merge workflow runs scripts from the candidate branch with the
 same token. Approval and acceptance records carry a self-declared name. Runs
-use an unpinned Claude Code version and keep no durable checkpoint in CI.
-Leaves can run in parallel with overlapping ownership, and integrated results
-are not verified.
+use an unpinned Claude Code version and keep no durable checkpoint in CI. A
+stop outside a session can leave a leaf without a status or a reason.
 
 ## Background and evidence
 
@@ -62,8 +61,8 @@ evidence, is the
 - Make every mandatory gate hold against an agent that does not follow its
   instructions.
 - Make every run reproducible and every interruption recoverable.
-- Enable parallel work only where dependencies, ownership, and evidence
-  permit, and only with measured results.
+- Use no more tokens than today: deterministic checks replace model work
+  where they can.
 
 ## Non-goals
 
@@ -71,6 +70,8 @@ evidence, is the
 - Adopt the Claude Agent SDK or an orchestration framework.
 - Change ELIMS product behavior.
 - Reduce reasoning quality only to reduce token use.
+- Run leaves or Chapter 6 verifiers in parallel.
+- Add agent-behavior or end-to-end evaluation runs that use plan tokens.
 
 ## User journeys and use cases
 
@@ -82,8 +83,8 @@ evidence, is the
    from the pushed Chapter 5 work and repeats no completed mutation.
 4. The maintainer opens a run record and sees the runtime, model, effort,
    agent tree, durations, and evidence hashes.
-5. The maintainer enables parallel Chapter 6 verification for one plan and
-   compares it with the sequential baseline.
+5. A merge into the integration branch fails. The leaf shows the reason and
+   the Blocked status, and no slot stays held.
 
 ## Terms and domain language
 
@@ -105,14 +106,12 @@ evidence, is the
 | PR-5 | The workflow profile and the acceptance gate use the stricter of the declared risk and the risk derived from the changed files. | Must | Stops gate waiver by a mislabeled plan |
 | PR-6 | Automation acts only on notes and answers from authorized identities, and logs and evidence contain no secrets. | Must | Stops forged retries and secret leakage |
 | PR-7 | Each run records the runtime, model, effort, plugin, and policy versions, and production runs use a pinned runtime. | Must | Reproducibility |
-| PR-8 | Each session ends in one explicit, classified state, and every stopped leaf shows its reason and the Blocked status. | Must | No silent stalls |
+| PR-8 | Each session ends in one explicit, classified state, and every stopped leaf, including a failed merge, shows its reason and the Blocked status. | Must | No silent stalls |
 | PR-9 | An interrupted delivery resumes from durable state without loss of completed chapter work or repetition of mutations. | Must | Recovery |
 | PR-10 | Skill, agent, and command definitions pass automatic validation that includes negative cases. | Must | Static correctness |
-| PR-11 | Leaves run in parallel only when dependencies are satisfied, ownership does not overlap with any leaf in delivery, merges into one integration branch are serialized, and the integrated result is verified. | Must | Safe horizontal parallelism |
-| PR-12 | Independent Chapter 6 verifiers can run in parallel on the same candidate, and a missing, failed, cancelled, or malformed mandatory result blocks progression. | Should | Faster verification without lost rigor |
-| PR-13 | Each run produces per-agent records and a summary with the critical path, time per chapter, correction loops, and human interventions. | Should | Observability |
-| PR-14 | The evaluation framework separates static, deterministic, agent-behavior, and end-to-end levels, and compares sequential and parallel execution. | Should | Evidence for decisions |
-| PR-15 | Model and effort assignments change only with evaluation evidence. | Could | Cost without quality loss |
+| PR-11 | Each run produces per-agent records and a summary with the critical path, time per chapter, correction loops, and human interventions. | Should | Observability |
+| PR-12 | Every gate, permission, and recovery rule has a deterministic regression case that runs in CI without model calls. | Should | Evidence without token cost |
+| PR-13 | Model and effort assignments change only with recorded cost and quality data from real runs. | Could | Cost without quality loss |
 
 ## Quality expectations
 
@@ -122,8 +121,8 @@ evidence, is the
 | QE-2 | Violations are blocked | 100% of the permission-violation, gate-bypass, prompt-injection, and stale-evidence regression cases block |
 | QE-3 | Independent validation | The harness from the base commit validates each candidate harness change |
 | QE-4 | Reversible | Each package reverts in one merge, and each flag off restores current behavior |
-| QE-5 | Conservative concurrency | Defaults stay at 1 leaf and sequential Chapter 6 until enabled |
-| QE-6 | Measured claims | A speed or cost claim needs at least 5 paired runs per arm with the runtime, models, and effort pinned |
+| QE-5 | Sequential delivery | `ELIMS_MAX_PARALLEL` stays 1 and Chapter 6 verifiers run in order |
+| QE-6 | No added token use | New checks make no model calls; no paid evaluation runs are added |
 | QE-7 | Command compatibility | Existing slash commands keep working or have an alias |
 | QE-8 | Low overhead | Deterministic post-session checks add at most 2 minutes to a chapter |
 
@@ -137,30 +136,30 @@ evidence, is the
 - Wave B, reliability: pinned runtime, run identity, structured outcomes,
   timeouts, harness-failure notes, durable checkpoints.
 - Wave C, skills: extended `audit_skills.py` and skill fixes.
-- Wave D, parallelism: global ownership claims, merge serialization,
-  integrated verification, parallel Chapter 6 behind a flag, local resource
-  isolation.
-- Wave E, evidence: per-agent records, execution summary, L1 to L4 evals,
-  benchmark.
+- Wave D, evidence: per-agent records, execution summary, deterministic
+  regression catalogue, merge-failure notes.
 
 ### Excluded
 
 - A GitHub App token. It is a later change after the credential split works.
+- Parallel leaves, parallel Chapter 6 verification, and the sequential
+  versus parallel benchmark.
+- Agent-behavior (L3) and end-to-end (L4) evaluation runs.
 - Model or effort changes without evaluation data.
 - Changes to ELIMS product code.
 
 ## Size assessment
 
 - **Primary outcome:** factory gates and runs that hold against a
-  non-compliant agent, with measured parallel delivery.
+  non-compliant agent.
 - **Independently valuable:** yes, as a whole; each wave also has value.
-- **Product requirements:** 15 (maximum 12 without an approved exception)
+- **Product requirements:** 13 (maximum 12 without an approved exception)
 - **Quality expectations:** 8 (maximum 8 without an approved exception)
 - **Sibling outcomes excluded or deferred:** GitHub App token; model routing
-  changes.
+  changes; parallel delivery; agent-behavior and end-to-end evaluations.
 - **Dependencies on sibling PRDs:** none.
 - **Size result:** exception-approved
-- **Approved exception:** One PRD for all five waves. Rejected split: one PRD
+- **Approved exception:** One PRD for all waves. Rejected split: one PRD
   per wave, starting with security. Decision maker: Fabien Meyer, 2026-12-16,
   by decision card. Rationale: one review and one plan for one factory
   evolution.
@@ -190,8 +189,7 @@ evidence, is the
 | Sessions need GitHub reads that the read-only token cannot give | Medium | Medium | Read-only token keeps issue and code reads; runner does writes |
 | Authenticated gates break the current approval flow | Medium | High | Feature flag; old path kept until validated |
 | Protected-path check blocks legitimate harness work | High | Medium | Paths stay changeable with the infrastructure factor and human acceptance |
-| Parallel runs hide defects | Low | High | Off by default; benchmark compares detection rates |
-| Eval runs use plan quota | High | Medium | Budget decision before L3 and L4 runs |
+| Deterministic checks miss agent misbehavior that only real runs show | Medium | Medium | Regression cases from real run logs; revisit L3 evals when tokens allow |
 
 ## Success measures
 
@@ -201,27 +199,24 @@ evidence, is the
 | Bypass cases blocked | Not measured | 100% | Regression catalogue |
 | Runs with a recorded runtime version | 0% | 100% | Run manifest audit |
 | Stopped leaves with a reason and Blocked status | Not all | 100% | Harness-failure tests |
-| Chapter 6 wall-clock, parallel versus sequential | Not measured | Measured, with detection rate not lower | Paired benchmark |
+| Chapter 5 work lost by a later transient stop | Lost in CI | None | Durable-resume tests |
 
 ## Rollout and adoption considerations
 
-Wave A and Wave C go first. Wave B, Wave E, and model work start after the
-token-optimization work merges. Parallel features ship off and are enabled per
-repository variable after the benchmark. `ELIMS_MAX_PARALLEL` stays at 1
-until the parallel safety work is merged.
+Wave A and Wave C go first. Wave B, Wave D, and model work start after the
+token-optimization work merges. `ELIMS_MAX_PARALLEL` stays at 1.
 
 ## Open questions
 
 - Credential split: is a read-only `GITHUB_TOKEN` for sessions acceptable as
   the first step? Recommended: yes.
-- Evaluation budget: about 30 paired Chapter 6 runs on Opus at high effort for
-  the first benchmark. Recommended: approve, then review the variance.
 
 ## Product decisions
 
 | Date | Decision | Decision maker | Rationale |
 | --- | --- | --- | --- |
-| 2026-12-16 | One PRD covers all five waves (size exception) | Fabien Meyer | One review and one plan for one factory evolution |
+| 2026-12-16 | One PRD covers all waves (size exception) | Fabien Meyer | One review and one plan for one factory evolution |
+| 2026-12-16 | No parallel execution and no paid evaluation runs | Fabien Meyer | The plan has limited tokens |
 
 ```text
 [AGENT-DECISION] D-1: Keep the Python harness and CLI or adopt the Claude Agent SDK?
@@ -229,14 +224,6 @@ until the parallel safety work is merged.
 - Choice: keep the CLI
 - Reason: the stream gives lifecycle events and usage; SDK billing with the plan token is unverified
 - Reversal: an execution adapter can be added later behind the session module
-```
-
-```text
-[AGENT-DECISION] D-2: Default state of parallel features?
-- Options: off by default; on by default
-- Choice: off by default
-- Reason: conservative concurrency until the benchmark shows no detection loss
-- Reversal: set the repository variable
 ```
 
 ## Approval

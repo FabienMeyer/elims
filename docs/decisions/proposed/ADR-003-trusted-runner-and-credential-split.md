@@ -106,8 +106,7 @@ Choose alternative A now and keep B as the next step.
 ## Failure containment, rollback, and recovery
 
 - Each package is one squash merge to revert.
-- Flags off restore current behavior for gates, durable resume, and parallel
-  Chapter 6.
+- Flags off restore current behavior for gates and durable resume.
 - A failed post-session check blocks only that leaf.
 
 ## Security and operations

@@ -1,6 +1,6 @@
 ---
 id: SPEC-003
-title: Software factory v2 harness hardening and parallel delivery
+title: Software factory v2 harness hardening
 status: proposed
 owner: Fabien Meyer
 created: 2026-12-16
@@ -25,7 +25,7 @@ This specification defines the observable behavior for PRD-003. It contains:
 - the authenticated gate rules;
 - the post-session checks and the session outcome states;
 - the durable checkpoint rules;
-- the parallel scheduling, merge, and Chapter 6 rules;
+- the merge-failure and Chapter 6 ordering rules;
 - the run record, the summary, and the evaluation levels.
 
 ## Terms and representations
@@ -53,11 +53,10 @@ This specification defines the observable behavior for PRD-003. It contains:
 | PR-8 | Workflows: outcome states | AC-14, AC-15, AC-16 |
 | PR-9 | Workflows: checkpoints | AC-17, AC-18 |
 | PR-10 | Business rules: definition validation | AC-19, AC-20 |
-| PR-11 | Workflows: horizontal scheduling | AC-21, AC-22, AC-23 |
-| PR-12 | Workflows: Chapter 6 | AC-24, AC-25 |
-| PR-13 | Observability | AC-26, AC-27 |
-| PR-14 | Evaluation levels | AC-28 |
-| PR-15 | Evaluation levels | AC-29 |
+| PR-8 | Workflows: merge failure; Chapter 6 | AC-21, AC-22 |
+| PR-11 | Observability | AC-23, AC-24 |
+| PR-12 | Evaluation levels | AC-25 |
+| PR-13 | Evaluation levels | AC-26 |
 
 ## Workflows and state transitions
 
@@ -105,32 +104,18 @@ prompt hash. A difference from the previous run's identity starts a new run.
 - Mutation keys include the chapter attempt.
 - A torn last line in `events.jsonl` is dropped and recorded as an event.
 
-### Horizontal scheduling
+### Merge failure
 
-- The claimed ownership set holds every leaf that is open with
-  `rdy-to-implement`, across all plans.
-- Ownership entries are normalized paths. Two entries overlap when one is a
-  prefix of the other at a path boundary. Lockfiles and the changelog are
-  always shared.
-- An unknown dependency identifier, or a leaf missing from the dependency
-  table, stops `waves` with an error.
-- Merges into one integration branch run one at a time. A leaf merges only
-  when its branch contains the current integration head and CI passed on that
-  merge result.
-- Before the feature pull request, the runner runs the technical verification
-  on the integrated head.
-- A failed merge posts a leaf note with class `merge-conflict` or
-  `integration-failure` and moves the leaf to Blocked.
+- `ELIMS_MAX_PARALLEL` stays 1. Leaves are delivered one at a time.
+- A failed merge into the integration branch posts a leaf note with class
+  `merge-conflict` or `integration-failure` and moves the leaf to Blocked, so
+  the leaf does not hold the delivery slot without a reason.
 
 ### Chapter 6
 
-When `ELIMS_CH06_PARALLEL` is `1`, the orchestrator starts the technical,
-security, and electronics verifiers that the contract needs at the same time,
-on the same anchor. Each one writes its own receipt section file. The runner
-aggregates the sections in a fixed order. The system validator starts only
-after every mandatory verifier passes. When the flag is not `1`, the order is
-the current sequential order. The technical verifier does not start the
-electronics verifier.
+The verifiers run in order, as today. The orchestrator alone starts the
+electronics verifier. The technical verifier does not start it, so it runs at
+most once per chapter.
 
 ## Business rules
 
@@ -197,8 +182,7 @@ test.
   metrics comment, and the uploaded logs.
 - Repository variables: `CLAUDE_CODE_VERSION` is removed from the workflows;
   the version is a constant in the workflow file. New variables:
-  `ELIMS_AUTHENTICATED_GATES`, `ELIMS_GATE_OWNERS`, `ELIMS_CH06_PARALLEL`,
-  `ELIMS_DURABLE_RESUME`.
+  `ELIMS_AUTHENTICATED_GATES`, `ELIMS_GATE_OWNERS`, `ELIMS_DURABLE_RESUME`.
 
 ## Permissions and access control
 
@@ -274,15 +258,12 @@ the outcome state and the blocking reason in plain words.
 | AC-18 | PR-9 | A completed status move in attempt 1 | Attempt 2 needs the same move | It runs |
 | AC-19 | PR-10 | A skill with invalid YAML, a bad name, or a broken reference | `audit_skills.py` runs | It fails and names the file and rule |
 | AC-20 | PR-10 | An orchestrator calls a skill with `disable-model-invocation: true` | `audit_skills.py` runs | It fails |
-| AC-21 | PR-11 | Leaf A in delivery owns `backend/app` | Leaf B owns `backend/app/x.py` | B is not labelled |
-| AC-22 | PR-11 | Two leaf PRs ready for one integration branch | Both reach merge | They merge one at a time, each on an up-to-date base |
-| AC-23 | PR-11 | All leaves merged | The feature PR is prepared | Technical verification ran on the integrated head |
-| AC-24 | PR-12 | Parallel Chapter 6 on | Security verifier result is missing | Chapter 6 is blocked |
-| AC-25 | PR-12 | Parallel Chapter 6 on | All verifiers pass | System validation starts once, after them |
-| AC-26 | PR-13 | A finished run | The record is read | Each agent has parent, skill, model, start, end, status, and evidence hashes |
-| AC-27 | PR-13 | The weekly report | It runs | It shows critical path, time per chapter, correction loops, interventions |
-| AC-28 | PR-14 | The eval catalogue | It runs | Cases are tagged L1 to L4, and L3 cases include planted defects |
-| AC-29 | PR-15 | A model or effort change | It is proposed | It cites a benchmark result |
+| AC-21 | PR-8 | A leaf PR whose merge into the integration branch fails | `elims-merge` ends | The leaf has a classed note and Blocked status |
+| AC-22 | PR-8 | A Chapter 6 run with the electronics factor | The verifiers run | The electronics verifier runs once, started by the orchestrator |
+| AC-23 | PR-11 | A finished run | The record is read | Each agent has parent, skill, model, start, end, status, and evidence hashes |
+| AC-24 | PR-11 | The weekly report | It runs | It shows critical path, time per chapter, correction loops, interventions |
+| AC-25 | PR-12 | The regression catalogue | CI runs it | Each gate, permission, and recovery rule has a case, and no case calls a model |
+| AC-26 | PR-13 | A model or effort change | It is proposed | It cites recorded cost and quality data |
 
 ## Verification plan
 
@@ -290,15 +271,15 @@ the outcome state and the blocking reason in plain words.
 
 | Evidence | Required | Specification rationale | Acceptance criteria |
 | --- | --- | --- | --- |
-| Focused tests | yes | Each rule has unit tests first | AC-4 to AC-11, AC-14 to AC-22, AC-24 to AC-26 |
+| Focused tests | yes | Each rule has unit tests first | AC-4 to AC-11, AC-14 to AC-20, AC-23 to AC-25 |
 | Regression tests | yes | Plugin suite and deterministic evals | All |
-| System validation | yes | Dry runs of runners and a test repository run | AC-1, AC-3, AC-12, AC-16, AC-17, AC-23 |
+| System validation | yes | Dry runs of runners and a test repository run | AC-1, AC-3, AC-12, AC-16, AC-17, AC-22 |
 | Browser validation | no | No user interface | None |
 | Security review | yes | Credentials and gates | AC-1 to AC-11 |
 | Migration validation | no | No schema | None |
-| Rollback validation | yes | Each flag off | AC-4, AC-17, AC-24 |
-| Performance validation | no | Benchmark is a measure | AC-28 |
-| Operational validation | yes | Workflows on GitHub | AC-2, AC-3, AC-13, AC-22 |
+| Rollback validation | yes | Each flag off | AC-4, AC-17 |
+| Performance validation | no | No performance-sensitive behavior | None |
+| Operational validation | yes | Workflows on GitHub | AC-2, AC-3, AC-13, AC-21 |
 | Documentation review | yes | Operations docs change | All |
 | Human acceptance | yes | Critical profile | All |
 
@@ -312,10 +293,10 @@ weaken the contract.
 | Acceptance criterion | Evidence types | Environment or boundary | Required artifact |
 | --- | --- | --- | --- |
 | AC-1, AC-2 | System, security | GitHub Actions run with a stub session | Workflow log and receipt |
-| AC-3, AC-22 | Operational | GitHub Actions on a test leaf | Workflow log |
-| AC-4 to AC-21, AC-24 to AC-27 | Focused tests | pytest | Test report |
-| AC-23 | System | Feature workflow dry run | Workflow log |
-| AC-28, AC-29 | Evaluation | Eval runner | Eval report |
+| AC-3, AC-21 | Operational | GitHub Actions on a test leaf | Workflow log |
+| AC-4 to AC-20, AC-23 to AC-25 | Focused tests | pytest | Test report |
+| AC-22 | System | Chapter 6 dry run | Session log |
+| AC-26 | Review | Pull request of the change | Cited data |
 
 ## Architecture questions
 
@@ -338,7 +319,6 @@ split, how gates are authenticated, and how the runner is decomposed.
 ## Open questions
 
 - Credential split approval (see PRD-003).
-- Evaluation budget approval (see PRD-003).
 
 ## Decisions
 
@@ -348,14 +328,6 @@ split, how gates are authenticated, and how the runner is decomposed.
 - Choice: a dedicated ref
 - Reason: survives artifact expiry and stays out of the leaf diff and anchor
 - Reversal: move the reader to another store
-```
-
-```text
-[AGENT-DECISION] D-2: Ownership overlap rule?
-- Options: exact strings; path prefixes; globs
-- Choice: path prefixes plus always-shared lockfiles
-- Reason: matches how plans write ownership today
-- Reversal: add glob support later
 ```
 
 ## Approval
