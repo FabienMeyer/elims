@@ -51,3 +51,45 @@ The package is human-approved, so these required findings are `planning-needs-de
 SPEC-003: "Permissions and access control", "Gates", "Post-session checks", "Checkpoints", "Security and privacy", "Assumption lifecycle", "Decisions", "Requirements addressed", the acceptance criteria, and the evidence mapping. Then restart ADR-003: decisions 1 and 4 change, and a decision for the manifest store is added.
 
 Language: STE-assisted. ASD-STE100 compliance is not formally verified.
+
+---
+
+# Re-review (2026-12-16, after the revisions of 7f059b0 and the re-approval a03ac5c)
+
+- **Reviewed artifacts:** `PRD-003`, `SPEC-003`, `ADR-003` at commit `62a45e4`.
+- **Reviewer:** `/product-reviewer`, in a forked fresh context. Recorded by the planning runner as a faithful summary. The reviewer made no edit and did not approve the package.
+- **Policy check:** policy 1.8.0 and profile `critical` agree. `workflow_evals.py` passes 5 of 5. The evidence contract is complete.
+
+## Verdict
+
+**`revise-specification`**, then a local revision of ADR-003 (decision 3, Security and operations, Verification). Product review is **not** `pass`. The package is human-approved, so the two new required findings are `planning-needs-decision` questions for the owner.
+
+## Status of F1 to F9
+
+All resolved: F1 (job split, AC-1 checks `/proc`), F2 (App or bot identity, AC-30), F3 (only the declared `infrastructure` factor lifts the block, AC-31), F4 (resume reuses the attempt, AC-33), F5 (AC-27 and AC-35), F6 (AC-28 and AC-29), F7 (redaction of manifest, ref, receipts, uploads, AC-32), F8 (assumption rows), F9 (D-1 is a `[HUMAN-DECISION]`).
+
+## Required findings
+
+| ID | Severity | Finding | Evidence |
+| --- | --- | --- | --- |
+| R1 | high | PR-2 is checked for `elims-merge` only (AC-3). `elims-status` runs on `pull_request`, checks out the merge commit, and runs `status.py` from it with `ELIMS_AUTOMATION_TOKEN`. A leaf that changes `status.py` (every PRD-003 leaf may) runs candidate code with the automation credential. Other credential-holding workflows are not covered by a criterion. | `.github/workflows/elims-status.yml` l.13-14, 44, 50-52; SPEC-003 PR-2 row and AC-3; ADR-003 decision 3 and Verification |
+| R2 | high | The trust boundary does not cover the Actions cache. `elims-delivery.yml` sets `enable-cache: true` in the session job; `elims-learn`, `elims-report`, and `elims-main-guard` restore the uv cache while they hold the automation token. A session can poison a cache that a credential-holding job loads. | `elims-delivery.yml` l.78-79; `elims-learn.yml` l.38; `elims-report.yml` l.40; `elims-main-guard.yml` l.114 |
+
+Recommended corrections: (R1) a criterion that every job that references the automation credential checks out the base SHA or `main` and runs no candidate file, with a workflow-lint case over all such workflows; (R2) an ADR constraint that credential-holding jobs restore no cache that an untrusted job can write and the session job saves none, with a lint case.
+
+## New follow-ups
+
+```elims-follow-up
+{"title": "Add GitHub App and OAuth token prefixes to redaction patterns", "type": "security", "components": ["sw-factory"], "finding": "SPEC-003 lists only ghp_, github_pat_ and sk-ant-; the App installation token and GITHUB_TOKEN use ghs_, and gho_/ghu_/ghr_ are not covered.", "why_not_blocking": "Known secret values are also redacted, and the trusted job knows the App token value.", "suggestion": "Add ghs_, gho_, ghu_, ghr_ and PEM private-key patterns, with one AC-32 case each.", "reviewer": "product-reviewer"}
+{"title": "Fail closed when the automation login is a gate owner", "type": "security", "components": ["sw-factory"], "finding": "ADR-003 runs the owner's PAT beside the App until validated, while SPEC-003 says the automation never acts under the owner's login; no order between PAT retirement and ELIMS_AUTHENTICATED_GATES=1 is stated.", "why_not_blocking": "The trusted job applies labels from a base-code transition table, so no gate label is applied today.", "suggestion": "Refuse ELIMS_AUTHENTICATED_GATES=1 while the automation login is in ELIMS_GATE_OWNERS, and retire the PAT before the flag is turned on.", "reviewer": "product-reviewer"}
+{"title": "Correct ADR-003 decision 3 and record the session OAuth token risk", "type": "security", "components": ["sw-factory", "github-actions"], "finding": "ADR-003 decision 3 says jobs that hold a secret never run candidate code, but the session job holds CLAUDE_CODE_OAUTH_TOKEN and runs candidate code.", "why_not_blocking": "PR-1 concerns GitHub write credentials, and the OAuth exposure exists today.", "suggestion": "Say 'the automation credential' in decision 3, and record the readable OAuth token as an [ACCEPTED-RISK] with its mitigation.", "reviewer": "product-reviewer"}
+{"title": "State that PAT retirement is not reverted by a package revert", "type": "documentation", "components": ["docs"], "finding": "ADR-003 says each package reverts in one merge, but a revert after the PAT secret is removed restores workflows that reference a missing secret.", "why_not_blocking": "Reverting to the exposed-PAT state is not a wanted recovery.", "suggestion": "Name roll-forward or token re-issue as the recovery for the identity package.", "reviewer": "product-reviewer"}
+{"title": "Define the reference diff and timing boundary for AC-27", "type": "performance", "components": ["sw-factory"], "finding": "AC-27 uses 'a typical diff' and does not say whether trusted-job start-up and artifact download count toward 2 minutes.", "why_not_blocking": "QE-8 has a criterion and an evidence type.", "suggestion": "Fix a reference diff size and state the measured interval in the manifest.", "reviewer": "product-reviewer"}
+{"title": "Tag open assumptions and add App access to a user-owned Project", "type": "documentation", "components": ["docs"], "finding": "SPEC-003 uses 'Open' without [UNVERIFIED]; whether a GitHub App reaches the user-owned Project is not in the assumption table; PRD-003 still names the automation PAT.", "why_not_blocking": "D-3 accepts either an App or a bot account.", "suggestion": "Add [UNVERIFIED] tags with gates, and add the Project-access row with gate 'before Wave A system validation'.", "reviewer": "product-reviewer"}
+{"title": "Specify chapter chaining and integration ruleset for the two-job model", "type": "maintenance", "components": ["sw-factory", "github-actions"], "finding": "ADR-003 has two jobs per chapter but does not say how chapters and Chapter 5-6 correction loops chain across jobs; the integration/* ruleset has no SPEC behavior or AC.", "why_not_blocking": "PRD risk records the redesign risk, and planning can decide the mechanism.", "suggestion": "Record the chaining mechanism and trace the ruleset to an AC or a follow-up.", "reviewer": "product-reviewer"}
+```
+
+```elims-observation
+{"pattern": "privileged-workflow-inventory-incomplete", "class": "required", "phase": "product-review", "components": ["sw-factory", "github-actions"], "lesson": "Verify a trusted-code rule against every workflow job that references the privileged secret, not one example; pull_request checkouts default to candidate code."}
+{"pattern": "cross-job-cache-poisoning", "class": "required", "phase": "product-review", "components": ["sw-factory", "github-actions"], "lesson": "A job split is a boundary only when the privileged job restores no cache, artifact, or tool state that the untrusted job can write."}
+```
