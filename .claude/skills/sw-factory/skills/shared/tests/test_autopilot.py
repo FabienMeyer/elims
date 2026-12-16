@@ -435,3 +435,21 @@ def test_status_shows_retry_queue_feature_and_planning(repo: Path) -> None:
     assert any(title.startswith("Planning question") for title in titles)
     assert any("Automatic retry 1 of 3" in item.detail for item in report.working)
     assert [item.title for item in report.next_tasks] == ["#43 [docs] Three"]
+
+
+def test_planning_commit_ignores_changes_outside_docs(repo: Path) -> None:
+    """Untracked runner logs must not make the runner commit an empty docs change."""
+    ran: list[list[str]] = []
+
+    def execute(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        ran.append(command)
+        docs_only = command[:3] == ["git", "status", "--porcelain"] and command[-1] == "docs"
+        out = "" if docs_only else ("?? artifacts/\n" if command[:2] == ["git", "status"] else "")
+        return subprocess.CompletedProcess(command, 0, out, "")
+
+    args = argparse.Namespace(base="origin/main", permission_mode="auto", max_turns=5, dry_run=False)
+    runner = afk.Runner(root=repo, publish=True, dry_run=False, log_dir=repo / "logs", execute=execute)
+    worker = planning.Planner(runner, args, "owner/repo", flow)
+    worker.commit_and_push("chore/no-issue-plan-prd-004", "docs(repository): plan PRD-004")
+    assert not any(command[:2] == ["git", "commit"] for command in ran)
+    assert any(command[:2] == ["git", "push"] for command in ran)

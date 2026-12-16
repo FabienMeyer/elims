@@ -130,7 +130,7 @@ def finish(args: argparse.Namespace, runner: Runner, flow: Any, graph: Any, repo
         verdict = runner.claude(ACCEPTANCE, acceptance_prompt(graph, leaves, tracking_url, branch), args)
         if verdict != ACCEPTANCE.success:
             return note(runner, repo, tracking, f"Feature acceptance preparation stopped: `{verdict}`.")
-        if not runner.dry_run and runner.run(["git", "status", "--porcelain"]).strip():
+        if not runner.dry_run and runner.run(["git", "status", "--porcelain", "--", "docs"]).strip():
             runner.run(["git", "add", "-A", "--", "docs"])
             runner.run(["git", "commit", "-m", f"docs(repository): human acceptance plan for {graph.plan.ident}"])
     runner.run(["git", "push", "origin", f"HEAD:refs/heads/{branch}"], mutation=True)
