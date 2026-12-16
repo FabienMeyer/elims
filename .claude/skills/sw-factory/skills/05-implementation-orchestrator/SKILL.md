@@ -92,6 +92,11 @@ Invoke `/tdd-engineer`, `/implementation-engineer`, `/refactor-engineer`, and
 approved artifacts, repository guidance, the final diff, the review anchor, and
 the matrix path with the instruction to read only its Mapping and Reverse
 mapping sections. Withhold implementation rationale and prior conclusions.
+Build that input with
+`uv run python ${CLAUDE_SKILL_DIR}/../shared/scripts/review_context.py --base <base> --leaf <leaf> --prd <PRD> --spec <specification> --architecture <ADR or assessment> --matrix <matrix> --output artifacts/review-context/<leaf>.json`
+and pass the approved paths, the anchor, and the packet path as the
+reviewer's arguments. The packet holds paths, digests, the anchor, and the
+changed files; it refuses session and correction logs.
 
 For a leaf with the `hardware` factor or electronic design artifacts, have
 `/implementation-engineer` delegate the specialist design work to

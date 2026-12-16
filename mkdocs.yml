@@ -19,6 +19,7 @@ nav:
       - Workflow reference: operations/workflow-reference.md
       - Idea Shaper: agents/idea-shaper.md
       - AFK implementation: operations/afk-implementation.md
+      - Factory optimization: operations/factory-optimization.md
       - Releases: operations/releases.md
   - Frontend:
       - Overview: components/frontend/index.md

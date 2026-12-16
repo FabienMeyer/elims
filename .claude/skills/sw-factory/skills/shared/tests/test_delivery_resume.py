@@ -95,17 +95,62 @@ def test_chapter_model_and_session_metrics(monkeypatch: object) -> None:
         "chapter": "ch05",
         "model": "opus",
         "duration_s": 62,
+        "api_duration_s": 0,
         "turns": 42,
+        "uncached_input_tokens": 10,
+        "cache_creation_tokens": 5,
+        "cache_read_tokens": 900,
+        "output_tokens": 70,
         "input_tokens": 15,
         "cached_tokens": 900,
-        "output_tokens": 70,
-        "cost_usd": 1.2346,
+        "api_equivalent_cost_usd": 1.2346,
         "models": {
-            "claude-haiku-5-5": {"output_tokens": 20, "cost_usd": 0.0346},
-            "claude-opus-5-5": {"output_tokens": 50, "cost_usd": 1.2},
+            "claude-haiku-5-5": {
+                "uncached_input_tokens": 0,
+                "cache_creation_tokens": 0,
+                "cache_read_tokens": 0,
+                "output_tokens": 20,
+                "api_equivalent_cost_usd": 0.0346,
+            },
+            "claude-opus-5-5": {
+                "uncached_input_tokens": 0,
+                "cache_creation_tokens": 0,
+                "cache_read_tokens": 0,
+                "output_tokens": 50,
+                "api_equivalent_cost_usd": 1.2,
+            },
         },
         "rounds": 2,
     }
+
+
+def test_session_metrics_records_effort_attempt_and_observed_rounds(monkeypatch: object) -> None:
+    import json
+
+    import pytest
+
+    assert isinstance(monkeypatch, pytest.MonkeyPatch)
+    monkeypatch.delenv("CLAUDE_CODE_EFFORT_LEVEL", raising=False)
+    review = {"type": "tool_use", "name": "Skill", "input": {"skill": "sw-factory:code-reviewer", "args": "leaf"}}
+    tdd = {"type": "tool_use", "name": "Skill", "input": {"skill": "tdd-engineer"}}
+    events = [
+        {"type": "assistant", "message": {"content": [tdd]}},
+        {"type": "assistant", "message": {"content": [review]}},
+        {"type": "assistant", "message": {"content": [review]}},
+        {"type": "result", "result": "VERDICT: implementation-complete"},
+    ]
+    stream = "\n".join(json.dumps(event) for event in events)
+    metrics = afk.session_metrics(stream, "ch05", None, command="/implementation-orchestrator", attempt=2)
+    assert metrics["orchestrator_model"] == "haiku"
+    assert metrics["effort"] == "default"
+    assert metrics["attempt"] == 2
+    assert metrics["ai_calls"] == {"skill:code-reviewer": 2, "skill:tdd-engineer": 1}
+    assert metrics["rounds_observed"] == 1
+    assert metrics["api_equivalent_cost_usd"] is None
+    monkeypatch.setenv("CLAUDE_CODE_EFFORT_LEVEL", "high")
+    assert (
+        afk.session_metrics(stream, "ch07", None, command="/technical-documentation-orchestrator")["effort"] == "high"
+    )
 
 
 def test_report_metrics_posts_one_comment(tmp_path: Path) -> None:
@@ -146,12 +191,15 @@ def test_audit_blocks_a_risky_agent_decision(tmp_path: Path) -> None:
 
 def test_only_browser_chapters_load_the_project_mcp_servers(tmp_path: Path) -> None:
     import json
+    import os
     import subprocess
 
     commands: list[list[str]] = []
+    reuse: list[str | None] = []
 
     def execute(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         commands.append(command)
+        reuse.append(os.environ.get("ELIMS_CHECK_REUSE"))
         result = {"type": "result", "subtype": "success", "result": "VERDICT: implementation-complete"}
         return subprocess.CompletedProcess(command, 0, json.dumps(result), "")
 
@@ -165,3 +213,6 @@ def test_only_browser_chapters_load_the_project_mcp_servers(tmp_path: Path) -> N
     assert all("--strict-mcp-config" in command for command in commands)
     assert loaded == {"ch05": False, "ch06": True, "ch07": False, "ch08": True}
     assert str(tmp_path / ".mcp.json") in commands[1]
+    # Chapters 6 and 8 never reuse earlier check results.
+    assert reuse == [None, "off", None, "off"]
+    assert "ELIMS_CHECK_REUSE" not in os.environ
