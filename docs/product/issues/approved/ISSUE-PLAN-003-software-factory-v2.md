@@ -15,7 +15,7 @@ related_decisions: [ADR-003]
 product_review: pass
 issue_review: pass
 github_repository: FabienMeyer/elims
-github_publication: pending
+github_publication: published
 language_standard: ASD-STE100 Issue 9
 ste_status: not-formally-verified
 planned_labels: [rdy-to-implement]
@@ -1585,6 +1585,35 @@ every label wave.
 
 ## GitHub publication
 
+
+Published 2026-12-16 to FabienMeyer/elims. No issue carries `rdy-to-implement`; the label-wave workflow applies it one leaf at a time.
+
 | Local identifier | GitHub issue | URL | Parent | Labels | Verification |
 | --- | --- | --- | --- | --- | --- |
-
+| ISSUE-PLAN-003 | #141 | https://github.com/FabienMeyer/elims/issues/141 | none | type:tracking, area:repository, area:ci, area:infrastructure, area:documentation | verified: title, stable marker, labels, open, parent |
+| ISSUE-301 | #142 | https://github.com/FabienMeyer/elims/issues/142 | #141 | type:security, area:repository, risk:critical, workflow:critical, impact:security | verified: title, stable marker, labels, open, parent |
+| ISSUE-302 | #143 | https://github.com/FabienMeyer/elims/issues/143 | #141 | type:security, area:ci, area:infrastructure, risk:critical, workflow:critical, impact:security, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-303 | #144 | https://github.com/FabienMeyer/elims/issues/144 | #141 | type:refactor, area:repository, risk:high, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-304 | #145 | https://github.com/FabienMeyer/elims/issues/145 | #141 | type:security, area:ci, area:infrastructure, risk:critical, workflow:critical, impact:security, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-305 | #146 | https://github.com/FabienMeyer/elims/issues/146 | #141 | type:security, area:ci, area:infrastructure, risk:critical, workflow:critical, impact:security, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-306 | #147 | https://github.com/FabienMeyer/elims/issues/147 | #141 | type:security, area:repository, risk:critical, workflow:critical, impact:security | verified: title, stable marker, labels, open, parent |
+| ISSUE-307 | #148 | https://github.com/FabienMeyer/elims/issues/148 | #141 | type:security, area:ci, area:infrastructure, risk:critical, workflow:critical, impact:security, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-308 | #149 | https://github.com/FabienMeyer/elims/issues/149 | #141 | type:security, area:repository, risk:critical, workflow:critical, impact:security | verified: title, stable marker, labels, open, parent |
+| ISSUE-309 | #150 | https://github.com/FabienMeyer/elims/issues/150 | #141 | type:security, area:repository, risk:high, workflow:critical, impact:security | verified: title, stable marker, labels, open, parent |
+| ISSUE-310 | #151 | https://github.com/FabienMeyer/elims/issues/151 | #141 | type:security, area:repository, risk:high, workflow:critical, impact:security | verified: title, stable marker, labels, open, parent |
+| ISSUE-311 | #152 | https://github.com/FabienMeyer/elims/issues/152 | #141 | type:security, area:repository, risk:high, workflow:critical, impact:security | verified: title, stable marker, labels, open, parent |
+| ISSUE-312 | #153 | https://github.com/FabienMeyer/elims/issues/153 | #141 | type:maintenance, area:repository, area:ci, risk:high, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-313 | #154 | https://github.com/FabienMeyer/elims/issues/154 | #141 | type:bug, area:repository, risk:high, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-314 | #155 | https://github.com/FabienMeyer/elims/issues/155 | #141 | type:bug, area:repository, risk:high, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-315 | #156 | https://github.com/FabienMeyer/elims/issues/156 | #141 | type:feature, area:repository, risk:high, workflow:critical, impact:operations, impact:security | verified: title, stable marker, labels, open, parent |
+| ISSUE-316 | #157 | https://github.com/FabienMeyer/elims/issues/157 | #141 | type:bug, area:repository, risk:high, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-317 | #158 | https://github.com/FabienMeyer/elims/issues/158 | #141 | type:maintenance, area:repository, risk:medium, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-318 | #159 | https://github.com/FabienMeyer/elims/issues/159 | #141 | type:bug, area:repository, risk:medium, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-319 | #160 | https://github.com/FabienMeyer/elims/issues/160 | #141 | type:maintenance, area:repository, risk:medium, workflow:critical | verified: title, stable marker, labels, open, parent |
+| ISSUE-320 | #161 | https://github.com/FabienMeyer/elims/issues/161 | #141 | type:feature, area:repository, risk:medium, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-321 | #162 | https://github.com/FabienMeyer/elims/issues/162 | #141 | type:feature, area:repository, risk:low, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-322 | #163 | https://github.com/FabienMeyer/elims/issues/163 | #141 | type:bug, area:ci, area:infrastructure, risk:high, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-323 | #164 | https://github.com/FabienMeyer/elims/issues/164 | #141 | type:maintenance, area:repository, risk:high, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-324 | #165 | https://github.com/FabienMeyer/elims/issues/165 | #141 | type:maintenance, area:repository, risk:high, workflow:critical, impact:operations | verified: title, stable marker, labels, open, parent |
+| ISSUE-325 | #166 | https://github.com/FabienMeyer/elims/issues/166 | #141 | type:documentation, area:documentation, risk:low, workflow:trivial, impact:documentation | verified: title, stable marker, labels, open, parent |
+| ISSUE-326 | #167 | https://github.com/FabienMeyer/elims/issues/167 | #141 | type:documentation, area:documentation, risk:low, workflow:trivial, impact:documentation | verified: title, stable marker, labels, open, parent |
