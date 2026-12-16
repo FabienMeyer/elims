@@ -6,7 +6,7 @@ expectations, risks, and success measures without selecting an implementation.
 
 ## Current PRDs
 
-- [PRD-003](approved/PRD-003-software-factory-v2.md): Software factory v2 harness hardening (approved).
+- [PRD-003](draft/PRD-003-software-factory-v2.md): Software factory v2 harness hardening (draft, revised).
 
 ## Lifecycle
 

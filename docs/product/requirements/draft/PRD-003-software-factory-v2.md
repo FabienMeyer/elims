@@ -1,12 +1,12 @@
 ---
 id: PRD-003
 title: Software factory v2 harness hardening
-status: approved
+status: draft
 owner: Fabien Meyer
 created: 2026-12-16
 updated: 2026-12-16
-approved_by: Fabien Meyer
-approved_at: 2026-12-16
+approved_by: null
+approved_at: null
 frozen: false
 frozen_by: null
 frozen_at: null
@@ -90,7 +90,8 @@ evidence, is the
 
 | Preferred term | Definition | Synonyms or deprecated terms | Scope and source |
 | --- | --- | --- | --- |
-| Trusted runner | Harness code from the base commit that holds the write credential and performs all GitHub mutations | Runner | This PRD |
+| Trusted runner | Harness code from the base commit, in a job separate from the model session, that holds the write credential and performs all GitHub mutations | Runner | This PRD |
+| Automation identity | The GitHub App or bot account that the trusted runner acts as; never the owner's login | Bot | This PRD |
 | Protected path | A file that controls gates, policy, hooks, workflows, or checkers | Guarded file | This PRD |
 | Candidate | The immutable tree that evidence is bound to | Review anchor | `review-anchor.md` |
 | Execution profile | A set of runtime permissions and write scope for one kind of task | Agent role | This PRD |
@@ -130,8 +131,9 @@ evidence, is the
 
 ### Included
 
-- Wave A, security: credential split, trusted privileged steps, authenticated
-  gates, protected paths, diff-derived risk, identity checks, redaction, MCP
+- Wave A, security: credential split into a session job and a trusted job,
+  a GitHub App or bot identity for the automation, trusted privileged steps,
+  authenticated gates, protected paths, diff-derived risk, identity checks, redaction, MCP
   allowlist, hook hardening as defense in depth.
 - Wave B, reliability: pinned runtime, run identity, structured outcomes,
   timeouts, harness-failure notes, durable checkpoints.
@@ -141,7 +143,6 @@ evidence, is the
 
 ### Excluded
 
-- A GitHub App token. It is a later change after the credential split works.
 - Parallel leaves, parallel Chapter 6 verification, and the sequential
   versus parallel benchmark.
 - Agent-behavior (L3) and end-to-end (L4) evaluation runs.
@@ -155,8 +156,7 @@ evidence, is the
 - **Independently valuable:** yes, as a whole; each wave also has value.
 - **Product requirements:** 13 (maximum 12 without an approved exception)
 - **Quality expectations:** 8 (maximum 8 without an approved exception)
-- **Sibling outcomes excluded or deferred:** GitHub App token; model routing
-  changes; parallel delivery; agent-behavior and end-to-end evaluations.
+- **Sibling outcomes excluded or deferred:** model routing changes; parallel delivery; agent-behavior and end-to-end evaluations.
 - **Dependencies on sibling PRDs:** none.
 - **Size result:** exception-approved
 - **Approved exception:** One PRD for all waves. Rejected split: one PRD
@@ -167,7 +167,9 @@ evidence, is the
 ## Assumptions
 
 - The automation PAT has no `workflow` scope.
-- The owner's GitHub login is the authority for human gates.
+- The owner's GitHub login is the authority for human gates, and the
+  automation never acts under that login.
+- The owner creates the GitHub App or bot account.
 - Leaves of this PRD keep human acceptance because of the security factor.
 
 ## Constraints
@@ -188,7 +190,8 @@ evidence, is the
 
 | Risk | Likelihood | Impact | Product response or decision needed |
 | --- | --- | --- | --- |
-| Sessions need GitHub reads that the read-only token cannot give | Medium | Medium | Read-only token keeps issue and code reads; runner does writes |
+| Sessions need GitHub reads that the read-only token cannot give | Medium | Medium | Read-only token keeps issue and code reads; the trusted job does writes |
+| The second job and the App identity need more runner redesign than planned | Medium | Medium | Wave A leaves split by job boundary and identity; Project access by the App is checked first |
 | Authenticated gates break the current approval flow | Medium | High | Feature flag; old path kept until validated |
 | Protected-path check blocks legitimate harness work | High | Medium | Paths stay changeable with the infrastructure factor and human acceptance |
 | Deterministic checks miss agent misbehavior that only real runs show | Medium | Medium | Regression cases from real run logs; revisit L3 evals when tokens allow |
@@ -209,8 +212,7 @@ Wave A and Wave C go first, then Wave B and Wave D. `ELIMS_MAX_PARALLEL` stays a
 
 ## Open questions
 
-- Credential split: is a read-only `GITHUB_TOKEN` for sessions acceptable as
-  the first step? Recommended: yes.
+- None. The owner answered the planning questions on 2026-12-16 (issue 139).
 
 ## Product decisions
 
@@ -218,6 +220,8 @@ Wave A and Wave C go first, then Wave B and Wave D. `ELIMS_MAX_PARALLEL` stays a
 | --- | --- | --- | --- |
 | 2026-12-16 | One PRD covers all waves (size exception) | Fabien Meyer | One review and one plan for one factory evolution |
 | 2026-12-16 | No parallel execution and no paid evaluation runs | Fabien Meyer | The plan has limited tokens |
+| 2026-12-16 | The model session runs in a job without the automation credential; a second trusted job applies its output | Fabien Meyer | One job and one user cannot hide a credential (product review F1) |
+| 2026-12-16 | A GitHub App or bot account runs the automation now, not later | Fabien Meyer | The owner's login must differ from the automation's (product review F2) |
 
 ```text
 [AGENT-DECISION] D-1: Keep the Python harness and CLI or adopt the Claude Agent SDK?
