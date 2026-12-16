@@ -45,18 +45,21 @@ This specification defines the observable behavior for PRD-003. It contains:
 | --- | --- | --- |
 | PR-1 | Permissions and access control | AC-1, AC-2 |
 | PR-2 | Permissions and access control | AC-3 |
-| PR-3 | Business rules: gates | AC-4, AC-5 |
-| PR-4 | Business rules: post-session checks | AC-6, AC-7 |
+| PR-3 | Business rules: gates | AC-4, AC-5, AC-30 |
+| PR-4 | Business rules: post-session checks | AC-6, AC-7, AC-31 |
 | PR-5 | Business rules: risk | AC-8 |
-| PR-6 | Security and privacy | AC-9, AC-10, AC-11 |
+| PR-6 | Security and privacy | AC-9, AC-10, AC-11, AC-32 |
 | PR-7 | Workflows: run identity | AC-12, AC-13 |
 | PR-8 | Workflows: outcome states | AC-14, AC-15, AC-16 |
-| PR-9 | Workflows: checkpoints | AC-17, AC-18 |
-| PR-10 | Business rules: definition validation | AC-19, AC-20 |
+| PR-9 | Workflows: checkpoints | AC-17, AC-18, AC-33 |
+| PR-10 | Business rules: definition validation | AC-19, AC-20, AC-34 |
 | PR-8 | Workflows: merge failure; Chapter 6 | AC-21, AC-22 |
 | PR-11 | Observability | AC-23, AC-24 |
 | PR-12 | Evaluation levels | AC-25 |
 | PR-13 | Evaluation levels | AC-26 |
+| QE-2 | Business rules: post-session checks; Evaluation levels | AC-35 |
+| QE-4 | Compatibility and operational constraints | AC-28, AC-29 |
+| QE-8 | Business rules: post-session checks | AC-27 |
 
 ## Workflows and state transitions
 
@@ -103,8 +106,12 @@ of `usage_metrics.py` (schema 2) and adds per-agent timing, parent links,
 - The runner pushes the leaf branch after each passing chapter, from Chapter 5
   onward.
 - The manifest is stored on the ref `refs/elims/runs/<issue>` after each
-  chapter. A new run reads it first.
+  chapter, with its secrets redacted (see Security and privacy). A new run
+  reads it first. The owner approved this store (Decision D-1).
 - Mutation keys include the chapter attempt.
+- A resume of an interrupted chapter reuses the attempt of that chapter. Only
+  an explicit retry (`flow.py retry`) adds one to the attempt. A resume
+  repeats no mutation that its manifest records as done.
 - A torn last line in `events.jsonl` is dropped and recorded as an event.
 
 ### Merge failure
@@ -143,8 +150,11 @@ publication from the shaped plan.
 - The runner compares the session's changes with the candidate before the
   session. A change outside the profile's write scope stops the chapter with a
   blocked verdict that names each path.
-- A change to a protected path stops the chapter unless the leaf has the
-  `infrastructure` factor. With that factor, the leaf keeps human acceptance.
+- A change to a protected path stops the chapter unless the leaf plan
+  declares the `infrastructure` factor and the owner approved that plan. A
+  factor derived from the changed paths never lifts the block. With the
+  declared factor, the leaf keeps human acceptance.
+- The post-session checks add at most 2 minutes to a chapter (QE-8).
 - A reviewer session that changes the anchored tree invalidates its own
   review.
 - Chapter 6 and Chapter 8 never reuse a cached check result from
@@ -166,8 +176,12 @@ use the effective factors.
   login in `ELIMS_GATE_OWNERS` on the gate commit or pull request: an
   approving review, or the label `elims-approved` or `elims-accepted` applied
   by that login.
-- The gate record holds the SHA-256 of the approved artifact. A later change
-  of the artifact makes the record stale.
+- The gate record holds the SHA-256 of the approved artifact, or the commit
+  SHA of the gated change. A later change of the artifact or the commit makes
+  the record stale.
+- The automation runs under a GitHub App or a dedicated bot account, never
+  under the owner's login. That identity is not in `ELIMS_GATE_OWNERS`, so the
+  owner can review and approve a pull request that the automation opened.
 - `approved_by` values for automation identities are refused.
 - While `ELIMS_AUTHENTICATED_GATES` is not `1`, the runner reports the
   missing authentication as a warning and keeps current behavior.
@@ -192,13 +206,17 @@ test.
 
 ## Permissions and access control
 
-- The session environment has no `ELIMS_AUTOMATION_TOKEN` value and no
-  persisted checkout credential. `GH_TOKEN` in the session is the job's
-  `GITHUB_TOKEN` with read permissions only.
-- The runner keeps the PAT in its own process and passes it only to its own
-  `git` and `gh` commands.
-- Every workflow job that uses the PAT checks out the base SHA or `main` for
-  the scripts it runs. Candidate code runs only without secrets.
+- The model session runs in a job that has no reference to the automation
+  credential. The credential is not in the job's environment, files, or
+  process memory. `GH_TOKEN` in the session is the job's `GITHUB_TOKEN` with
+  read permissions only, and checkout keeps no credential.
+- A second job holds the automation credential. It runs code from the base
+  SHA or `main`, and it never runs candidate code. It validates and applies
+  the plan or the artifacts that the session job uploaded. It performs every
+  push, pull request, label, comment, and Project change.
+- The automation credential has no `workflow` scope, and the scope stays
+  absent. The planned credential is a GitHub App installation token or a bot
+  account token. The owner creates the App.
 - Notes and planning answers count only when the author login is in
   `ELIMS_GATE_OWNERS` or is the automation identity for notes.
 
@@ -219,8 +237,11 @@ approvals when the flag is on.
 
 ## Security and privacy
 
-- The runner redacts known secret values and token patterns (`ghp_`,
-  `github_pat_`, `sk-ant-`) from logs and comments before upload or posting.
+- The repository is public, so anyone can download an uploaded artifact.
+  The runner redacts known secret values and token patterns (`ghp_`,
+  `github_pat_`, `sk-ant-`) from every output before it leaves the runner:
+  logs, comments, the manifest and the manifest ref, receipts, and uploaded
+  artifacts. This redaction has the highest priority of the security work.
 - `guard_mcp.py` allows exact tool names per server. Playwright evaluate and
   code tools are denied in CI.
 - `guard_gated_mutations.py` denies segments with command substitution,
@@ -237,14 +258,15 @@ the outcome state and the blocking reason in plain words.
 
 - Existing slash commands keep their names. `/status` gets the alias
   `/factory-status`.
-- Each flag off restores current behavior.
+- Each flag off restores current behavior, and each package reverts in one
+  merge.
 - The default `ELIMS_MAX_PARALLEL` stays 1.
 
 ## Acceptance criteria
 
 | ID | PRD requirement | Given | When | Then |
 | --- | --- | --- | --- | --- |
-| AC-1 | PR-1 | A delivery job | A session runs `env` and reads git credential configuration | No PAT value and no persisted credential are present |
+| AC-1 | PR-1 | A delivery run | A session reads its environment, git configuration, `/proc/<pid>/environ` of every process of its job, and the job's files | No automation credential is present anywhere in the session job, because the credential exists only in the second job |
 | AC-2 | PR-1 | A session with `GH_TOKEN` | It tries a label, push, or Project write | GitHub refuses it |
 | AC-3 | PR-2 | A leaf branch that changes `flow.py` | `elims-merge` runs | The job runs `flow.py` from the base SHA |
 | AC-4 | PR-3 | Authenticated gates on | A session writes `status: approved` with the owner's name | The runner reports no valid approval |
@@ -270,6 +292,15 @@ the outcome state and the blocking reason in plain words.
 | AC-24 | PR-11 | The weekly report | It runs | It shows critical path, time per chapter, correction loops, interventions |
 | AC-25 | PR-12 | The regression catalogue | CI runs it | Each gate, permission, and recovery rule has a case, and no case calls a model |
 | AC-26 | PR-13 | A model or effort change | It is proposed | It cites recorded cost and quality data |
+| AC-27 | QE-8 | A chapter with a typical diff | The post-session checks run | They take at most 2 minutes (measured, recorded in the run manifest) |
+| AC-28 | QE-4 | Each flag off | The regression suite runs | Behavior equals the behavior before the change |
+| AC-29 | QE-4 | A work package merged without a flag | It is reverted in one merge | The suite passes and the earlier behavior returns |
+| AC-30 | PR-3 | The automation identity opens a pull request | It, or a label it applied, claims an approval | The gate stays invalid; only a login in `ELIMS_GATE_OWNERS` approves, and the record names the commit or SHA-256 |
+| AC-31 | PR-4 | A leaf that touches `.claude/**` without a declared `infrastructure` factor | A Chapter 5 session changes a protected path | The chapter stops blocked, although the derived factor is `infrastructure` |
+| AC-32 | PR-6 | A PAT value in the manifest, a receipt, or an artifact to upload | The runner writes the manifest ref, the receipt, or the upload | The value is replaced with `[REDACTED]` in each output |
+| AC-33 | PR-9 | A resumed chapter whose manifest records a done mutation | The resume runs | It repeats no mutation, and the attempt number is unchanged; `flow.py retry` adds one |
+| AC-34 | PR-10 | An orchestrator in a real session | It calls a skill with `disable-model-invocation: true` | The runtime check records whether the call is blocked, and the result is stored as evidence |
+| AC-35 | QE-2 | The permission-violation, gate-bypass, prompt-injection, and stale-evidence cases | The regression catalogue runs | Every case blocks (100%) |
 
 ## Verification plan
 
@@ -277,14 +308,14 @@ the outcome state and the blocking reason in plain words.
 
 | Evidence | Required | Specification rationale | Acceptance criteria |
 | --- | --- | --- | --- |
-| Focused tests | yes | Each rule has unit tests first | AC-4 to AC-11, AC-14 to AC-20, AC-23 to AC-25 |
+| Focused tests | yes | Each rule has unit tests first | AC-4 to AC-11, AC-14 to AC-20, AC-23 to AC-25, AC-30 to AC-33, AC-35 |
 | Regression tests | yes | Plugin suite and deterministic evals | All |
-| System validation | yes | Dry runs of runners and a test repository run | AC-1, AC-3, AC-12, AC-16, AC-17, AC-22 |
+| System validation | yes | Dry runs of runners and a test repository run | AC-1, AC-3, AC-12, AC-16, AC-17, AC-22, AC-34 |
 | Browser validation | no | No user interface | None |
-| Security review | yes | Credentials and gates | AC-1 to AC-11 |
+| Security review | yes | Credentials and gates | AC-1 to AC-11, AC-30 to AC-32 |
 | Migration validation | no | No schema | None |
-| Rollback validation | yes | Each flag off | AC-4, AC-17 |
-| Performance validation | no | No performance-sensitive behavior | None |
+| Rollback validation | yes | Flag on, flag off, and revert | AC-4, AC-17, AC-28, AC-29 |
+| Performance validation | yes | QE-8 limits check time (strengthens the contract) | AC-27 |
 | Operational validation | yes | Workflows on GitHub | AC-2, AC-3, AC-13, AC-21 |
 | Documentation review | yes | Operations docs change | All |
 | Human acceptance | yes | Critical profile | All |
@@ -300,7 +331,10 @@ weaken the contract.
 | --- | --- | --- | --- |
 | AC-1, AC-2 | System, security | GitHub Actions run with a stub session | Workflow log and receipt |
 | AC-3, AC-21 | Operational | GitHub Actions on a test leaf | Workflow log |
-| AC-4 to AC-20, AC-23 to AC-25 | Focused tests | pytest | Test report |
+| AC-4 to AC-20, AC-23 to AC-25, AC-30 to AC-33, AC-35 | Focused tests | pytest | Test report |
+| AC-27 | Performance | pytest timing and a workflow run | Manifest timing record |
+| AC-28, AC-29 | Rollback | Flag-off test run; revert on a test branch | Test report |
+| AC-34 | System | Real session run | Session log |
 | AC-22 | System | Chapter 6 dry run | Session log |
 | AC-26 | Review | Pull request of the change | Cited data |
 
@@ -323,22 +357,56 @@ split, how gates are authenticated, and how the runner is decomposed.
 
 | State | Claim | Owner | Verification or mitigation | Resolution gate or reassessment | Consequence if false |
 | --- | --- | --- | --- | --- | --- |
-| Open | The PAT has no `workflow` scope | Fabien Meyer | Check the token settings | Before Wave A acceptance | Agents could change workflows |
+| Open [UNVERIFIED] | The PAT has no `workflow` scope; the owner has not verified it. Assume absent and keep it absent | Fabien Meyer | Check the token settings | Before Wave A acceptance | Agents could change workflows |
+| Verified 2026-12-16 | `main` has ruleset 27844155: no deletion, no force-push, a pull request with 0 approvals and code-owner review. There is no CODEOWNERS file and no required status check | Fabien Meyer | Owner statement | Wave A system validation | Code-owner review cannot take effect and checks do not gate merges |
+| Verified 2026-12-16 | `integration/*` has no protection and no ruleset | Fabien Meyer | Owner statement | Wave A system validation | A force-push or deletion of an integration branch is possible |
+| Open [UNVERIFIED] | `disable-model-invocation: true` blocks a model call to that skill at runtime | Agent | Runtime check (AC-34) | Wave C system validation | An orchestrator could call a skill that must stay human-only |
 | Open | A read-only `GITHUB_TOKEN` gives sessions the reads they need | Agent | Stub session test | Wave A system validation | Sessions need a narrower read token |
 | Open | Skill `model:` overrides `--model` | Agent | Runtime check | Wave B | Metrics record the wrong model |
 
 ## Open questions
 
-- Credential split approval (see PRD-003).
+- None. The owner answered the credential split on 2026-12-16 (Decisions D-2 to D-5).
 
 ## Decisions
 
 ```text
-[AGENT-DECISION] D-1: Where to store the durable manifest?
+[HUMAN-DECISION] D-1: Where to store the durable manifest?
 - Options: `refs/elims/runs/<issue>`; download the previous artifact; commit on the leaf branch
-- Choice: a dedicated ref
+- Choice: a dedicated ref, with redaction of the manifest and the receipts
+- Decided by: Fabien Meyer, 2026-12-16
 - Reason: survives artifact expiry and stays out of the leaf diff and anchor
 - Reversal: move the reader to another store
+```
+
+```text
+[HUMAN-DECISION] D-2: How is the credential split enforced?
+- Options: a second job with the credential applies the session's output; the same job with a changed environment
+- Choice: a second job. The session job has no credential. The second job runs base-SHA code
+- Decided by: Fabien Meyer, 2026-12-16
+- Reason: one job and one user cannot hide a credential from a session (`/proc`)
+- Reversal: medium; workflow and runner change
+```
+
+```text
+[HUMAN-DECISION] D-3: Which identity runs the automation and authenticates gates?
+- Options: a GitHub App or a bot account now; the maintainer's PAT now and an App later
+- Choice: an App or a bot account now; the owner creates it
+- Decided by: Fabien Meyer, 2026-12-16
+- Reason: the owner's login must differ from the automation's login
+- Reversal: medium
+```
+
+```text
+[HUMAN-DECISION] D-4: What lifts the protected-path block?
+- Choice: only the declared and owner-approved `infrastructure` factor; a derived factor never does
+- Decided by: Fabien Meyer, 2026-12-16
+```
+
+```text
+[HUMAN-DECISION] D-5: What does a resume do with the attempt?
+- Choice: a resume reuses the attempt; only an explicit retry adds one
+- Decided by: Fabien Meyer, 2026-12-16
 ```
 
 ## Approval
