@@ -169,7 +169,8 @@ class Planner:
         if self.runner.dry_run:
             self.runner.log.append(f"planned: commit '{message}' and push {branch}")
             return
-        if self.git("status", "--porcelain").strip():
+        # Only docs are committed; runner logs under artifacts/ must not count as a change.
+        if self.git("status", "--porcelain", "--", "docs").strip():
             self.git("add", "-A", "--", "docs")
             self.git("commit", "-m", message)
         self.runner.run(["git", "push", "-u", "origin", branch], mutation=True)

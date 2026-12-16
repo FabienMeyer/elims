@@ -23,6 +23,8 @@ test-results/
 *.db
 artifacts/afk-implementation/
 artifacts/afk-delivery/
+artifacts/afk-planning/
+artifacts/afk-feature/
 .claude/settings.local.json
 .worktrees/
 artifacts/checks/
