@@ -60,6 +60,7 @@ if str(SCRIPTS) not in sys.path:
 import assess_documentation as documentation_assessment  # noqa: E402
 import assess_verification as verification_assessment  # noqa: E402
 import autonomy_audit  # noqa: E402
+import external_tools  # noqa: E402
 import follow_ups  # noqa: E402
 import learn  # noqa: E402
 import usage_metrics  # noqa: E402
@@ -400,6 +401,10 @@ class Runner:
         command += ["--strict-mcp-config"]
         if chapter.browser:
             command += ["--mcp-config", str(self.root / ".mcp.json")]
+        # Optional external token tools: nothing changes unless ELIMS_RTK or ELIMS_CONTEXT_MODE is on.
+        command += external_tools.session_options(chapter.key, self.root, self.log_dir)
+        for name, value in external_tools.session_environment(self.root).items():
+            os.environ.setdefault(name, value)
         model = chapter_model(chapter.key, getattr(args, "model", None))
         if model:
             command += ["--model", model]
@@ -500,6 +505,7 @@ def report_metrics(
         "outcome": outcome,
         "duration_s": duration_s,
         "follow_ups": follow_ups_created,
+        "external_tools": external_tools.labels(),
         "chapters": runner.metrics,
         "finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "run": os.environ.get("GITHUB_RUN_ID", "local"),

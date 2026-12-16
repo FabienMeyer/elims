@@ -9,6 +9,7 @@ nav:
       - Command reference: operations/command-reference.md
       - Development and checks: operations/development.md
       - Local models: operations/local-models.md
+      - External token tools: operations/external-token-tools.md
       - Deployment and recovery: operations/deployment.md
       - Authentication: operations/authentication.md
       - Observability: operations/observability.md

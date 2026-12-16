@@ -66,6 +66,14 @@ uv run python .claude/skills/sw-factory/skills/shared/scripts/run_check.py --nam
 uv run python .claude/skills/sw-factory/skills/shared/scripts/benchmark.py compare baseline.json candidate.json
 ```
 
+Optional external token tools (RTK, Context Mode) are off by default; see
+[external token tools](external-token-tools.md).
+
+```powershell
+uv run python .claude/skills/sw-factory/skills/shared/external_tools.py status
+uv run python .claude/skills/sw-factory/skills/shared/scripts/external_tools_bench.py outputs
+```
+
 ## Install dependencies
 
 ```powershell

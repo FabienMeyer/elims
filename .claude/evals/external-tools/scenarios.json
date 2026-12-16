@@ -1,0 +1,106 @@
+{
+  "description": "Representative ELIMS commands and evidence files for external_tools_bench.py outputs. Each marker is a regular expression that must stay visible in the compact output when it is visible in the raw output.",
+  "scenarios": [
+    {
+      "name": "git-status",
+      "command": "git status"
+    },
+    {
+      "name": "git-log-20",
+      "command": "git log -20"
+    },
+    {
+      "name": "git-branch",
+      "command": "git branch -a"
+    },
+    {
+      "name": "git-diff-3",
+      "command": "git diff HEAD~3",
+      "note": "excluded: reviewers need the complete diff",
+      "rtk_command": "rtk git diff HEAD~3"
+    },
+    {
+      "name": "ruff-check",
+      "command": "uv run ruff check backend packages scripts docs/hooks.py .claude/skills/sw-factory/skills"
+    },
+    {
+      "name": "ruff-format-check",
+      "command": "uv run ruff format --check backend packages scripts docs/hooks.py .claude/skills/sw-factory/skills"
+    },
+    {
+      "name": "mypy-backend",
+      "command": "uv run mypy backend/app"
+    },
+    {
+      "name": "pytest-factory",
+      "command": "uv run pytest -q --tb=short --no-cov .claude/skills/sw-factory/skills/shared/tests",
+      "note": "excluded: pytest",
+      "rtk_command": "uv run rtk pytest -q --tb=short --no-cov .claude/skills/sw-factory/skills/shared/tests"
+    },
+    {
+      "name": "pytest-early-failure",
+      "fixture": "long_pytest_failure",
+      "command": "uv run --project __ROOT__ pytest -q -p no:cacheprovider -p no:asyncio test_long_failure.py",
+      "markers": [
+        "EARLY-FAILURE-MARKER",
+        "MID-RUN-WARNING-MARKER",
+        "1 failed"
+      ],
+      "rtk_command": "uv run --project __ROOT__ rtk pytest -q -p no:cacheprovider -p no:asyncio test_long_failure.py"
+    },
+    {
+      "name": "pytest-warning-pass",
+      "fixture": "pytest_warning_pass",
+      "command": "uv run --project __ROOT__ pytest -q -p no:cacheprovider -p no:asyncio test_warning_pass.py",
+      "markers": [
+        "PASSING-WARNING-MARKER|1 warning"
+      ],
+      "rtk_command": "uv run --project __ROOT__ rtk pytest -q -p no:cacheprovider -p no:asyncio test_warning_pass.py"
+    },
+    {
+      "name": "gh-pr-list",
+      "command": "gh pr list --limit 20",
+      "requires": "gh"
+    },
+    {
+      "name": "gh-run-list",
+      "command": "gh run list --limit 20",
+      "requires": "gh"
+    },
+    {
+      "name": "docker-compose-ps",
+      "command": "docker compose ps",
+      "requires": "docker"
+    },
+    {
+      "name": "npm-lint",
+      "command": "npm --prefix frontend run lint",
+      "requires": "npm",
+      "note": "excluded: npm"
+    },
+    {
+      "name": "vitest",
+      "command": "npx --prefix frontend vitest run --reporter=dot",
+      "requires": "npx",
+      "note": "excluded: vitest"
+    },
+    {
+      "name": "playwright",
+      "command": "npx --prefix frontend playwright test --reporter=line",
+      "requires": "npx",
+      "note": "excluded: playwright"
+    },
+    {
+      "name": "ctx-long-log",
+      "kind": "context-mode",
+      "fixture": "long_log",
+      "file": "service.log",
+      "queries": [
+        "ERROR connection refused"
+      ],
+      "markers": [
+        "EARLY-LOG-ERROR-MARKER"
+      ]
+    }
+  ]
+}

@@ -28,3 +28,4 @@ artifacts/afk-delivery/
 artifacts/checks/
 artifacts/review-context/
 artifacts/benchmark/
+.elims-cache/
