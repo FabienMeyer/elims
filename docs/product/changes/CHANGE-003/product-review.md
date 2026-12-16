@@ -102,5 +102,5 @@ Recommended corrections: (R1) a criterion that every job that references the aut
 - **Decision:** SPEC-003 and ADR-003 stay unchanged. R1 and R2 tighten the approved credential split (PR-2, ADR-003 decisions 1 and 3) and change no approved behavior, so no new approval round is needed. Both become acceptance criteria of the Wave A leaf of the issue plan.
 - **R1 → OC-1:** every job that references the automation credential checks out the base SHA or `main` and runs no candidate file. A workflow-lint regression case enforces it over every listed workflow and the trusted delivery job.
 - **R2 → OC-2:** credential-holding jobs set `enable-cache: false`, the session job saves no cache, and a lint case fails any credential-holding job that has a cache step.
-- **Plan:** `docs/product/issues/proposed/ISSUE-PLAN-003-software-factory-v2.md`, ISSUE-302 (with ISSUE-304 and ISSUE-305 for the new jobs).
+- **Plan:** `docs/product/issues/approved/ISSUE-PLAN-003-software-factory-v2.md`, ISSUE-302 (with ISSUE-304 and ISSUE-305 for the new jobs).
 - **Effect on the verdict:** R1 and R2 are resolved by recorded owner decision and plan criteria. The planning runner recorded `product_review: pass` on this basis. The decision of the owner, not a new product review, is the evidence.

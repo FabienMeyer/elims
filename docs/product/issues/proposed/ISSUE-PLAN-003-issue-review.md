@@ -1,6 +1,6 @@
 # Issue review report: ISSUE-PLAN-003
 
-- **Plan:** `docs/product/issues/proposed/ISSUE-PLAN-003-software-factory-v2.md`
+- **Plan:** `docs/product/issues/approved/ISSUE-PLAN-003-software-factory-v2.md`
 - **Reviewer:** `/issue-reviewer`, fresh context, read-only. Recorded by the planning runner as a faithful summary.
 - **Verdict:** `pass` (round 2 of 5).
 

@@ -1,13 +1,13 @@
 ---
 id: ISSUE-PLAN-003
 title: Software factory v2 harness hardening
-status: proposed
+status: approved
 owner: Fabien Meyer
 created: 2026-12-16
 updated: 2026-12-16
-approved_by: null
-approved_at: null
-approval_basis: null
+approved_by: ELIMS autopilot
+approved_at: 2026-12-16
+approval_basis: "definition approval of SPEC-003 by Fabien Meyer on 2026-12-16"
 delivery_mode: feature
 related_prd: PRD-003
 related_specifications: [SPEC-003]
