@@ -22,6 +22,15 @@ scripts load from the tree that the session edits, privileged workflow jobs
 run scripts from the candidate branch, and gate records are files with a
 self-declared name.
 
+The first version of this ADR kept the PAT in the same job as the session and
+removed it only from the session's environment. Product review (CHANGE-003
+`product-review.md`, F1 and F2) showed that this is not a boundary: on a
+GitHub-hosted runner the session runs as the same user and can read
+`/proc/<pid>/environ` of the runner. It also showed that the classic PAT acts
+as the owner, so a gate cannot tell the owner from the automation. The owner
+answered both questions on 2026-12-16 (issue 139). This revision replaces
+decisions 1 and 4 and adds a decision for the manifest store.
+
 An ADR is necessary. The decision sets the trust boundary for every later
 factory change, changes how credentials flow in CI, and is costly to reverse
 once approvals depend on it.
@@ -30,75 +39,97 @@ once approvals depend on it.
 
 - Enforcement must come from runtime controls, not instructions or command
   text parsing.
+- A credential is hidden from a session only by a job boundary, not by
+  environment filtering inside one job.
+- The automation must act under an identity that differs from the owner's.
 - Keep the Python harness, the Claude Code CLI, and GitHub Actions.
-- Keep the existing PAT until a replacement is validated.
 - Keep the GitHub Projects integration working.
 - A modified harness must not be the only judge of its own policy.
+- No added model token use: the split and the checks are deterministic code.
 
 ## Considered alternatives
 
 | Alternative | Benefits | Costs and risks | Reversibility |
 | --- | --- | --- | --- |
-| A. Runner keeps the PAT; sessions get a read-only `GITHUB_TOKEN`; runner code from the base commit | No new authentication; closes both critical findings | Sessions cannot do GitHub writes themselves | High: env change in three workflows |
-| B. As A, plus a GitHub App installation token for the runner | Short-lived, repository-scoped credential | App setup; user-owned Project access by an App needs checking | Medium |
-| C. Keep the PAT in sessions; harden the hooks and use a sandbox network allowlist | Few workflow changes | Hooks are bypassable; the token stays readable by the session | High, but weak |
-| D. Separate publication job that applies a plan file written by the session | Strong isolation | Large redesign of the runner and the Project flow | Low |
+| A. One job; runner keeps the PAT; session environment filtered | Small change | Not a boundary: same user, `/proc` and runner memory readable (F1) | High, but rejected |
+| B. As A, plus a GitHub App token | Separate identity | Same-job exposure remains | Rejected alone; its identity part is kept in decision 2 |
+| C. Keep the PAT in sessions; harden hooks and sandbox | Few changes | Hooks are bypassable; token readable | Rejected |
+| D. Session job without any credential; a second trusted job applies the session's output | Real boundary enforced by GitHub | Runner redesign: output handoff by artifact | Medium |
 
 ## Decision
 
-Choose alternative A now and keep B as the next step.
+Choose alternative D, with a GitHub App or bot account as the automation
+identity.
 
-1. **Credential split.** The `claude` child process gets an environment that
-   the runner builds: no PAT, no OAuth token other than
-   `CLAUDE_CODE_OAUTH_TOKEN`, and `GH_TOKEN` set to the job's read-only
-   `GITHUB_TOKEN`. Checkout uses `persist-credentials: false`. The runner
-   performs every push, pull request, label, comment, and Project change with
-   the PAT in its own subprocesses.
-2. **Trusted code.** Each privileged job checks out the base SHA (or `main`)
-   to a separate directory and runs the runner, `flow.py`, the GitHub helpers,
-   the hooks, and the policy from there. The session's `--plugin-dir` points to
-   that trusted copy. Candidate code runs only in jobs without secrets.
-3. **Post-session checks.** After each session the trusted runner compares the
-   session's changes with the profile's write scope and the protected-path
-   list, and derives risk factors from changed paths.
+1. **Job split.** Each chapter runs in two jobs.
+   - The **session job** runs `claude -p` with `CLAUDE_CODE_OAUTH_TOKEN` and a
+     read-only `GITHUB_TOKEN` only. It has no reference to the automation
+     credential, and checkout uses `persist-credentials: false`. At the end it
+     uploads the candidate as a git bundle plus the session log, receipts,
+     and the outcome record, all redacted.
+   - The **trusted job** needs the session job. It checks out the base SHA,
+     runs the runner, `flow.py`, the GitHub helpers, and the policy from
+     there, never from the candidate. It validates the uploaded output with
+     the post-session checks and the receipt assessors, then performs every
+     push, pull request, label, comment, and Project change.
+2. **Automation identity.** The trusted job authenticates as a GitHub App
+   installation token (or, if the App cannot reach the user-owned Project, a
+   dedicated bot account). The owner creates it. The automation identity is
+   never in `ELIMS_GATE_OWNERS`, and it has no `workflow` permission. The
+   classic PAT is retired after the App path is validated.
+3. **Trusted code.** The session's `--plugin-dir` and hooks come from a
+   read-only copy of the base commit. Jobs that hold a secret never run
+   candidate code.
 4. **Authenticated gates.** A gate is valid only when GitHub shows an
-   approving review or an `elims-approved` or `elims-accepted` label applied by
-   a login in `ELIMS_GATE_OWNERS`, and the record holds the SHA-256 of the
-   artifact. This sits behind `ELIMS_AUTHENTICATED_GATES` until validated.
-5. **Runner decomposition.** Split `afk_delivery.py` into a session module
-   (command, run, stream parse, classification), a chapter-gates module (pure
-   evidence and path checks), a publication module (transition table with
-   per-attempt keys), and a checkpoint module on top of `RunManifest`.
-   `afk_planning.py` and `afk_feature.py` use the session module.
-6. **No new framework.** The CLI's `stream-json` output is the execution
+   approving review or an `elims-approved` or `elims-accepted` label applied
+   by a login in `ELIMS_GATE_OWNERS`, and the gate record holds the SHA-256 of
+   the artifact or the commit SHA of the gated change. This sits behind
+   `ELIMS_AUTHENTICATED_GATES` until validated.
+5. **Post-session checks.** The trusted job compares the candidate with the
+   profile's write scope and the protected-path list. Only a declared,
+   owner-approved `infrastructure` factor lifts the protected-path block;
+   factors derived from changed paths only raise risk.
+6. **Manifest store.** The run manifest is stored on `refs/elims/runs/<issue>`
+   by the trusted job, redacted. A resume reuses the attempt; only an
+   explicit retry adds one.
+7. **Runner decomposition.** Split `afk_delivery.py` into a session module
+   (command, run, stream parse, classification, output bundle), a
+   chapter-gates module (pure evidence and path checks), a publication module
+   (transition table, run only in the trusted job), and a checkpoint module on
+   top of `RunManifest`. `afk_planning.py` and `afk_feature.py` use the same
+   split.
+8. **No new framework.** The CLI's `stream-json` output stays the execution
    adapter. The Claude Agent SDK is not adopted.
 
 ## Consequences
 
 ### Positive
 
-- Both critical findings close without new credentials.
-- Gates hold against an agent that ignores instructions.
-- The runner parts become testable without a repository or GitHub.
+- The credential boundary is enforced by GitHub, not by the model or a hook.
+- Gates distinguish the owner from the automation.
+- The trusted job's checks run in code that the session cannot change.
 
 ### Negative
 
+- Each chapter needs two jobs and an artifact handoff, which adds runner
+  start-up time.
 - Skills that run `gh` writes inside a session must hand the action to the
-  runner. The issue publisher becomes a runner step.
-- Privileged jobs need a second checkout.
-- Approval needs one GitHub action by the owner, in addition to `/approve`.
+  trusted job. The issue publisher becomes a trusted-job step.
+- The owner must create and install a GitHub App or a bot account.
 
 ### Risks
 
-- A read the session needs is not covered by `GITHUB_TOKEN`. Mitigation: stub
-  session test before rollout.
-- The second checkout drifts from the candidate in shared helpers.
-  Mitigation: the trusted copy is the only code that runs with secrets.
+- A GitHub App may not reach a user-owned Project. Mitigation: check first;
+  fall back to a bot account.
+- The artifact handoff could carry a secret. Mitigation: redaction before
+  upload and a check in the trusted job.
 
 ## Migration and compatibility
 
-- Wave A1 and A2 change workflows and the runner environment with no flag;
-  current behavior is kept for everything except credential exposure.
+- Wave A builds the job split behind no flag for credential exposure, since
+  the current state is the risk.
+- The App identity runs beside the PAT until validated; then the PAT secret
+  is removed.
 - Authenticated gates start in warning mode. Existing approved artifacts stay
   valid.
 - Slash commands keep their names.
@@ -107,40 +138,46 @@ Choose alternative A now and keep B as the next step.
 
 - Each package is one squash merge to revert.
 - Flags off restore current behavior for gates and durable resume.
-- A failed post-session check blocks only that leaf.
+- A failed trusted-job check blocks only that leaf and posts its reason.
+- If the session job fails, the trusted job still runs to post the note and
+  the Blocked status.
 
 ## Security and operations
 
-- The PAT is visible only to runner subprocesses. Logs are redacted before
-  upload.
-- The trusted copy is read-only during the session.
-- Next step: replace the PAT with a GitHub App installation token
-  (alternative B) after the Project access check.
+- The automation credential exists only in the trusted job.
+- Uploaded artifacts are public because the repository is public; they are
+  redacted before upload.
+- `integration/*` has no ruleset today; the plan adds one.
 
 ## Observability
 
-The run manifest records the trusted SHA, the profile, the environment keys
-given to the session (names only), and every post-session check result.
+The run manifest records the trusted SHA, the automation identity, the
+profile, the session job's environment key names, and every post-session
+check result.
 
 ## Evidence-contract coverage
 
 | Required evidence | Architectural support or constraint | Verification boundary |
 | --- | --- | --- |
-| Focused tests | Pure modules for checks and classification | pytest |
+| Focused tests | Pure modules for checks, classification, and bundle validation | pytest |
 | Regression tests | Existing suite runs against the trusted copy | CI |
-| System validation | Stub session in a workflow run | GitHub Actions |
-| Security review | Credential and gate changes | Chapter 6 security verifier and human review |
-| Rollback validation | Flags and one-merge packages | Flag-off test runs |
-| Operational validation | Workflow changes | GitHub Actions |
+| System validation | A stub session job and a trusted job in a workflow run | GitHub Actions |
+| Security review | Credential, identity, and gate changes | Chapter 6 security verifier and human review |
+| Rollback validation | Flags off and one-merge packages | Flag-off runs and a revert |
+| Performance validation | Post-session checks within 2 minutes | Manifest timing |
+| Operational validation | Workflow and App changes | GitHub Actions |
 | Documentation review | Operations docs | Chapter 7 |
 | Human acceptance | Critical profile | Owner |
 
 ## Verification
 
-- Env-dump stub session: no PAT, no persisted credential.
-- A leaf branch that edits `flow.py`: the merge job still runs the base copy.
-- A forged approval file: refused with authenticated gates on.
-- A session edit of a hook: chapter blocked.
+- A stub session job reads its environment, git configuration, every
+  `/proc/<pid>/environ`, and its files: no automation credential is found.
+- A leaf branch that edits `flow.py`: the trusted job still runs the base copy.
+- A pull request opened by the automation identity: the owner can approve it,
+  and an automation label does not count as a gate.
+- A session edit of a hook without a declared `infrastructure` factor: the
+  chapter is blocked.
 
 ## Approval
 
@@ -151,3 +188,4 @@ Pending human definition approval.
 - [PRD-003](../../product/requirements/approved/PRD-003-software-factory-v2.md)
 - [SPEC-003](../../specifications/approved/SPEC-003-software-factory-v2.md)
 - [CHANGE-003 brief](../../product/changes/CHANGE-003/brief.md)
+- [CHANGE-003 product review](../../product/changes/CHANGE-003/product-review.md)

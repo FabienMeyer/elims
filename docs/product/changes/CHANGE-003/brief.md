@@ -103,7 +103,7 @@ for the security work, leave a gate open. It does not touch production data.
 
 | Decision | Owner | State | Resolution |
 | --- | --- | --- | --- |
-| Credential split for model sessions | Fabien Meyer | Open | Recommended: read-only `GITHUB_TOKEN` for sessions, PAT kept by the runner |
+| Credential split for model sessions | Fabien Meyer | Decided 2026-12-16 | Session job without the credential; a trusted second job applies its output; a GitHub App or bot account runs the automation (issue 139) |
 | Parallel execution and paid evaluation runs | Fabien Meyer | Decided 2026-12-16 | Out of scope: the plan has limited tokens |
 | One PRD for all waves (size exception) | Fabien Meyer | Decided 2026-12-16 | Approved by decision card |
 
