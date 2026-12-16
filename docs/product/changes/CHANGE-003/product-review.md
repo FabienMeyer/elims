@@ -93,3 +93,14 @@ Recommended corrections: (R1) a criterion that every job that references the aut
 {"pattern": "privileged-workflow-inventory-incomplete", "class": "required", "phase": "product-review", "components": ["sw-factory", "github-actions"], "lesson": "Verify a trusted-code rule against every workflow job that references the privileged secret, not one example; pull_request checkouts default to candidate code."}
 {"pattern": "cross-job-cache-poisoning", "class": "required", "phase": "product-review", "components": ["sw-factory", "github-actions"], "lesson": "A job split is a boundary only when the privileged job restores no cache, artifact, or tool state that the untrusted job can write."}
 ```
+
+---
+
+# Resolution of R1 and R2 (2026-12-16, owner answer of 18:03Z)
+
+- **Decision maker:** Fabien Meyer, in the planning issue.
+- **Decision:** SPEC-003 and ADR-003 stay unchanged. R1 and R2 tighten the approved credential split (PR-2, ADR-003 decisions 1 and 3) and change no approved behavior, so no new approval round is needed. Both become acceptance criteria of the Wave A leaf of the issue plan.
+- **R1 → OC-1:** every job that references the automation credential checks out the base SHA or `main` and runs no candidate file. A workflow-lint regression case enforces it over every listed workflow and the trusted delivery job.
+- **R2 → OC-2:** credential-holding jobs set `enable-cache: false`, the session job saves no cache, and a lint case fails any credential-holding job that has a cache step.
+- **Plan:** `docs/product/issues/proposed/ISSUE-PLAN-003-software-factory-v2.md`, ISSUE-302 (with ISSUE-304 and ISSUE-305 for the new jobs).
+- **Effect on the verdict:** R1 and R2 are resolved by recorded owner decision and plan criteria. The planning runner recorded `product_review: pass` on this basis. The decision of the owner, not a new product review, is the evidence.
