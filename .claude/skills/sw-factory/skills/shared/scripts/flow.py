@@ -691,12 +691,20 @@ def max_parallel(value: int | None = None) -> int:
     return max(0, int(raw)) if raw.isdigit() else DEFAULT_MAX_PARALLEL
 
 
+def on_hold(graph: PlanGraph) -> bool:
+    """Return whether the owner put the plan's delivery on hold."""
+    return getattr(graph.plan, "meta", {}).get("delivery_hold") is True
+
+
 def plan_waves(graphs: list[PlanGraph], states: dict[int, dict[str, Any]], limit: int) -> list[tuple[str, int]]:
     """Return the leaves to label now: dependency-ready leaves up to the parallel limit.
 
     A leaf is in delivery while it is open and carries ``rdy-to-implement``.
     Plans are served in order, so an older plan finishes before a newer one starts.
+    A plan whose front matter sets ``delivery_hold: true`` is skipped: none of its
+    leaves is labeled, and its leaves do not count against the limit.
     """
+    graphs = [graph for graph in graphs if not on_hold(graph)]
     active = sum(
         1
         for graph in graphs

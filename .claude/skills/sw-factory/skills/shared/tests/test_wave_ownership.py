@@ -65,3 +65,31 @@ def test_unknown_ownership_serializes_the_wave() -> None:
         STATES,
     )
     assert result == [2]
+
+
+def plan(ident: str, numbers: dict[str, int], meta: dict[str, object]) -> object:
+    return flow.PlanGraph(
+        SimpleNamespace(ident=ident, meta=meta),
+        numbers,
+        set(),
+        {local_id: [] for local_id in numbers},
+        {},
+    )
+
+
+def test_held_plan_is_skipped_and_frees_its_slot() -> None:
+    held = plan("ISSUE-PLAN-001", {"ISSUE-101": 11, "ISSUE-102": 12}, {"delivery_hold": True})
+    newer = plan("ISSUE-PLAN-002", {"ISSUE-201": 21}, {})
+    states = {
+        11: {"state": "OPEN", "labels": ["rdy-to-implement"]},
+        12: {"state": "OPEN", "labels": []},
+        21: {"state": "OPEN", "labels": []},
+    }
+    assert flow.plan_waves([held, newer], states, 1) == [("ISSUE-PLAN-002", 21)]
+
+
+def test_unheld_older_plan_still_goes_first() -> None:
+    older = plan("ISSUE-PLAN-001", {"ISSUE-101": 11}, {"delivery_hold": False})
+    newer = plan("ISSUE-PLAN-002", {"ISSUE-201": 21}, {})
+    states = {11: {"state": "OPEN", "labels": []}, 21: {"state": "OPEN", "labels": []}}
+    assert flow.plan_waves([older, newer], states, 1) == [("ISSUE-PLAN-001", 11)]
