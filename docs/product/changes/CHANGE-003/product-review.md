@@ -54,21 +54,21 @@ Language: STE-assisted. ASD-STE100 compliance is not formally verified.
 
 ---
 
-# Re-review (2026-12-16, after the revisions of 7f059b0 and the re-approval a03ac5c)
+## Re-review (2026-12-16, after the revisions of 7f059b0 and the re-approval a03ac5c)
 
 - **Reviewed artifacts:** `PRD-003`, `SPEC-003`, `ADR-003` at commit `62a45e4`.
 - **Reviewer:** `/product-reviewer`, in a forked fresh context. Recorded by the planning runner as a faithful summary. The reviewer made no edit and did not approve the package.
 - **Policy check:** policy 1.8.0 and profile `critical` agree. `workflow_evals.py` passes 5 of 5. The evidence contract is complete.
 
-## Verdict
+### Re-review verdict
 
 **`revise-specification`**, then a local revision of ADR-003 (decision 3, Security and operations, Verification). Product review is **not** `pass`. The package is human-approved, so the two new required findings are `planning-needs-decision` questions for the owner.
 
-## Status of F1 to F9
+### Status of F1 to F9
 
 All resolved: F1 (job split, AC-1 checks `/proc`), F2 (App or bot identity, AC-30), F3 (only the declared `infrastructure` factor lifts the block, AC-31), F4 (resume reuses the attempt, AC-33), F5 (AC-27 and AC-35), F6 (AC-28 and AC-29), F7 (redaction of manifest, ref, receipts, uploads, AC-32), F8 (assumption rows), F9 (D-1 is a `[HUMAN-DECISION]`).
 
-## Required findings
+### Findings on trusted workflows and caches
 
 | ID | Severity | Finding | Evidence |
 | --- | --- | --- | --- |
@@ -77,7 +77,7 @@ All resolved: F1 (job split, AC-1 checks `/proc`), F2 (App or bot identity, AC-3
 
 Recommended corrections: (R1) a criterion that every job that references the automation credential checks out the base SHA or `main` and runs no candidate file, with a workflow-lint case over all such workflows; (R2) an ADR constraint that credential-holding jobs restore no cache that an untrusted job can write and the session job saves none, with a lint case.
 
-## New follow-ups
+### New follow-ups
 
 ```elims-follow-up
 {"title": "Add GitHub App and OAuth token prefixes to redaction patterns", "type": "security", "components": ["sw-factory"], "finding": "SPEC-003 lists only ghp_, github_pat_ and sk-ant-; the App installation token and GITHUB_TOKEN use ghs_, and gho_/ghu_/ghr_ are not covered.", "why_not_blocking": "Known secret values are also redacted, and the trusted job knows the App token value.", "suggestion": "Add ghs_, gho_, ghu_, ghr_ and PEM private-key patterns, with one AC-32 case each.", "reviewer": "product-reviewer"}
@@ -96,7 +96,7 @@ Recommended corrections: (R1) a criterion that every job that references the aut
 
 ---
 
-# Resolution of R1 and R2 (2026-12-16, owner answer of 18:03Z)
+## Resolution of R1 and R2 (2026-12-16, owner answer of 18:03Z)
 
 - **Decision maker:** Fabien Meyer, in the planning issue.
 - **Decision:** SPEC-003 and ADR-003 stay unchanged. R1 and R2 tighten the approved credential split (PR-2, ADR-003 decisions 1 and 3) and change no approved behavior, so no new approval round is needed. Both become acceptance criteria of the Wave A leaf of the issue plan.
@@ -104,3 +104,6 @@ Recommended corrections: (R1) a criterion that every job that references the aut
 - **R2 → OC-2:** credential-holding jobs set `enable-cache: false`, the session job saves no cache, and a lint case fails any credential-holding job that has a cache step.
 - **Plan:** `docs/product/issues/approved/ISSUE-PLAN-003-software-factory-v2.md`, ISSUE-302 (with ISSUE-304 and ISSUE-305 for the new jobs).
 - **Effect on the verdict:** R1 and R2 are resolved by recorded owner decision and plan criteria. The planning runner recorded `product_review: pass` on this basis. The decision of the owner, not a new product review, is the evidence.
+
+The subsequent [independent product review](product-review-handover.md)
+returned `pass` for the same definition and the two owner criteria.
