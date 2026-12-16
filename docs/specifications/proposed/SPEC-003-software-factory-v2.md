@@ -342,17 +342,21 @@ split, how gates are authenticated, and how the runner is decomposed.
 
 ## Decisions
 
+```text
 [AGENT-DECISION] D-1: Where to store the durable manifest?
 - Options: `refs/elims/runs/<issue>`; download the previous artifact; commit on the leaf branch
 - Choice: a dedicated ref
 - Reason: survives artifact expiry and stays out of the leaf diff and anchor
 - Reversal: move the reader to another store
+```
 
+```text
 [AGENT-DECISION] D-2: Ownership overlap rule?
 - Options: exact strings; path prefixes; globs
 - Choice: path prefixes plus always-shared lockfiles
 - Reason: matches how plans write ownership today
 - Reversal: add glob support later
+```
 
 ## Approval
 

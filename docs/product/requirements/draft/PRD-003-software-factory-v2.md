@@ -223,17 +223,21 @@ until the parallel safety work is merged.
 | --- | --- | --- | --- |
 | 2026-12-16 | One PRD covers all five waves (size exception) | Fabien Meyer | One review and one plan for one factory evolution |
 
+```text
 [AGENT-DECISION] D-1: Keep the Python harness and CLI or adopt the Claude Agent SDK?
 - Options: keep the CLI with `stream-json`; adopt the SDK
 - Choice: keep the CLI
 - Reason: the stream gives lifecycle events and usage; SDK billing with the plan token is unverified
 - Reversal: an execution adapter can be added later behind the session module
+```
 
+```text
 [AGENT-DECISION] D-2: Default state of parallel features?
 - Options: off by default; on by default
 - Choice: off by default
 - Reason: conservative concurrency until the benchmark shows no detection loss
 - Reversal: set the repository variable
+```
 
 ## Approval
 
