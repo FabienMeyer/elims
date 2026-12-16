@@ -92,8 +92,11 @@ This specification defines the observable behavior for PRD-003. It contains:
 
 The first manifest event records the Claude Code version from
 `claude --version`, the requested and actual models, the effort, the plugin
-tree hash, the policy version, the permission mode, the turn limit, and the
-prompt hash. A difference from the previous run's identity starts a new run.
+tree hash, the policy version, the permission mode, the turn limit, the
+prompt hash, and which external token tools were active. A difference from
+the previous run's identity starts a new run. Session usage keeps the fields
+of `usage_metrics.py` (schema 2) and adds per-agent timing, parent links,
+`permission_denials`, and `system/api_retry` counts.
 
 ### Checkpoints
 
@@ -144,6 +147,9 @@ publication from the shaped plan.
   `infrastructure` factor. With that factor, the leaf keeps human acceptance.
 - A reviewer session that changes the anchored tree invalidates its own
   review.
+- Chapter 6 and Chapter 8 never reuse a cached check result from
+  `run_check.py`, as today. A check result reused in Chapter 5 must name the
+  candidate tree it ran on.
 
 ### Risk
 
@@ -305,8 +311,13 @@ split, how gates are authenticated, and how the runner is decomposed.
 
 ## Dependencies
 
-- Token-optimization Part B for session metrics and the chapter loop.
-- The external token-tool integration for new hooks.
+- PR #135 (token optimization Part B, merged): `usage_metrics.py`,
+  `run_check.py`, `review_context.py`, `delegate.py`, and `benchmark.py`. This
+  specification extends them and does not replace them.
+- PR #134 (optional external token tools, merged): `external_tools.py`, the
+  `rtk_rewrite.py` hook, the Context Mode MCP server, and
+  `.claude/local-session.settings.json`. These are protected paths, and the
+  MCP allowlist covers the Context Mode tools.
 
 ## Assumption lifecycle
 

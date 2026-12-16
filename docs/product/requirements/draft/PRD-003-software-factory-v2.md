@@ -173,14 +173,16 @@ evidence, is the
 ## Constraints
 
 - Work goes through the factory's own lifecycle and gates.
-- The two token-optimization branches in progress merge first where files
-  overlap.
+- Build on the token-optimization Part B (PR #135) and external token tool
+  (PR #134) changes that are now on `main`; do not duplicate them.
 - Existing authentication stays until a replacement is validated.
 
 ## Dependencies
 
-- The token-optimization Part B work for session metrics and orchestration.
-- The external token-tool integration for any new hooks or configuration.
+- PR #135: usage metrics, the check runner, reviewer context packets, and the
+  metrics-only benchmark. PRD-003 extends these.
+- PR #134: optional RTK and Context Mode integration. Its hook, MCP server, and
+  settings fall under the protected-path and MCP rules of PRD-003.
 
 ## Risks and mitigations
 
@@ -203,8 +205,7 @@ evidence, is the
 
 ## Rollout and adoption considerations
 
-Wave A and Wave C go first. Wave B, Wave D, and model work start after the
-token-optimization work merges. `ELIMS_MAX_PARALLEL` stays at 1.
+Wave A and Wave C go first, then Wave B and Wave D. `ELIMS_MAX_PARALLEL` stays at 1.
 
 ## Open questions
 
