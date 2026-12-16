@@ -1,9 +1,9 @@
 ---
 id: ADR-003
 title: Trusted runner, credential split, and authenticated gates for the software factory
-status: proposed
+status: accepted
 date: 2026-12-16
-decision_makers: []
+decision_makers: [Fabien Meyer]
 related_prd: PRD-003
 related_specifications: [SPEC-003]
 related_change_brief: docs/product/changes/CHANGE-003/brief.md
@@ -148,6 +148,6 @@ Pending human definition approval.
 
 ## Related documents
 
-- [PRD-003](../../product/requirements/draft/PRD-003-software-factory-v2.md)
-- [SPEC-003](../../specifications/proposed/SPEC-003-software-factory-v2.md)
+- [PRD-003](../../product/requirements/approved/PRD-003-software-factory-v2.md)
+- [SPEC-003](../../specifications/approved/SPEC-003-software-factory-v2.md)
 - [CHANGE-003 brief](../../product/changes/CHANGE-003/brief.md)

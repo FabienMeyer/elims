@@ -1,12 +1,12 @@
 ---
 id: SPEC-003
 title: Software factory v2 harness hardening
-status: proposed
+status: approved
 owner: Fabien Meyer
 created: 2026-12-16
 updated: 2026-12-16
-approved_by: null
-approved_at: null
+approved_by: Fabien Meyer
+approved_at: 2026-12-16
 language_standard: ASD-STE100 Issue 9
 ste_status: not-formally-verified
 related_prd: PRD-003

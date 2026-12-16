@@ -1,12 +1,12 @@
 ---
 id: PRD-003
 title: Software factory v2 harness hardening
-status: draft
+status: approved
 owner: Fabien Meyer
 created: 2026-12-16
 updated: 2026-12-16
-approved_by: null
-approved_at: null
+approved_by: Fabien Meyer
+approved_at: 2026-12-16
 frozen: false
 frozen_by: null
 frozen_at: null
