@@ -49,6 +49,7 @@ ACCEPTANCE = ChapterRun(
     "ready-for-human-acceptance",
     ("ready-for-human-acceptance", "human-acceptance-blocked"),
     browser=True,
+    fresh_evidence=True,
 )
 
 

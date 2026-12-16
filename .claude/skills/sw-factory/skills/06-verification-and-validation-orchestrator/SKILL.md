@@ -47,7 +47,10 @@ plan these steps and record the plan, but do not apply them.
 ## Workflow
 
 1. Move the issue to `Technical verification` when authorized.
-2. Invoke `/technical-verifier` in a fresh context.
+2. Invoke `/technical-verifier` in a fresh context. Give it the approved
+   paths, the anchor, and the review packet of
+   `${CLAUDE_SKILL_DIR}/../shared/scripts/review_context.py` (built as in
+   Chapter 5, with `--head <candidate commit>`), not the Chapter 5 narrative.
    When the evidence contract requires `hardware_validation`, also invoke
    `/electronics-verifier` in a separate fresh context for the same anchor.
    Its `findings` or `blocked` verdict prevents Chapter 6 from passing and must

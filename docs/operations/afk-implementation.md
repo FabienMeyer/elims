@@ -406,9 +406,10 @@ rounds. A violation blocks the chapter for a human. The planted cases in
 
 The runner posts one `elims-metrics` comment per run on the leaf: outcome,
 duration, follow-ups, and for each chapter the model, verdict, minutes, turns,
-correction rounds, and tokens. Every Monday `ELIMS report` summarizes the last
-week in the **ELIMS factory report** issue: outcomes, the costliest chapter,
-blocking verdicts, follow-ups, and lessons.
+correction rounds, tokens by kind, and cost. Every Monday `ELIMS report`
+summarizes the last week in the **ELIMS factory report** issue: outcomes, cost
+per accepted leaf, first-pass acceptance, the costliest chapter, blocking
+verdicts, follow-ups, and lessons.
 
 ## Hardware acceptance
 
@@ -566,9 +567,11 @@ keep that context small:
   and Chapter 8 sessions load the project MCP servers (`.mcp.json`, Playwright),
   because only their skills drive the local app.
 - Skills that run commands follow
-  `.claude/skills/sw-factory/skills/shared/rules/quiet-commands.md`: focused
-  checks first, quiet reporters, the tail of long logs, and no rerun of a check
-  that passed on unchanged files.
+  `.claude/skills/sw-factory/skills/shared/rules/quiet-commands.md`: checks run
+  through `run_check.py`, which keeps the full log as evidence and returns the
+  exit code, test counts, and failure lines.
+- Independent reviewers start from the packet of `review_context.py`: approved
+  paths, the anchor, and the changed files, without the implementer's reasoning.
 - Every forked skill follows
   `.claude/skills/sw-factory/skills/shared/rules/compact-handoff.md`: its final
   response gives the verdict and the actionable findings in full, one line per
@@ -576,7 +579,8 @@ keep that context small:
 - Artifacts no longer carry a hand-written `context-report` block. The run
   metrics below measure the real usage.
 
-Each `elims-metrics` comment records the cost of each chapter (`cost_usd`) and
-the models that really ran in it (`models`, forked skills included). The
-weekly **ELIMS factory report** sums them per chapter. Use these values, not
-the requested chapter model, to decide a model or effort change.
+Each `elims-metrics` comment records the token kinds, API-equivalent cost,
+effort, models, AI calls, attempts, and correction rounds of each chapter. See
+[Factory optimization](factory-optimization.md) for the fields, the check
+runner, delegation, and the benchmark. Use these values, not the requested
+chapter model, to decide a model or effort change.
