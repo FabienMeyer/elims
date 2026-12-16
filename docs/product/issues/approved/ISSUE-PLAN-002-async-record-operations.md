@@ -20,6 +20,7 @@ planned_labels: [rdy-to-implement]
 related_change_brief: docs/product/changes/CHANGE-002/brief.md
 policy_version: 1.6.0
 workflow_profile: critical
+delivery_hold: true
 ---
 
 ## Delivery outcome

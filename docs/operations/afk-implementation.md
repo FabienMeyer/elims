@@ -373,7 +373,12 @@ The Claude plan is fixed, so the workflows spread it over time.
 
 - **One delivery at a time.** The label-wave workflow keeps at most
   `ELIMS_MAX_PARALLEL` (default 1) leaves in delivery and labels the next
-  dependency-ready leaf when one finishes.
+  dependency-ready leaf when one finishes. Older plans go first.
+- **Plan hold.** To let a newer plan go first, the owner sets
+  `delivery_hold: true` in the older plan's front matter and removes
+  `rdy-to-implement` from its leaves. The label-wave workflow then skips the
+  plan, and its leaves do not count against the limit. Remove the key to
+  resume the plan.
 - **Plan-limit stops.** A chapter stopped by the Claude plan limit is a
   `transient` stop (see Stops and retries): the hourly label-wave run starts
   the delivery again after `ELIMS_RETRY_AFTER_MINUTES`, within the retry budget.
