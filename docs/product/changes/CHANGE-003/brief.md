@@ -17,7 +17,7 @@ workflow_profile: critical
 profile_override_by: null
 profile_override_at: null
 profile_override_reason: null
-related_prd: docs/product/requirements/draft/PRD-003-software-factory-v2.md
+related_prd: docs/product/requirements/approved/PRD-003-software-factory-v2.md
 ---
 
 ## Desired outcome
@@ -110,4 +110,4 @@ for the security work, leave a gate open. It does not touch production data.
 ## Related documents
 
 - [Phase 0 audit and plan](https://claude.ai/artifact/2F9Mwko1YonFigb1eGRNVA)
-- [PRD-003](../../requirements/draft/PRD-003-software-factory-v2.md)
+- [PRD-003](../../requirements/approved/PRD-003-software-factory-v2.md)
