@@ -54,6 +54,24 @@ factory, reviews, and runners keep using Claude; see
 
 ```powershell
 ./scripts/claude-local.ps1 -Model qwen3-coder
+./scripts/claude-local.ps1 -LocalOnly -Model qwen3-coder   # no cloud inference, MCP, or web tools
+```
+
+Run a check with a compact result and the full log kept as evidence, and
+compare factory runs before and after a change; see
+[factory optimization](factory-optimization.md).
+
+```powershell
+uv run python .claude/skills/sw-factory/skills/shared/scripts/run_check.py --name unit -- uv run pytest -q --tb=short
+uv run python .claude/skills/sw-factory/skills/shared/scripts/benchmark.py compare baseline.json candidate.json
+```
+
+Optional external token tools (RTK, Context Mode) are off by default; see
+[external token tools](external-token-tools.md).
+
+```powershell
+uv run python .claude/skills/sw-factory/skills/shared/external_tools.py status
+uv run python .claude/skills/sw-factory/skills/shared/scripts/external_tools_bench.py outputs
 ```
 
 ## Install dependencies

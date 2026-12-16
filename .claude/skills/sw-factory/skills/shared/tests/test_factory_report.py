@@ -76,10 +76,16 @@ def test_aggregate_and_render() -> None:
     assert summary["chapters"]["ch05"]["mean_rounds"] == 3
     assert summary["chapters"]["ch05"]["median_minutes"] == 12.5
     text = report.render(summary, dt.date(2026, 12, 1), {"in_delivery": 2, "follow_ups": 3, "lessons": 4})
-    assert "Most plan usage: **ch05**" in text
+    # Output tokens alone would pick ch05 too; the weighted proxy is used because ch05 reported no cost.
+    assert "Most plan usage: **ch05** (by price-weighted tokens" in text
     assert "| ch07 | 1 | 2.0 | 10 | n/a |" in text
-    assert "| 0.50 | claude-haiku-5-5, claude-sonnet-5-5 |" in text
+    assert "| 0.50 | 0 | n/a | claude-haiku-5-5, claude-sonnet-5-5 |" in text
     assert summary["chapters"]["ch05"]["models"] == ["opus"]
+    assert summary["chapters"]["ch05"]["api_equivalent_cost_usd"] is None
+    assert summary["accepted_leaves"] == 1
+    assert summary["first_pass_acceptance"] == 0.0
+    assert summary["cost_per_accepted_leaf"] is None
+    assert "per accepted leaf: unknown USD" in text
     assert "(`rdy-to-implement`): 2" in text
 
 
@@ -106,3 +112,70 @@ def test_publish_replaces_the_existing_issue(tmp_path: Path) -> None:
 
     assert report.publish(gh, "o/r", body) == "42"
     assert calls[-1][:4] == ["gh", "issue", "edit", "42"]
+
+
+def test_cost_ranks_chapters_and_old_records_still_aggregate() -> None:
+    records = [
+        {
+            "issue": 1,
+            "outcome": "ready-to-merge",
+            "finished": "2026-12-08T00:00:00Z",
+            "chapters": [
+                # Schema 1 record: input_tokens includes cache writes, cost_usd from Part A.
+                {"chapter": "ch05", "input_tokens": 100, "cached_tokens": 1000, "output_tokens": 9000, "cost_usd": 1.0},
+                {
+                    "chapter": "ch06",
+                    "uncached_input_tokens": 50,
+                    "cache_creation_tokens": 10,
+                    "cache_read_tokens": 500,
+                    "output_tokens": 100,
+                    "api_equivalent_cost_usd": 3.0,
+                    "ai_calls": {"skill:technical-verifier": 1},
+                    "effort": "low",
+                    "rounds_observed": 0,
+                },
+            ],
+        },
+        {
+            "issue": 2,
+            "outcome": "ch05: implementation-blocked",
+            "finished": "2026-12-08T01:00:00Z",
+            "chapters": [
+                {"chapter": "ch05", "output_tokens": 1, "api_equivalent_cost_usd": 0.0},
+            ],
+        },
+    ]
+    summary = report.aggregate(records)
+    assert summary["chapters"]["ch05"]["cache_read_tokens"] == 1000
+    assert summary["chapters"]["ch05"]["api_equivalent_cost_usd"] == 1.0
+    assert summary["api_equivalent_cost_usd"] == 4.0
+    assert summary["cost_per_accepted_leaf"] == 4.0
+    assert summary["first_pass_acceptance"] == 0.5
+    text = report.render(summary, dt.date(2026, 12, 1), {})
+    # ch05 has far more output tokens, but ch06 cost more.
+    assert "Most plan usage: **ch06** (by API-equivalent cost)" in text
+    assert "| 3.00 | 1 | low |" in text
+
+
+def test_reported_zero_cost_is_not_unknown() -> None:
+    zero = report.aggregate(
+        [{"issue": 3, "outcome": "x", "chapters": [{"chapter": "ch07", "api_equivalent_cost_usd": 0.0}]}]
+    )
+    unknown = report.aggregate([{"issue": 3, "outcome": "x", "chapters": [{"chapter": "ch07"}]}])
+    assert zero["api_equivalent_cost_usd"] == 0.0
+    assert unknown["api_equivalent_cost_usd"] is None
+
+
+def test_collect_pages_through_the_search_and_requires_is_issue() -> None:
+    searches: list[list[str]] = []
+
+    def gh(command: list[str]) -> str:
+        if "search/issues" in command:
+            searches.append(command)
+            page = int(next(a for a in command if a.startswith("page=")).split("=")[1])
+            return json.dumps(list(range(100)) if page == 1 else [100])
+        return "[]"
+
+    report.collect(gh, "o/r", dt.date(2026, 12, 1))
+    assert len(searches) == 2
+    assert all("is:issue" in next(a for a in s if a.startswith("q=")) for s in searches)

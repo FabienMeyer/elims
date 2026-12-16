@@ -9,6 +9,17 @@ third-party text into the agent context. Add a server only after this review.
 | --- | --- | --- | --- |
 | Playwright MCP (`@playwright/mcp`, Microsoft, Apache-2.0) | `0.0.86` | Drive the local ELIMS app: Chapter 6 system validation, Chapter 8 E2E authoring, UI review | Headless, isolated profile, service workers blocked; `guard_mcp.py` denies any URL that is not `localhost`, `127.0.0.1`, or `[::1]` |
 
+## Optional servers
+
+| Server | Version | Use | Limits |
+| --- | --- | --- | --- |
+| Context Mode (`context-mode`, Mert Koseoglu, Elastic-2.0) | `2.2.20` | Off unless `ELIMS_CONTEXT_MODE=1`. Chapter 6 only: index one large local file (a CI log, a report) and search it | No hooks. `ctx_execute`, `ctx_batch`, `ctx_doctor`, `ctx_upgrade`, and `ctx_purge` are removed and denied; `guard_mcp.py` also denies `ctx_index` on a URL, a folder, or a secret path (`.env*`, `secrets/`, `.git/`, keys) |
+
+A Context Mode search result is a pointer, not evidence. Cite the original file
+and the command that made it, and read the original lines before you state a
+finding. The setup, data, and review are in
+`docs/operations/external-token-tools.md`.
+
 Project servers in `.mcp.json` start only after each person approves them in
 Claude Code. The kicad-happy plugin adds skills, not an MCP server. The KiCad
 and pcb-router servers of `electronics-evidence.md` stay local and optional.

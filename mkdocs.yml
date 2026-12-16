@@ -9,6 +9,7 @@ nav:
       - Command reference: operations/command-reference.md
       - Development and checks: operations/development.md
       - Local models: operations/local-models.md
+      - External token tools: operations/external-token-tools.md
       - Deployment and recovery: operations/deployment.md
       - Authentication: operations/authentication.md
       - Observability: operations/observability.md
@@ -18,6 +19,7 @@ nav:
       - Workflow reference: operations/workflow-reference.md
       - Idea Shaper: agents/idea-shaper.md
       - AFK implementation: operations/afk-implementation.md
+      - Factory optimization: operations/factory-optimization.md
       - Releases: operations/releases.md
   - Frontend:
       - Overview: components/frontend/index.md
