@@ -6,7 +6,7 @@ expectations, risks, and success measures without selecting an implementation.
 
 ## Current PRDs
 
-No PRD is currently active.
+- [PRD-003](draft/PRD-003-software-factory-v2.md): Software factory v2 harness hardening (draft).
 
 ## Lifecycle
 

@@ -5,7 +5,7 @@ material for one proposed product change.
 
 ## Current changes
 
-No assessed product change is currently active.
+- [CHANGE-003](CHANGE-003/brief.md): Software factory v2 harness hardening (draft, critical).
 
 The required `brief.md` records:
 
