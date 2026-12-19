@@ -175,8 +175,8 @@ def _scan(directory: Path, *stems: str) -> None:
         # Enumerate and read again so a late or incomplete write fails the chapter.
         for path in _files(directory, stems):
             raw = path.read_bytes().decode("utf-8", errors="surrogateescape")
-            # Restored and session-written logs can contain fragmented values too.
-            decoded = redact_stream(raw) if path.suffix.lower() in {".jsonl", ".ndjson"} else raw
+            # A stream event is a JSON object. Restored transcripts can have any filename.
+            decoded = redact_stream(raw) if "{" in raw else raw
             if "\\" in decoded:
                 decoded = _mask_escaped_json(decoded, secrets)
             clean = text(decoded, plain)

@@ -451,10 +451,13 @@ def test_legacy_manifest_stays_resumable_after_upload_scan(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize("field", ["text", "partial_json"])
-def test_upload_rechecks_existing_split_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str) -> None:
+@pytest.mark.parametrize("name", ["ch05.jsonl", "session.log", "transcript"])
+def test_upload_rechecks_existing_split_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str, name: str
+) -> None:
     logs = tmp_path / "artifacts/afk-delivery/7"
     logs.mkdir(parents=True)
-    path = logs / "ch05.jsonl"
+    path = logs / name
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     raw = PAT if field == "text" else json.dumps({"arg": PAT}).replace("ghp_", r"\u0067hp_")

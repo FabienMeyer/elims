@@ -1,7 +1,7 @@
 ---
 id: TRACE-301
 title: Redact secrets from runner outputs
-status: implementation-complete
+status: in-progress
 leaf_issue: ISSUE-301
 github_issue: 142
 issue_plan: ISSUE-PLAN-003
@@ -66,6 +66,10 @@ The tests are in `tests/test_redact.py`. PR-6 and ADR-003 decision 1 apply throu
 | 5 | implementation-engineer | 5 | green | 77522f62c591793031af76857e43702f616854c5 | ecc868c6648f14b3aaaf2c3c50dc5e5aed3b670d | `artifacts/checks/focus-142-20261219T073344-60684.log` (32 passed). Narrowed the existing message type for the new import in the upload scanner. Ruff and mypy passed. | 2026-12-19 |
 | 5 | refactor-engineer | 5 | no-change | 77522f62c591793031af76857e43702f616854c5 | ecc868c6648f14b3aaaf2c3c50dc5e5aed3b670d | `artifacts/checks/refactor-142-r4-*.log` (42 passed), Ruff, mypy and actionlint passed. | 2026-12-19 |
 | 5 | code-reviewer | 5 | pass | 77522f62c591793031af76857e43702f616854c5 | ecc868c6648f14b3aaaf2c3c50dc5e5aed3b670d | Independent re-review of the upload and fragment paths and affected outputs. | 2026-12-19 |
+| 6 | technical-verifier | 1 | fail | 77522f62c591793031af76857e43702f616854c5 | ecc868c6648f14b3aaaf2c3c50dc5e5aed3b670d | `artifacts/checks/technical-142-stream-20261219T073746-71288.log` retained split tokens in .log files. | 2026-12-19 |
+| 5 | implementation-engineer | 6 | green | 77522f62c591793031af76857e43702f616854c5 | 61a79459ca17ad6e8398d209c77cd5e3b3c718c7 | `artifacts/checks/focus-142-20261219T073827-70824.log` (36 passed). Four failures before the fix and six passing upload cases afterward. | 2026-12-19 |
+| 6 | security-verifier | 1 | findings | 77522f62c591793031af76857e43702f616854c5 | ecc868c6648f14b3aaaf2c3c50dc5e5aed3b670d | Same filename-dependent check as technical verification. Superseded by round 5. | 2026-12-19 |
+| 5 | refactor-engineer | 6 | no-change | 77522f62c591793031af76857e43702f616854c5 | 61a79459ca17ad6e8398d209c77cd5e3b3c718c7 | `artifacts/checks/refactor-142-v1-*.log` (46 passed), Ruff, mypy and actionlint passed. | 2026-12-19 |
 
 ## Criterion evidence
 
@@ -73,7 +77,7 @@ The focused command is `python -m pytest -q --tb=short .claude/skills/sw-factory
 The Red row records its replay in the temporary tree. The node IDs in Mapping
 identify the corresponding assertions. The first 14 cases passed after Green.
 The expanded suite passed 22 cases after the first review, 27 after the second,
-30 after the third and 32 after the fourth.
+30 after the third, 32 after the fourth and 36 after technical verification.
 
 | Criterion | Red evidence | Green evidence | Verification and validation |
 | --- | --- | --- | --- |
@@ -96,6 +100,7 @@ The expanded suite passed 22 cases after the first review, 27 after the second,
 | 3 | Invalid CLI arguments could appear in stderr. | Code review | Medium | Sanitize parser errors before printing. | `test_cli_usage_errors_are_redacted` |
 | 3 | A legacy event had no comparison digest. | Code review | Medium | Derive it from the original identity before masking the event. | `test_legacy_manifest_stays_resumable_after_upload_scan` |
 | 4 | Existing session files could keep split tokens. | Code review | High | Apply the same stream decoder during both upload passes. | `test_upload_rechecks_existing_split_session`, `fix4-142` log |
+| 5 | The stream check depended on the filename. | Technical verification | High | Recognize potential JSON events by content on both passes. | `test_upload_rechecks_existing_split_session` for JSONL, plain logs and extensionless files, `fix5-142` log |
 
 Each correction superseded the previous refactor verdict. Focused regressions
 ran before each fix. See the `correction-142`, `guard-142`, `inject-142`,
