@@ -44,6 +44,7 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+import redact  # noqa: E402
 from afk_delivery import ChapterRun, Runner, load_flow  # noqa: E402
 
 PLANNING_LABEL = "elims-planning"
@@ -224,7 +225,7 @@ class Planner:
     def ask(self, target: Any, report: str) -> str:
         """Open or update the planning issue with the session's questions."""
         match = re.search(r"^## Questions\s*\n(.*?)(?=^## |^VERDICT:|\Z)", report, re.DOTALL | re.MULTILINE)
-        questions = (match.group(1) if match else report).strip()[:50000]
+        questions = redact.text((match.group(1) if match else report).strip())[:50000]
         body = (
             f"Planning of **{target.prd.ident}** stopped for a decision that the agents may not take alone.\n\n"
             f"## Questions\n\n{questions}\n\n"
@@ -233,7 +234,7 @@ class Planner:
         )
         path = self.runner.log_dir / "planning-issue.md"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
+        path.write_text(redact.text(body), encoding="utf-8")
         existing = self.planning_issue(target.prd.ident)
         if existing:
             command = ["gh", "issue", "edit", str(existing["number"]), "--repo", self.repo, "--body-file", str(path)]
@@ -390,8 +391,9 @@ def wait_for_ci(runner: Runner, repo: str, sha: str, attempts: int, interval: in
     return "timed-out"
 
 
+@redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--prd", help="plan only this PRD identifier")
     parser.add_argument(
@@ -420,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.dispatch_answered:
         runner.publish = not args.dry_run
         started = dispatch_answered(runner, repo)
-        print(json.dumps({"started": started, "log": runner.log}, indent=2))
+        print(json.dumps(redact.data({"started": started, "log": runner.log}), indent=2))
         return 0
 
     prd_id = args.prd
@@ -430,21 +432,25 @@ def main(argv: list[str] | None = None) -> int:
     targets = [t for t in flow.planning_targets(root) if prd_id in (None, t.prd.ident)]
     outcomes = []
     for target in targets:
-        runner.log_dir = (root / args.log_dir / target.prd.ident).resolve()
+        runner.log_dir = root / args.log_dir / target.prd.ident
         try:
             outcomes.append(planner.plan(target))
+        except redact.RedactionError:
+            raise
         except (RuntimeError, flow.FlowError) as error:
             outcomes.append(f"{target.prd.ident}: error: {error}")
         if not args.dry_run:
             runner.run(["git", "checkout", "--quiet", "--detach", args.base], check=False)
     if not targets:
         outcomes.append("no approved package is waiting for planning")
-    summary = {"outcomes": outcomes, "log": runner.log}
+    else:
+        runner.finish_uploads()
+    summary = redact.data({"outcomes": outcomes, "log": runner.log})
     print(json.dumps(summary, indent=2))
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if step_summary:
         with Path(step_summary).open("a", encoding="utf-8") as handle:
-            handle.write("### ELIMS planning\n\n" + "\n".join(f"- {line}" for line in outcomes) + "\n")
+            handle.write("### ELIMS planning\n\n" + "\n".join(f"- {line}" for line in summary["outcomes"]) + "\n")
     markers = (": error", " blocked", "session-", ": shape ", "not merged", "not recorded")
     failed = [o for o in outcomes if any(marker in o for marker in markers)]
     return 1 if failed else 0

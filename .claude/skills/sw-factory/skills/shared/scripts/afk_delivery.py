@@ -63,10 +63,12 @@ import autonomy_audit  # noqa: E402
 import external_tools  # noqa: E402
 import follow_ups  # noqa: E402
 import learn  # noqa: E402
+import redact  # noqa: E402
 import usage_metrics  # noqa: E402
 from merge_readiness import limitation_decision_problem  # noqa: E402
 from review_anchor import anchored_tree_id  # noqa: E402
 from run_manifest import RunManifest, artifact_hashes  # noqa: E402
+from session_stream import redact_stream  # noqa: E402
 from workflow_policy import (  # noqa: E402
     CONVENTIONAL_TYPE,
     FEATURE_MODE,
@@ -343,25 +345,42 @@ class Runner:
         mutation_key: str | None = None,
         check: bool = True,
     ) -> str:
-        shown = " ".join(command)
+        shown = redact.text(" ".join(command))
         if mutation_key and self.manifest and self.manifest.operation_completed(mutation_key):
-            self.log.append(f"resumed: {mutation_key} already completed")
+            self.log.append(redact.text(f"resumed: {mutation_key} already completed"))
             return ""
         if self.dry_run or (mutation and not self.publish):
             self.log.append(f"planned: {shown}")
             return ""
-        execute = self.execute or (
-            lambda cmd, cwd: subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
-        )
-        result = execute(command, self.root)
-        self.last_stderr = result.stderr or ""
+        # Keep operational inputs (paths, refs and prompts) intact. Only these arguments are public text.
+        if mutation:
+            command = [
+                redact.text(arg) if i and command[i - 1] in {"--body", "--title", "--comment"} else arg
+                for i, arg in enumerate(command)
+            ]
+        if self.execute:
+            result = self.execute(command, self.root)
+        else:
+            # Only the runner writes step summaries and the upload approval.
+            env = {k: v for k, v in os.environ.items() if k not in {"GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"}}
+            result = subprocess.run(command, cwd=self.root, env=env, capture_output=True, text=True, check=False)  # noqa: S603
+        self.last_stderr = redact.text(result.stderr or "")
         self.last_returncode = result.returncode
         self.log.append(f"ran: {shown} -> {result.returncode}")
         if check and result.returncode != 0:
-            raise RuntimeError(f"{shown} failed: {result.stderr.strip() or result.stdout.strip()}")
+            raise RuntimeError(f"{shown} failed: {self.last_stderr.strip() or redact.text(result.stdout.strip())}")
         if result.returncode == 0 and mutation_key and self.manifest:
             self.manifest.complete_operation(mutation_key)
         return result.stdout
+
+    def finish_uploads(self) -> None:
+        """Allow the workflow to collect even a blocked chapter's logs only after a complete scan."""
+        if self.dry_run:
+            return
+        redact.uploads(self.log_dir)
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with Path(output).open("a", encoding="utf-8") as handle:
+                handle.write("artifacts_safe=true\n")
 
     def status(self, leaf: dict[str, Any], owner: str, project: int, from_status: str, to: str) -> None:
         command = [sys.executable, str(GITHUB_PROJECT), "--owner", owner, "--project", str(project)]
@@ -380,6 +399,7 @@ class Runner:
             return None
 
     def commit(self, message: str) -> None:
+        message = redact.text(message)
         if self.dry_run:
             self.log.append(f"planned: commit '{message}'")
             return
@@ -391,7 +411,7 @@ class Runner:
 
     def claude(self, chapter: ChapterRun, prompt: str, args: argparse.Namespace) -> str:
         if self.dry_run:
-            self.log.append(f"planned: claude -p '{prompt.splitlines()[0]} ...'")
+            self.log.append(redact.text(f"planned: claude -p '{prompt.splitlines()[0]} ...'"))
             return chapter.success
         binary = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
         command = [binary, "-p", "--permission-mode", args.permission_mode, "--max-turns", str(args.max_turns)]
@@ -415,12 +435,14 @@ class Runner:
         if chapter.fresh_evidence:
             os.environ["ELIMS_CHECK_REUSE"] = "off"
         try:
-            stream = self.run(command, check=False)
+            stream = redact_stream(self.run(command, check=False))
         finally:
             if previous is None:
                 os.environ.pop("ELIMS_CHECK_REUSE", None)
             else:
                 os.environ["ELIMS_CHECK_REUSE"] = previous
+            # A session may leave files behind even if it never returns a verdict.
+            redact.uploads(self.log_dir)
         returncode = self.last_returncode
         (self.log_dir / f"{chapter.key}.jsonl").write_text(stream, encoding="utf-8")
         text = result_text(stream)
@@ -461,18 +483,18 @@ class Runner:
                 f"turns `{session.turns if session.turns is not None else '-'}`"
             )
             if session.detail:
-                lines.append(f"- Reason: {session.detail[:400]}")
+                lines.append(f"- Reason: {redact.text(session.detail)[:400]}")
         if run_url:
             lines.append(f"- Run: {run_url}")
         if limitations:
             # An agent wrote this text: keep it on one line and unable to open a comment marker.
-            shown = [" ".join(item.split()).replace("<!--", "&lt;!--") for item in limitations]
+            shown = [" ".join(redact.text(item).split()).replace("<!--", "&lt;!--") for item in limitations]
             lines += ["- Limitations that need your decision:", *(f"  - {item}" for item in shown)]
-        lines += [f"- Next: {next_step}", "", f"<!-- elims-delivery: {json.dumps(data)} -->"]
+        lines += [f"- Next: {next_step}", "", f"<!-- elims-delivery: {json.dumps(redact.data(data))} -->"]
         body = self.log_dir / "stop-note.md"
         if not self.dry_run:
             body.parent.mkdir(parents=True, exist_ok=True)
-            body.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            body.write_text(redact.text("\n".join(lines) + "\n"), encoding="utf-8")
         comment = ["gh", "issue", "comment", str(leaf["issue"]), "--repo", repo, "--body-file", str(body)]
         self.run(comment, mutation=True, check=False)
 
@@ -483,6 +505,7 @@ def deliver(args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], conf
     outcome = deliver_chapters(args, runner, leaf, config)
     follow_up_urls = file_follow_ups(runner, leaf, config[2])
     report_metrics(runner, leaf, config[2], outcome, round(time.time() - started), len(follow_up_urls))
+    runner.finish_uploads()
     return outcome
 
 
@@ -512,12 +535,13 @@ def report_metrics(
         "schema": usage_metrics.SCHEMA,
         "billing": usage_metrics.billing_mode(),
     }
+    record = redact.data(record)
     if runner.dry_run or not runner.metrics:
         return record
     runner.log_dir.mkdir(parents=True, exist_ok=True)
     path = runner.log_dir / "metrics.md"
     path.write_text(
-        f"{METRICS_MARKER}\n<details><summary>ELIMS run metrics: {outcome}</summary>\n\n"
+        f"{METRICS_MARKER}\n<details><summary>ELIMS run metrics: {record['outcome']}</summary>\n\n"
         f"```json\n{json.dumps(record, indent=2)}\n```\n\n</details>\n",
         encoding="utf-8",
     )
@@ -608,7 +632,13 @@ def record_observations(runner: Runner, leaf: dict[str, Any], key: str) -> int:
     if runner.dry_run or not log.is_file():
         return 0
     found = [
-        learn.Observation(item.pattern, item.lesson, item.kind, item.phase or key, item.components)
+        learn.Observation(
+            redact.text(item.pattern),
+            redact.text(item.lesson),
+            item.kind,
+            redact.text(item.phase or key),
+            tuple(redact.data(item.components)),
+        )
         for item in learn.extract_stream(log.read_text(encoding="utf-8"))
     ]
     target = runner.root / learn.LEARNING / "observations" / f"ISSUE-{leaf['issue']}.jsonl"
@@ -624,7 +654,7 @@ def file_follow_ups(runner: Runner, leaf: dict[str, Any], repo: str) -> list[str
     if not items:
         return []
     if runner.dry_run or not runner.publish:
-        runner.log.extend(f"planned: follow-up '{item.title}'" for item in items)
+        runner.log.extend(redact.text(f"planned: follow-up '{item.title}'") for item in items)
         return []
 
     def gh(command: list[str]) -> str:
@@ -634,7 +664,7 @@ def file_follow_ups(runner: Runner, leaf: dict[str, Any], repo: str) -> list[str
     filed = follow_ups.file_issues(gh, repo, source, items)
     if filed.created:
         comment = runner.log_dir / "follow-ups.md"
-        comment.write_text(follow_ups.summary(filed), encoding="utf-8")
+        comment.write_text(redact.text(follow_ups.summary(filed)), encoding="utf-8")
         command = ["gh", "issue", "comment", str(leaf["issue"]), "--repo", repo, "--body-file", str(comment)]
         runner.run(command, mutation=True, check=False)
     return filed.created
@@ -646,7 +676,7 @@ def deliver_chapters(
     owner, project, repo = config
     if leaf["state"] != "OPEN" or not leaf["ready"]:
         raise RuntimeError(f"#{leaf['issue']} must be open and carry rdy-to-implement")
-    title = pr_title(leaf)
+    title = redact.text(pr_title(leaf))
     base = runner.run(["git", "merge-base", "HEAD", args.base]).strip() or args.base
     head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
     identity = {
@@ -741,7 +771,12 @@ def deliver_chapters(
             verdict = chapter.success
             reports[key] = saved_report
         else:
-            verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)
+            try:
+                verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)
+            finally:
+                # Receipts are produced by the session, including when a chapter stops.
+                if not runner.dry_run:
+                    redact.receipts(evidence_directory, evidence_stem, leaf["local_id"])
             reports[key] = runner.log_dir / f"{key}-report.md"
             record_observations(runner, leaf, key)
         if resumed or runner.dry_run:
@@ -761,7 +796,7 @@ def deliver_chapters(
                 verdict = f"verification-evidence-invalid: {error}"
             else:
                 (evidence_directory / f"{evidence_stem}-ch06-assessment.json").write_text(
-                    json.dumps(assessment.__dict__, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+                    json.dumps(redact.data(assessment.__dict__), indent=2, sort_keys=True) + "\n", encoding="utf-8"
                 )
                 if assessment.action != "pass":
                     verdict = f"verification-confidence-{assessment.action}"
@@ -786,7 +821,7 @@ def deliver_chapters(
                 verdict = f"documentation-evidence-invalid: {error}"
             else:
                 (evidence_directory / f"{evidence_stem}-ch07-assessment.json").write_text(
-                    json.dumps(assessment.__dict__, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+                    json.dumps(redact.data(assessment.__dict__), indent=2, sort_keys=True) + "\n", encoding="utf-8"
                 )
                 if assessment.action != "pass":
                     verdict = "documentation-drift-blocked"
@@ -795,6 +830,7 @@ def deliver_chapters(
             if violation is not None:
                 verdict = violation.verdict()
                 escalations = ()
+        verdict = redact.text(verdict)
         if runner.metrics and runner.metrics[-1].get("chapter") == key:
             runner.metrics[-1]["verdict"] = verdict
         if escalations:
@@ -829,13 +865,13 @@ def deliver_chapters(
                     )
                 else:
                     link = f"Closes #{leaf['issue']}"
-                body.write_text(
+                content = (
                     f"{link}\n\nDelivered by the ELIMS AFK delivery runner.\n\n"
                     f"- Plan: `{leaf['plan']}`\n- Risk: `risk:{leaf['risk']}`\n"
                     f"- Workflow profile: `{leaf['workflow_profile']}`\n- Policy: `{leaf['policy_version']}`\n"
-                    f"- Delivery mode: `{mode}`\n",
-                    encoding="utf-8",
+                    f"- Delivery mode: `{mode}`\n"
                 )
+                body.write_text(redact.text(content), encoding="utf-8")
             pr = [sys.executable, str(GITHUB_PR), "--repo", repo, "--branch", leaf["branch"], "--open-draft"]
             pr += ["--title", title, "--body-file", str(body), "--base", args.base.removeprefix("origin/"), "--apply"]
             runner.run(pr, mutation=True, mutation_key="pull-request:open-draft")
@@ -919,8 +955,9 @@ def ensure_integration_branch(runner: Runner, branch: str, base: str) -> str:
     return base if not runner.dry_run else f"origin/{branch}"
 
 
+@redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--issue", type=int, required=True)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--base", default="origin/main")
@@ -943,7 +980,7 @@ def main(argv: list[str] | None = None) -> int:
     flow = load_flow()
     leaf = flow.resolve_leaf(root, args.issue)
     config = flow.project_config(root)
-    log_dir = (root / args.log_dir / str(args.issue)).resolve()
+    log_dir = root / args.log_dir / str(args.issue)
     runner = Runner(root=root, publish=args.publish, dry_run=args.dry_run, log_dir=log_dir)
     if not args.dry_run:
         runner.run(["git", "fetch", "--quiet", "origin", args.base.removeprefix("origin/")])
@@ -967,15 +1004,18 @@ def main(argv: list[str] | None = None) -> int:
         "outcome": outcome,
     }
     summary["log"] = runner.log
+    summary = redact.data(summary)
     print(json.dumps(summary, indent=2))
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if step_summary:
         with Path(step_summary).open("a", encoding="utf-8") as handle:
-            handle.write(f"### ELIMS delivery #{leaf['issue']}\n\n`{leaf['branch']}`: **{outcome}**\n")
+            handle.write(f"### ELIMS delivery #{leaf['issue']}\n\n`{summary['branch']}`: **{summary['outcome']}**\n")
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
         with Path(output).open("a", encoding="utf-8") as handle:
-            handle.write(f"outcome={outcome}\nbranch={leaf['branch']}\nrisk={leaf['risk']}\n")
+            for key in ("outcome", "branch", "risk"):
+                value = " ".join(str(summary[key]).splitlines())
+                handle.write(f"{key}={value}\n")
     success = outcome.startswith(("ready-to-merge", "ready-for-human-acceptance"))
     return 0 if success else 1
 

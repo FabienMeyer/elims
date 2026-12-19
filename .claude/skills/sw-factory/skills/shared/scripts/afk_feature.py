@@ -36,6 +36,7 @@ for import_root in (SCRIPTS, SHARED):
     if str(import_root) not in sys.path:
         sys.path.insert(0, str(import_root))
 
+import redact  # noqa: E402
 from afk_delivery import ChapterRun, Runner, load_flow  # noqa: E402
 from workflow_policy import FEATURE_MODE, MERGE_LABEL, feature_acceptance_required  # noqa: E402
 
@@ -157,7 +158,7 @@ def finish(args: argparse.Namespace, runner: Runner, flow: Any, graph: Any, repo
     body = runner.log_dir / "feature-pr.md"
     if not runner.dry_run:
         body.parent.mkdir(parents=True, exist_ok=True)
-        body.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        body.write_text(redact.text("\n".join(lines) + "\n"), encoding="utf-8")
     create = ["gh", "pr", "create", "--repo", repo, "--base", args.base.removeprefix("origin/"), "--head", branch]
     url = runner.run([*create, "--title", pr_title, "--body-file", str(body)], mutation=True).strip() or "planned"
     if not required:
@@ -171,7 +172,7 @@ def note(runner: Runner, repo: str, tracking: int, text: str) -> str:
     path = runner.log_dir / "feature-note.md"
     if not runner.dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"**ELIMS feature:** {text}\n", encoding="utf-8")
+        path.write_text(redact.text(f"**ELIMS feature:** {text}\n"), encoding="utf-8")
     runner.run(["gh", "issue", "comment", str(tracking), "--repo", repo, "--body-file", str(path)], mutation=True)
     return text
 
@@ -186,8 +187,9 @@ def dry_issue(number: int) -> dict[str, Any]:
     }
 
 
+@redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--issue", type=int, required=True, help="a leaf or the main tracking issue of the plan")
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--base", default="origin/main")
@@ -226,20 +228,22 @@ def main(argv: list[str] | None = None) -> int:
         with Path(output).open("a", encoding="utf-8") as handle:
             handle.write(f"ready={str(ready).lower()}\n")
     if args.check or not ready or graph is None:
-        print(json.dumps({"issue": args.issue, "ready": ready, "reason": reason}))
+        print(json.dumps({"issue": args.issue, "ready": ready, "reason": redact.text(reason)}))
         return 0
 
-    log_dir = (root / args.log_dir / graph.plan.ident).resolve()
+    log_dir = root / args.log_dir / graph.plan.ident
     runner = Runner(root=root, publish=args.publish, dry_run=args.dry_run, log_dir=log_dir)
     try:
         outcome = finish(args, runner, flow, graph, repo)
+        runner.finish_uploads()
     except (RuntimeError, flow.FlowError) as error:
         outcome = f"error: {error}"
-    print(json.dumps({"plan": graph.plan.ident, "outcome": outcome, "log": runner.log}, indent=2))
+    summary = redact.data({"plan": graph.plan.ident, "outcome": outcome, "log": runner.log})
+    print(json.dumps(summary, indent=2))
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if step_summary:
         with Path(step_summary).open("a", encoding="utf-8") as handle:
-            handle.write(f"### ELIMS feature {graph.plan.ident}\n\n**{outcome}**\n")
+            handle.write(f"### ELIMS feature {summary['plan']}\n\n**{summary['outcome']}**\n")
     return 0 if outcome.startswith(("feature pull request", "ready-for-human-acceptance")) else 1
 
 
