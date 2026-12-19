@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import sys
@@ -10,6 +9,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import redact
 
 
 class ManifestError(RuntimeError):
@@ -44,25 +48,18 @@ class RunManifest:
     @classmethod
     def open(cls, directory: Path, identity: dict[str, Any]) -> RunManifest:
         directory.mkdir(parents=True, exist_ok=True)
+        start = redact.manifest_start(identity)
+        safe_identity = start["identity"]
         event_path = directory / "events.jsonl"
-        events = []
-        if event_path.exists():
-            for line_number, line in enumerate(event_path.read_text(encoding="utf-8").splitlines(), 1):
-                try:
-                    event = json.loads(line)
-                except json.JSONDecodeError as error:
-                    raise ManifestError(f"invalid manifest event at line {line_number}: {error}") from error
-                if not isinstance(event, dict):
-                    raise ManifestError(f"manifest event at line {line_number} is not an object")
-                events.append(event)
-        manifest = cls(directory, identity, events)
-        if events:
-            recorded = events[0].get("data", {}).get("identity")
-            if recorded != identity:
+        if event_path.is_file() and event_path.stat().st_size:
+            manifest = cls.load(directory)
+            recorded = manifest.events[0]["data"]
+            if recorded["identity"] != safe_identity or recorded.get("identity_sha256") != start.get("identity_sha256"):
                 raise ManifestError("run identity changed; start a new run or restore the approved artifacts")
+            manifest._write_snapshot()
         else:
-            manifest.append("run-started", {"identity": identity})
-        manifest._write_snapshot()
+            manifest = cls(directory, safe_identity, [])
+            manifest.append("run-started", start)
         return manifest
 
     @classmethod
@@ -70,19 +67,29 @@ class RunManifest:
         event_path = directory / "events.jsonl"
         if not event_path.is_file():
             raise ManifestError(f"manifest events are missing: {event_path}")
+        events: list[dict[str, Any]] = []
+        for line_number, line in enumerate(event_path.read_text(encoding="utf-8").splitlines(), 1):
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError as error:
+                raise ManifestError(f"invalid manifest event at line {line_number}: {error}") from error
+            if not isinstance(event, dict):
+                raise ManifestError(f"manifest event at line {line_number} is not an object")
+            if not events:
+                redact.upgrade_start(event)
+            events.append(redact.data(event))
         try:
-            first = json.loads(event_path.read_text(encoding="utf-8").splitlines()[0])
-            identity = first["data"]["identity"]
-        except (IndexError, KeyError, TypeError, json.JSONDecodeError) as error:
+            identity = events[0]["data"]["identity"]
+        except (IndexError, KeyError, TypeError) as error:
             raise ManifestError("manifest start event has no valid identity") from error
-        return cls.open(directory, identity)
+        return cls(directory, identity, events)
 
     def append(self, kind: str, data: dict[str, Any]) -> None:
         event = {
             "sequence": len(self.events) + 1,
             "timestamp": datetime.now(UTC).isoformat(),
-            "kind": kind,
-            "data": data,
+            "kind": redact.text(kind),
+            "data": redact.data(data),
         }
         with self.event_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(event, sort_keys=True) + "\n")
@@ -168,7 +175,7 @@ class RunManifest:
         self.append("blocker-resolved", {"by": by.strip(), "reason": reason.strip()})
 
     def operation_completed(self, key: str) -> bool:
-        return key in self.snapshot()["completed_operations"]
+        return redact.text(key) in self.snapshot()["completed_operations"]
 
     def complete_operation(self, key: str) -> None:
         if not self.operation_completed(key):
@@ -179,8 +186,9 @@ class RunManifest:
             self.append("run-finished", {"outcome": outcome})
 
 
+@redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = redact.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
     resolve = subparsers.add_parser("resolve", help="record an explicit human resolution for a blocked run")
     resolve.add_argument("--directory", type=Path, required=True)
@@ -191,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         run = RunManifest.load(args.directory)
         run.resolve_blocker(args.by, args.reason)
     except ManifestError as error:
-        print(f"blocked: {error}", file=sys.stderr)
+        print(redact.text(f"blocked: {error}"), file=sys.stderr)
         return 2
     print(json.dumps(run.snapshot(), indent=2, sort_keys=True))
     return 0

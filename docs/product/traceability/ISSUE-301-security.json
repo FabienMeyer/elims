@@ -1,0 +1,60 @@
+{
+  "policy_version": "1.8.0",
+  "workflow_profile": "critical",
+  "factors": [
+    "cross-component",
+    "infrastructure",
+    "security"
+  ],
+  "review_anchor": "61a79459ca17ad6e8398d209c77cd5e3b3c718c7",
+  "changed_files": [
+    ".claude/skills/sw-factory/skills/shared/scripts/afk_delivery.py",
+    ".claude/skills/sw-factory/skills/shared/scripts/afk_planning.py",
+    ".claude/skills/sw-factory/skills/shared/scripts/afk_feature.py",
+    ".claude/skills/sw-factory/skills/shared/scripts/redact.py",
+    ".claude/skills/sw-factory/skills/shared/scripts/run_manifest.py",
+    ".claude/skills/sw-factory/skills/shared/scripts/session_stream.py",
+    ".claude/skills/sw-factory/skills/shared/tests/test_redact.py",
+    ".github/workflows/elims-delivery.yml",
+    ".github/workflows/elims-feature.yml",
+    ".github/workflows/elims-planning.yml",
+    "docs/operations/afk-implementation.md"
+  ],
+  "verifier": "security-verifier/issue-142/9e936ddca3177834ff7d4ae9854e3d68e61be547",
+  "scanners": [
+    {
+      "name": "gitleaks",
+      "status": "pass",
+      "version": "8.30.1",
+      "artifact": "candidate HEAD 9e936ddca3177834ff7d4ae9854e3d68e61be547 and repository history",
+      "command": "gitleaks git . --redact --no-banner --log-opts 77522f62c591793031af76857e43702f616854c5..9e936ddca3177834ff7d4ae9854e3d68e61be547; gitleaks git . --redact --no-banner --log-opts 9e936ddca3177834ff7d4ae9854e3d68e61be547",
+      "result": "No leaks found in candidate range or history."
+    },
+    {
+      "name": "trivy-filesystem",
+      "status": "pass",
+      "version": "0.76.2",
+      "artifact": "candidate worktree at HEAD 9e936ddca3177834ff7d4ae9854e3d68e61be547",
+      "command": "trivy --cache-dir <cached-db> fs --offline-scan --skip-db-update --skip-check-update --skip-dirs .venv --skip-dirs .git --skip-dirs site --skip-dirs frontend/node_modules --skip-dirs artifacts --skip-dirs .mypy_cache --skip-dirs .ruff_cache --severity HIGH,CRITICAL --exit-code 1 --scanners vuln,secret,misconfig --quiet .",
+      "database_updated_at": "2026-12-18T13:11:18Z",
+      "result": "No HIGH or CRITICAL vulnerabilities, secrets, or misconfigurations."
+    },
+    {
+      "name": "zizmor",
+      "status": "pass",
+      "version": "1.32.0",
+      "artifact": "candidate .github workflows at HEAD 9e936ddca3177834ff7d4ae9854e3d68e61be547",
+      "command": "uv run --no-project --with zizmor==1.32.0 zizmor --offline --min-severity high --format=github .",
+      "result": "No high-severity workflow findings."
+    }
+  ],
+  "exceptions": [],
+  "active_scan": {
+    "enabled": false
+  },
+  "limitations": [
+    "No active target scanning, DAST, fuzzing, exploit reproduction, or live-service probing was authorized or performed.",
+    "Upload-gate review confirmed all three changed workflows require artifacts_safe=true and redact.uploads() performs the final recursive scan before that output is set.",
+    "Public artifact exposure review covered logs, comments, manifests, receipts, restored session files, and upload directories; no credential exposure finding remains."
+  ]
+}

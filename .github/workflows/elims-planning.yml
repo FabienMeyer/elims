@@ -82,6 +82,7 @@ jobs:
           git config user.email "elims-planning@users.noreply.github.com"
 
       - name: Plan and publish
+        id: plan
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
@@ -96,7 +97,7 @@ jobs:
           uv run python .claude/skills/sw-factory/skills/shared/scripts/afk_planning.py "${args[@]}"
 
       - name: Keep the session logs and reports
-        if: always()
+        if: always() && steps.plan.outputs.artifacts_safe == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: elims-planning-${{ github.run_id }}

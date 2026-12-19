@@ -188,6 +188,14 @@ The gate hook refuses those commands because no human answers a prompt. The
 runner applies them itself; `--publish` and the `rdy-to-implement` label are the
 human authorization. Logs and chapter reports are in `artifacts/afk-delivery/<issue>/`.
 
+The delivery, planning and feature runners replace known credential values and
+tokens beginning with `ghp_`, `github_pat_` or `sk-ant-` with `[REDACTED]` in
+logs, reports, comments, manifests, receipts and uploaded files. The runner
+checks the whole upload directory again after redaction. If a secret remains
+or a file cannot be checked, the chapter stops. The workflow uploads files
+only after the runner signals a successful scan, even when a chapter blocks.
+Treat files left behind after a failed scan as sensitive.
+
 Chapter 6 also writes `ISSUE-<number>-ch06.json` and
 `ISSUE-<number>-ch06-assessment.json` under `docs/product/traceability/`. The
 assessment checks the approved profile, current policy, verifier independence,

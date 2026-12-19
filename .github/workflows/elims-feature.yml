@@ -72,6 +72,7 @@ jobs:
           git config user.email "elims-feature@users.noreply.github.com"
 
       - name: Open the feature pull request
+        id: feature
         if: steps.check.outputs.ready == 'true'
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -81,7 +82,7 @@ jobs:
         run: uv run python .claude/skills/sw-factory/skills/shared/scripts/afk_feature.py --issue "$ISSUE" --publish
 
       - name: Keep the session logs and reports
-        if: always() && steps.check.outputs.ready == 'true'
+        if: always() && steps.feature.outputs.artifacts_safe == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: elims-feature-${{ github.run_id }}
