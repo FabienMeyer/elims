@@ -1,7 +1,7 @@
 ---
 id: TRACE-301
 title: Redact secrets from runner outputs
-status: in-progress
+status: implementation-complete
 leaf_issue: ISSUE-301
 github_issue: 142
 issue_plan: ISSUE-PLAN-003
@@ -66,10 +66,14 @@ The tests are in `tests/test_redact.py`. PR-6 and ADR-003 decision 1 apply throu
 | 5 | implementation-engineer | 5 | green | 77522f62c591793031af76857e43702f616854c5 | ecc868c6648f14b3aaaf2c3c50dc5e5aed3b670d | `artifacts/checks/focus-142-20261219T073344-60684.log` (32 passed). Narrowed the existing message type for the new import in the upload scanner. Ruff and mypy passed. | 2026-12-19 |
 | 5 | refactor-engineer | 5 | no-change | 77522f62c591793031af76857e43702f616854c5 | ecc868c6648f14b3aaaf2c3c50dc5e5aed3b670d | `artifacts/checks/refactor-142-r4-*.log` (42 passed), Ruff, mypy and actionlint passed. | 2026-12-19 |
 | 5 | code-reviewer | 5 | pass | 77522f62c591793031af76857e43702f616854c5 | ecc868c6648f14b3aaaf2c3c50dc5e5aed3b670d | Independent re-review of the upload and fragment paths and affected outputs. | 2026-12-19 |
+| 5 | code-reviewer | 6 | pass | 77522f62c591793031af76857e43702f616854c5 | 61a79459ca17ad6e8398d209c77cd5e3b3c718c7 | Final re-review at HEAD 9e936dd: existing JSON stream files are sanitized regardless of filename. | 2026-12-19 |
 | 6 | technical-verifier | 1 | fail | 77522f62c591793031af76857e43702f616854c5 | ecc868c6648f14b3aaaf2c3c50dc5e5aed3b670d | `artifacts/checks/technical-142-stream-20261219T073746-71288.log` retained split tokens in .log files. | 2026-12-19 |
 | 5 | implementation-engineer | 6 | green | 77522f62c591793031af76857e43702f616854c5 | 61a79459ca17ad6e8398d209c77cd5e3b3c718c7 | `artifacts/checks/focus-142-20261219T073827-70824.log` (36 passed). Four failures before the fix and six passing upload cases afterward. | 2026-12-19 |
 | 6 | security-verifier | 1 | findings | 77522f62c591793031af76857e43702f616854c5 | ecc868c6648f14b3aaaf2c3c50dc5e5aed3b670d | Same filename-dependent check as technical verification. Superseded by round 5. | 2026-12-19 |
 | 5 | refactor-engineer | 6 | no-change | 77522f62c591793031af76857e43702f616854c5 | 61a79459ca17ad6e8398d209c77cd5e3b3c718c7 | `artifacts/checks/refactor-142-v1-*.log` (46 passed), Ruff, mypy and actionlint passed. | 2026-12-19 |
+| 6 | technical-verifier | 2 | pass | 77522f62c591793031af76857e43702f616854c5 | 61a79459ca17ad6e8398d209c77cd5e3b3c718c7 | `artifacts/checks/final-all-142-20261219T162918-17288.log` (588 passed, 14 skips), Red replay, focused and static checks passed. | 2026-12-19 |
+| 6 | security-verifier | 2 | pass | 77522f62c591793031af76857e43702f616854c5 | 61a79459ca17ad6e8398d209c77cd5e3b3c718c7 | Gitleaks 8.30.1, Trivy 0.76.2 and zizmor 1.32.0 passed for the final candidate. | 2026-12-19 |
+| 6 | system-validator | 1 | pass | 77522f62c591793031af76857e43702f616854c5 | 61a79459ca17ad6e8398d209c77cd5e3b3c718c7 | `artifacts/checks/dryrun-142-20261219T073544-50972.log` confirms the planted-token dry run contains no raw value. | 2026-12-19 |
 
 ## Criterion evidence
 
