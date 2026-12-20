@@ -16,7 +16,7 @@ elims-database = { workspace = true }
 elims-instruments = { workspace = true }
 
 [dependency-groups]
-dev = ["mypy>=1.19", "pytest>=9", "pytest-cov>=7", "ruff>=0.14"]
+dev = ["mypy>=1.19", "pytest>=9", "pytest-cov>=7", "ruff>=0.17.7"]
 quality = ["griffe>=2.4.1", "pre-commit>=4", "pyyaml>=6", "yamllint>=1.35"]
 docs = ["mkdocs-material>=9.6", "mkdocstrings[python]>=1.0.8"]
 
