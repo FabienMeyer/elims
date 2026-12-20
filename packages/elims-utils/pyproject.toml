@@ -13,7 +13,7 @@ Repository = "https://github.com/FabienMeyer/elims"
 Issues = "https://github.com/FabienMeyer/elims/issues"
 
 [dependency-groups]
-dev = ["mypy>=1.19", "pytest>=9", "pytest-cov>=7", "ruff>=0.14"]
+dev = ["mypy>=1.19", "pytest>=9", "pytest-cov>=7", "ruff>=0.17.7"]
 docs = ["mkdocs-material>=9.6", "mkdocstrings[python]>=1.0.8"]
 
 [build-system]
