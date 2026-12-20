@@ -5,7 +5,7 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM nginx:1.31.10-alpine-slim
+FROM nginx:1.31.11-alpine-slim
 # Take the Alpine security fixes that the upstream image does not have yet.
 RUN apk upgrade --no-cache
 COPY nginx-main.conf /etc/nginx/nginx.conf
