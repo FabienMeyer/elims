@@ -24,11 +24,11 @@ GitHub repository, and optional product-review report. Require:
 4. An exact `owner/repository` publication target.
 
 Run `${CLAUDE_SKILL_DIR}/../shared/scripts/validate_workflow.py` against the
-supplied artifacts before invoking Issue Shaper. The validator does not replace
+supplied artifacts before accepting Issue Shaper output. The validator does not replace
 human approval or review judgment. Return `delivery-planning-blocked` with the
 missing evidence when an entry gate fails.
 
-When `/product-workflow-orchestrator` invokes this skill in
+When the human resumes from `/product-workflow-orchestrator` in
 consolidated-approval mode, accept the exact provisional package with Product
 Reviewer `pass`. Defer product-package and issue-plan approval to one
 consolidated gate immediately before publication.
@@ -38,7 +38,14 @@ workflow.
 
 ## Workflow
 
-1. Invoke `/issue-shaper` with the approved PRD, specification, architecture
+The shaper and publisher are human-only skills in every mode. Never start
+them from the model or substitute a direct script call. Check the exact
+inputs, revision and mode of each supplied result. If absent or stale,
+stop and identify the pending human step. In autopilot return
+`planning-needs-decision` with `## Questions` for this restriction.
+Neither an approval nor a runner grant changes invocation permissions.
+
+1. Require a human-started `/issue-shaper` result for the approved PRD, specification, architecture
    result, and product-review report when one was supplied.
 2. Let Issue Shaper question the human about material delivery boundaries and
    write the proposed issue plan. Do not answer those questions from unstated
@@ -51,12 +58,12 @@ workflow.
 5. Present the exact passing plan revision and review report. Pause for explicit
    human approval of the complete issue plan. Approval of the product package
    is not approval of the issue plan.
-6. After issue-plan approval, invoke `/github-issue-publisher` in preview mode
+6. After issue-plan approval, require a human-started `/github-issue-publisher` preview
    with the approved plan, passing review report, and supplied repository. Show
    the complete intended GitHub operation list.
 7. Pause for explicit human authorization of that reported GitHub mutation.
    Do not treat approval of the plan as authorization to mutate GitHub.
-8. After authorization, continue `/github-issue-publisher` with `--apply` for
+8. After authorization, require the human-started `/github-issue-publisher` result with `--apply` for
    the operation list that the human authorized. If the preview changes before
    application, show the new operation list and request authorization again.
 9. Require publisher verdict `published` or `already-published`. For `partial`
@@ -72,16 +79,16 @@ workflow.
 Replace steps 5 through 8 with this sequence when Product Workflow Orchestrator
 requests consolidated approval:
 
-1. Run GitHub Issue Publisher in preview mode before writing approval metadata
+1. Require the human-started GitHub Issue Publisher preview before writing approval metadata
    or making an external mutation.
 2. Return the issue plan, issue-review pass, and complete operation preview for
    inclusion in the consolidated review bundle.
 3. Treat the human's explicit approval of that exact bundle as approval of the
    issue plan and authorization of that exact GitHub operation list.
 4. After the human records the decision with `/approve` (Product Workflow
-   Orchestrator step 8), validate the artifacts and confirm that the preview
+   Orchestrator step 7), validate the artifacts and confirm that the preview
    is unchanged.
-5. Apply the authorized operations. Request a new consolidated decision if the
+5. Verify the human-started publisher applied only the authorized operations. Request a new consolidated decision if the
    preview changes.
 
 ### Autopilot mode
@@ -107,13 +114,12 @@ starts this orchestrator headless when a human-approved definition reaches
 - Take the recommended option for each reversible delivery decision inside the
   approved package and record it in the plan's `Agent decisions` section.
   Return `planning-needs-decision` with a `## Questions` section only for a
-  decision that changes approved scope or behavior, accepts a new risk, needs a
+  human-only step with no valid result or a decision that changes approved scope or behavior, accepts a new risk, needs a
   fact outside the repository, or lowers a profile. The runner turns the
   questions into an `elims-planning` issue and resumes with the answers.
 - The runner owns commits, pushes, the plan pull request, and its merge.
 
-Do not ask the user to start a separate Chapter 4 command between successful
-steps. A pause for human approval or mutation authorization resumes this
+Continue automatically between successful steps except at human-only boundaries. A pause for human approval or mutation authorization resumes this
 orchestrator at the next numbered step.
 
 ## Safety and boundaries

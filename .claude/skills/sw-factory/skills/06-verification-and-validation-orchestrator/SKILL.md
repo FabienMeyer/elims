@@ -51,10 +51,16 @@ plan these steps and record the plan, but do not apply them.
    paths, the anchor, and the review packet of
    `${CLAUDE_SKILL_DIR}/../shared/scripts/review_context.py` (built as in
    Chapter 5, with `--head <candidate commit>`), not the Chapter 5 narrative.
-   When the evidence contract requires `hardware_validation`, also invoke
-   `/electronics-verifier` in a separate fresh context for the same anchor.
-   Its `findings` or `blocked` verdict prevents Chapter 6 from passing and must
-   be recorded under `hardware_validation` in the evidence receipt.
+   Wait for technical verification to finish. Require electronics review if
+   the evidence contract requires `hardware_validation`, the approved factors
+   include `electronics` or `hardware`, or the diff contains KiCad, SPICE, BOM,
+   fabrication or assembly artifacts. Combine these triggers into one decision.
+   If required, this orchestrator alone must invoke `/electronics-verifier`
+   exactly once per Chapter 6 attempt in a fresh context for the same anchor.
+   Otherwise skip it. Wait for completion before starting another verifier.
+   Record its verdict under `hardware_validation` in the evidence receipt.
+   Require `pass` to proceed. Route `findings` to Chapter 5 and treat `blocked`
+   as a blocked technical verdict. Neither permits Chapter 6 to pass.
    When the evidence contract requires `security_review`, also invoke
    `/security-verifier` in a separate fresh context for the same anchor. A
    security `findings`, `blocked`, or `active-authorization-required` verdict
