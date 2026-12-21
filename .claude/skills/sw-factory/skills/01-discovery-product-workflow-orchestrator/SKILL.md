@@ -9,8 +9,7 @@ model: sonnet
 # Product Workflow Orchestrator
 
 Turn one review-ready PRD into a human-approved, independently reviewed
-definition package without manual command handoffs or intermediate human
-approval gates. The ELIMS planning workflow publishes the issues after the
+definition package without intermediate human approval gates. The ELIMS planning workflow publishes the issues after the
 package reaches `main`. Coordinate the
 specialist skills; do not shape, review, approve, publish, or implement work
 directly.
@@ -43,11 +42,19 @@ trusting stale state. Do not copy full artifact content into the record.
 
 ## Workflow
 
-1. Invoke `/specification-shaper` in orchestrated provisional mode. Let it ask
+Respect human-only skills throughout, including revisions. Never dispatch
+them from the model. If a required result is missing or stale, record the
+pending step, return `product-workflow-blocked` and identify the command
+and inputs for the human. Resume only with verified matching results.
+Starting a skill supplies no artifact approval.
+
+1. Require the result of a human-started `/specification-shaper` session
+   in orchestrated provisional mode. Let it ask
    only for risky behavioral decisions, decide the others with the recommended
    choice, and write the proposed specification. Do not request artifact
    approval.
-2. Invoke `/architecture-shaper` in orchestrated provisional mode. Let it write
+2. Require the result of a human-started `/architecture-shaper` session
+   in orchestrated provisional mode. Let it write
    a proposed ADR or no-ADR assessment after any required human decisions. Do
    not request artifact approval.
 3. Invoke `/product-reviewer` in a fresh context and provisional-review mode
@@ -79,8 +86,7 @@ Write the consolidated bundle identity and the human decision to the workflow
 record. A record entry is evidence of a decision only when it includes the
 human, time, and exact revisions.
 
-Apart from `/approve` at the consolidated gate, do not ask the user to invoke
-another workflow command between successful steps. Questions that resolve material content decisions are not approval
+Outside human-only steps and the consolidated approval gate, continue automatically. Questions that resolve material content decisions are not approval
 gates; answer them during shaping and continue the same workflow.
 
 ## Existing artifacts and restart behavior

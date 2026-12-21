@@ -74,6 +74,38 @@ uv run python .claude/skills/sw-factory/skills/shared/external_tools.py status
 uv run python .claude/skills/sw-factory/skills/shared/scripts/external_tools_bench.py outputs
 ```
 
+## Factory status
+
+Use `/factory-status` for the ELIMS report. The existing `/status` definition
+remains available for compatibility, but a client may reserve that name.
+Both files must contain the same read-only reporting instructions and tool
+permissions. The audit flags a missing or divergent alias as a collision.
+Neither command authorizes any action suggested by the report.
+
+## Audit plugin definitions
+
+With the quality dependency group installed (PyYAML), run from the repository root.
+
+```powershell
+uv run --group quality python .claude/skills/sw-factory/skills/shared/scripts/audit_skills.py
+uv run --group dev --group quality pytest -q .claude/skills/sw-factory/skills/shared/tests/test_audit_skills.py
+```
+
+Exit 0 means the static audit found no violations. Exit 1 lists the file and
+rule for each finding. The audit reads skill, command and agent definitions
+and validates the shared templates. It does not run the definitions.
+
+The local profile uses lowercase hyphenated names up to 64 characters and
+nonempty descriptions up to 1024 characters. Chapter skills must specify
+their model and invocation flag. The built-in command list and accepted
+frontmatter fields are maintained in the audit script.
+
+Reference checks cover declared agent and skill names, local Markdown links
+and literal `${CLAUDE_SKILL_DIR}` paths. The audit recognizes direct slash
+calls introduced by invoke, call, run, use or continue, including lists.
+Review dynamic calls and other prose separately. Static findings do not
+establish whether a runtime blocks an invocation.
+
 ## Install dependencies
 
 ```powershell

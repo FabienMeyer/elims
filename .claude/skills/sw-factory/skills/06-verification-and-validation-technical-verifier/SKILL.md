@@ -22,10 +22,9 @@ Read `${CLAUDE_SKILL_DIR}/../shared/rules/compact-handoff.md` before you write t
 
 Use `$ARGUMENTS` to locate the approved leaf issue, PRD, specification, ADR or no-ADR assessment, and optional persisted traceability matrix. Read the repository guidance and final diff.
 
-When the approved factors include `hardware` or the diff contains KiCad,
-SPICE, BOM, fabrication, or assembly artifacts, invoke `/electronics-verifier`
-in a separate fresh context for the same review anchor. Require `pass`; route
-`findings` to Chapter 5 and treat `blocked` as a blocked technical verdict.
+Report hardware factors and electronics artifacts to the Chapter 6 orchestrator
+with the review anchor. Do not start a separate electronics review. The
+orchestrator owns that review and its verdict routing.
 
 Require:
 
