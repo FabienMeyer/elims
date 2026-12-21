@@ -111,7 +111,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         if: env.CONCLUSION == 'failure' && env.ATTEMPT != '1'
-        with: { version: "0.13.7", enable-cache: true }
+        with: { version: "0.13.7", enable-cache: false }
 
       - name: Revert an automatic merge, or report the failure
         if: env.CONCLUSION == 'failure' && env.ATTEMPT != '1'
@@ -132,9 +132,16 @@ jobs:
           git config user.name "ELIMS main guard"
           git config user.email "elims-main-guard@users.noreply.github.com"
           revert="fix/$issue-revert-${SHA:0:7}"
-          git switch -c "$revert"
+          # Keep the trusted project helper on main, outside the reverted tree.
+          worktree="$(mktemp -d "$RUNNER_TEMP/revert.XXXXXXXX")"
+          git worktree add -b "$revert" "$worktree" HEAD
+          trap 'git worktree remove --force "$worktree"' EXIT
           parents="$(git rev-list --parents -n 1 "$SHA" | wc -w)"
-          if [ "$parents" -gt 2 ]; then git revert --no-edit -m 1 "$SHA"; else git revert --no-edit "$SHA"; fi
+          if [ "$parents" -gt 2 ]; then
+            git -C "$worktree" revert --no-edit -m 1 "$SHA"
+          else
+            git -C "$worktree" revert --no-edit "$SHA"
+          fi
           git push -u origin "$revert"
           scope="$(printf '%s' "$title" | sed -nE 's#^[a-z]+\(([a-z-]+)\)!?: .*#\1#p')"
           description="$(printf '%s' "$title" | sed -E 's#^[a-z]+\([a-z-]+\)!?: ##')"

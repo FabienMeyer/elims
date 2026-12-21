@@ -47,6 +47,25 @@ when the approved profile or factors require it, including significant,
 critical, UI, hardware, security, privacy, authorization, migration,
 production, or infrastructure changes.
 
+### Trusted checkout and cache policy
+
+The merge job reads the pull request base SHA, including when the base is
+an integration branch. It runs the base copy of `flow.py`. The status job
+runs `status.py` from `main`. Learn, report, label waves and main guard also
+check out `main`. Main guard builds a revert in a separate worktree so the
+project helper continues to execute from the original checkout.
+
+All nine automation jobs disable the setup-uv cache. Jobs using setup-node
+also disable automatic package-manager caching. Do not add cache save or
+restore steps. The delivery session (ISSUE-304) and the planning and feature
+sessions (ISSUE-305) still require isolation from publication. These three
+temporary exceptions apply only to the job split. Remove each exception
+when the trusted and session jobs separate.
+
+Run `test_workflow_lint.py` with the quality dependency group installed.
+Static checks cover the checked-in workflow definitions. Hosted evidence
+must still show which code ran when a pull request changed both scripts.
+
 ## Durable evidence
 
 The [documentation structure](../structure.md) defines ownership, lifecycle
