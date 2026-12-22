@@ -13,8 +13,7 @@ factory gates only. It does not authorize access to application routes.
 ### Configuration and rollout
 
 The owner controls these values in the trusted runner environment. A workflow
-must explicitly pass its configuration to the process. This change leaves
-workflows and repository settings untouched.
+must explicitly pass its configuration to the process.
 
 | Setting | Meaning |
 | --- | --- |
@@ -77,3 +76,39 @@ In strict mode the automated policy approver cannot issue a new human approval.
 Route the proposed plan through owner review. To roll back enforcement, unset
 `ELIMS_AUTHENTICATED_GATES` in the trusted environment. Keep the evidence and
 investigate the warning before reenabling it.
+
+## Trusted publication
+
+Keep Actions disabled during setup. Delivery, planning, feature, label waves
+and merge require an explicit identity. Before publication, the trusted job
+checks the authenticated viewer and update access to the configured user
+Project. Missing configuration or denied access stops the job. Delivery
+checkpoints bind the verified login and mode to the run. Start a fresh run
+after changing identity.
+
+1. The owner sets repository variables `ELIMS_GATE_OWNERS` (human logins only)
+   and `ELIMS_AUTOMATION_LOGIN` (the exact service login). Exclude the repository
+   owner, Project owner and gate owners from automation.
+2. Prefer `ELIMS_AUTOMATION_MODE=app`. Set variable `ELIMS_APP_ID` and secret
+   `ELIMS_APP_PRIVATE_KEY`. Use the App slug followed by `[bot]` as the login.
+   Install only on the target repository. Grant the permissions requested by
+   the pinned token steps. Omit Workflows permission. Restrict the private
+   key to trusted jobs and keep it out of model input and artifacts.
+3. If the App cannot update the user Project, record the denial without
+   credentials. The owner may explicitly switch to `ELIMS_AUTOMATION_MODE=bot`
+   with a dedicated account login and an expiring classic `ELIMS_BOT_TOKEN`
+   with exactly `repo` and `project` scopes. Limit account membership because
+   those scopes span its accessible resources. Grant repository write and
+   Project edit access. There is no automatic credential fallback.
+
+A service label or claim cannot establish human acceptance. Delivery labels
+require a User sender with write access. App events cannot start this path.
+Check the handoff on a test leaf before relying on unattended delivery.
+Keep the human merge check and verify owner approval on a service-authored
+pull request against the exact revision. Record the run, login, mode and
+revision, never HTTP headers or credentials.
+
+Keep `ELIMS_AUTOMATION_TOKEN` for learn, main guard, status and report.
+The owner retires it only after migrating those consumers and validating
+the replacement. For rollback, keep Actions disabled, revert the identity
+change and review the restored credential paths before any restart.

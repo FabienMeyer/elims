@@ -1,6 +1,6 @@
 name: ELIMS delivery
 
-# A maintainer (or the label-wave workflow, acting with the maintainer's token)
+# A maintainer or a dedicated bot account with write access
 # adds `rdy-to-implement` to an approved leaf. This workflow then runs the leaf
 # through Chapters 5 to 7 unattended and opens the pull request.
 # - Feature mode (default): the leaf branches from the plan's integration branch,
@@ -15,10 +15,7 @@ name: ELIMS delivery
 #   CLAUDE_CODE_OAUTH_TOKEN  Claude Code authentication with the owner's Claude plan.
 #                            Create it with `claude setup-token`. Runs share the plan's
 #                            usage limits with interactive sessions; no API billing.
-#   ELIMS_AUTOMATION_TOKEN  Personal access token (classic) of a maintainer with the
-#                           `repo` and `project` scopes. A fine-grained token cannot
-#                           access Project 14, which a user account owns.
-#                           Keep workflow modification permission disabled.
+#   See docs/operations/authentication.md for the separate publisher identity.
 # Optional variables: CLAUDE_CODE_VERSION (default: latest), ELIMS_AFK_PERMISSION_MODE (default: auto),
 #   ELIMS_AFK_MODEL (model of every chapter), and ELIMS_AFK_MODEL_CH05 to
 #   ELIMS_AFK_MODEL_CH08 (model of one chapter). The label-wave workflow limits the
@@ -124,7 +121,7 @@ jobs:
           if-no-files-found: error
 
   publish_ch05:
-    needs: [authorize, session_ch05]
+    needs: [config, authorize, session_ch05]
     if: always() && needs.authorize.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -136,12 +133,36 @@ jobs:
       CHAPTER: ch05
       EXPECTED_HEAD: ''
       SESSION_RESULT: ${{ needs.session_ch05.result }}
+      ELIMS_AUTOMATION_MODE: ${{ vars.ELIMS_AUTOMATION_MODE }}
+      ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
     steps: &publish_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          persist-credentials: false
+      - name: Mint a repository-scoped installation token
+        if: vars.ELIMS_AUTOMATION_MODE == 'app'
+        id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.ELIMS_APP_ID }}
+          private-key: ${{ secrets.ELIMS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-actions: read
+          permission-issues: write
+          permission-pull-requests: write
+      - name: Verify automation identity and Project access
+        env:
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
+          ELIMS_EXPECTED_LOGIN: ${{ vars.ELIMS_AUTOMATION_LOGIN }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PROJECT_OWNER: ${{ needs.config.outputs.owner }}
+          PROJECT_NUMBER: ${{ needs.config.outputs.project }}
+          ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
+        run: |
+          python3 -I .claude/skills/sw-factory/skills/shared/scripts/automation_identity.py
+          git config --local credential.https://github.com.helper '!gh auth git-credential'
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with: { version: "0.13.7", enable-cache: false }
       - name: Receive untrusted data outside the base checkout
@@ -155,7 +176,7 @@ jobs:
       - name: Validate, publish or record a stop from the pinned base
         id: publish
         env:
-          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
           RECEIVED: ${{ steps.receive.outcome }}
         run: |
           git config user.name "ELIMS delivery runner"
@@ -178,7 +199,7 @@ jobs:
     steps: *session_steps
 
   publish_ch06:
-    needs: [authorize, publish_ch05, session_ch06]
+    needs: [config, authorize, publish_ch05, session_ch06]
     if: always() && needs.authorize.result == 'success' && needs.publish_ch05.result == 'success' && needs.publish_ch05.outputs.next == 'ch06'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -190,6 +211,8 @@ jobs:
       CHAPTER: ch06
       EXPECTED_HEAD: ${{ needs.publish_ch05.outputs.head }}
       SESSION_RESULT: ${{ needs.session_ch06.result }}
+      ELIMS_AUTOMATION_MODE: ${{ vars.ELIMS_AUTOMATION_MODE }}
+      ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
     steps: *publish_steps
 
   session_ch07:
@@ -205,7 +228,7 @@ jobs:
     steps: *session_steps
 
   publish_ch07:
-    needs: [authorize, publish_ch06, session_ch07]
+    needs: [config, authorize, publish_ch06, session_ch07]
     if: always() && needs.authorize.result == 'success' && needs.publish_ch06.result == 'success' && needs.publish_ch06.outputs.next == 'ch07'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -217,6 +240,8 @@ jobs:
       CHAPTER: ch07
       EXPECTED_HEAD: ${{ needs.publish_ch06.outputs.head }}
       SESSION_RESULT: ${{ needs.session_ch07.result }}
+      ELIMS_AUTOMATION_MODE: ${{ vars.ELIMS_AUTOMATION_MODE }}
+      ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
     steps: *publish_steps
 
   session_ch08:
@@ -232,7 +257,7 @@ jobs:
     steps: *session_steps
 
   publish_ch08:
-    needs: [authorize, publish_ch07, session_ch08]
+    needs: [config, authorize, publish_ch07, session_ch08]
     if: always() && needs.authorize.result == 'success' && needs.publish_ch07.result == 'success' && needs.publish_ch07.outputs.next == 'ch08'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -244,4 +269,6 @@ jobs:
       CHAPTER: ch08
       EXPECTED_HEAD: ${{ needs.publish_ch07.outputs.head }}
       SESSION_RESULT: ${{ needs.session_ch08.result }}
+      ELIMS_AUTOMATION_MODE: ${{ vars.ELIMS_AUTOMATION_MODE }}
+      ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
     steps: *publish_steps

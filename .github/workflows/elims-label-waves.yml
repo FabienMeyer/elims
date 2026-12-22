@@ -4,8 +4,8 @@ name: ELIMS label waves
 # definition approval) authorizes all of its label waves. This workflow adds
 # `rdy-to-implement` to dependency-ready leaves of approved, published plans,
 # keeping at most ELIMS_MAX_PARALLEL leaves (default 1) in delivery so that the
-# runs stay within the Claude plan's usage limits. The label (added with a
-# maintainer's token) starts the delivery workflow.
+# runs stay within the Claude plan usage limits. Automatic delivery requires
+# a User sender with write access. App labels alone do not trigger delivery.
 #
 # It runs when a leaf closes as completed, when a published plan reaches main,
 # and every hour. Each run also restarts deliveries that stopped for a transient
@@ -13,7 +13,7 @@ name: ELIMS label waves
 # budget (`flow.py retry`), and restarts planning for an `elims-planning` issue
 # whose last comment is a maintainer's answer.
 #
-# Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml).
+# Publisher identity and token migration: docs/operations/authentication.md
 # Optional variables: ELIMS_MAX_PARALLEL (default 1), ELIMS_RETRY_AFTER_MINUTES (default 60).
 
 on:
@@ -46,27 +46,51 @@ jobs:
     if: needs.config.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      ELIMS_AUTOMATION_MODE: ${{ vars.ELIMS_AUTOMATION_MODE }}
+      ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: main
-
+          persist-credentials: false
+      - name: Mint a repository-scoped installation token
+        if: vars.ELIMS_AUTOMATION_MODE == 'app'
+        id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.ELIMS_APP_ID }}
+          private-key: ${{ secrets.ELIMS_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-actions: write
+          permission-issues: write
+          permission-pull-requests: read
+      - name: Verify automation identity and Project access
+        env:
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
+          ELIMS_EXPECTED_LOGIN: ${{ vars.ELIMS_AUTOMATION_LOGIN }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PROJECT_OWNER: ${{ needs.config.outputs.owner }}
+          PROJECT_NUMBER: ${{ needs.config.outputs.project }}
+          ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
+        run: |
+          python3 -I .claude/skills/sw-factory/skills/shared/scripts/automation_identity.py
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with: { version: "0.13.7", enable-cache: false }
 
       - name: Label the next wave
         env:
-          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
           ELIMS_MAX_PARALLEL: ${{ vars.ELIMS_MAX_PARALLEL || '1' }}
         run: uv run --no-project --python 3.13 python .claude/skills/sw-factory/skills/shared/scripts/flow.py waves --apply
 
       - name: Restart deliveries that stopped for a transient reason
         env:
-          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
           ELIMS_RETRY_AFTER_MINUTES: ${{ vars.ELIMS_RETRY_AFTER_MINUTES || '60' }}
         run: uv run --no-project --python 3.13 python .claude/skills/sw-factory/skills/shared/scripts/flow.py retry --apply
 
       - name: Restart planning that a maintainer answered
         env:
-          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
         run: uv run --no-project --python 3.13 python .claude/skills/sw-factory/skills/shared/scripts/afk_planning.py --dispatch-answered

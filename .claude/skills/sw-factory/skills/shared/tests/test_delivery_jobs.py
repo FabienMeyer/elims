@@ -25,7 +25,7 @@ def test_distinct_job_credentials(chapter):
     assert "ELIMS_AUTOMATION_TOKEN" not in str(session)
     assert "CLAUDE_CODE_OAUTH_TOKEN" in str(session)
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in str(trusted)
-    assert "ELIMS_AUTOMATION_TOKEN" in str(trusted)
+    assert "ELIMS_APP_PRIVATE_KEY" in str(trusted) and "ELIMS_BOT_TOKEN" in str(trusted)
     assert "github.token" in str(session)
     assert "permissions" not in session
     assert f"session_{chapter}" in trusted["needs"]
