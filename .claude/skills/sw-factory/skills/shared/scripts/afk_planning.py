@@ -9,8 +9,7 @@ workflow starts this runner. For each package whose plan is not published yet
              product review, issue shaping, and independent issue review
     approve  the runner records the policy approval of the reviewed plan
              (``flow.py approve-plan``); the human definition approval is its basis
-    publish  headless /delivery-planning-orchestrator in publication mode with
-             the publication grant: issues, hierarchy, and the mapping in the plan
+    publish  trusted issue reconciliation, native hierarchy and publication table
 
 The runner commits each stage on ``chore/no-issue-plan-<prd>``, pushes it,
 opens the pull request, waits for CI, and merges it. The plan on ``main`` then
@@ -47,7 +46,7 @@ if str(SCRIPTS) not in sys.path:
 import redact  # noqa: E402
 from afk_delivery import load_flow  # noqa: E402
 from runner_gates import ChapterRun  # noqa: E402
-from runner_session import Runner  # noqa: E402
+from runner_publication import PublicationRunner, inspect_chapter  # noqa: E402
 
 PLANNING_LABEL = "elims-planning"
 RUNNER_MARKER = "<!-- elims-planning-runner -->"
@@ -70,8 +69,8 @@ PUBLISH = ChapterRun(
 AUTONOMY = """
 Run autonomously. No human is present, and permission prompts are refused.
 
-The planning runner owns every Git remote and GitHub operation except the issue publication that this
-prompt grants: commits, pushes, pull requests, merges, approvals, and labels. Do not run them. Do not
+The runner owns issue publication, commits, pushes, pull requests, merges, approvals, and labels.
+Do not run them. Do not
 run flow.py approve or approve-plan. Do not switch branches or edit files outside this checkout.
 
 Take the recommended option yourself for every decision that is reversible and stays inside the approved
@@ -88,6 +87,168 @@ report follow-ups and observations in their blocks (review-convergence rule) and
 
 End your final response with exactly one line: VERDICT: <verdict>
 """.strip()
+
+
+@dataclasses.dataclass(frozen=True)
+class IssueDraft:
+    identifier: str
+    title: str
+    body: str
+    parent: str | None
+    labels: tuple[str, ...]
+
+
+def publication_drafts(text: str, plan_id: str) -> list[IssueDraft]:
+    """Read the approved issue plan template. Reject ambiguous records before any GitHub call."""
+
+    def one(pattern: str, source: str) -> str:
+        matches = re.findall(pattern, source, re.MULTILINE)
+        if len(matches) != 1:
+            raise ValueError("missing or ambiguous issue-plan field")
+        return matches[0].strip().strip("`")
+
+    def section(name: str, source: str) -> str:
+        return one(rf"^{name}[ \t]*\n([\s\S]*?)(?=^{name.split()[0]} |\Z)", source)
+
+    if not re.fullmatch(r"ISSUE-PLAN-[0-9]+", plan_id) or not text.startswith("---\n"):
+        raise ValueError("invalid plan identifier")
+    meta, separator, content = text[4:].partition("\n---\n")
+    required = {
+        "status": "approved",
+        "github_publication": "pending",
+        "id": plan_id,
+        "issue_review": "pass",
+        "product_review": "pass",
+    }
+    for name, value in required.items():
+        if one(rf"^{name}:[ \t]*(.*)$", meta) != value:
+            raise ValueError("publication requires an approved, reviewed and unpublished plan")
+    if not separator or one(r"^approval_basis:[ \t]*(.*)$", meta) in {"", "null", "~"}:
+        raise ValueError("missing approval basis")
+    if "elims-issue-id:" in content.casefold():
+        raise ValueError("embedded issue marker")
+    tracking = section("## Main tracking issue", content)
+    title = section("### Title", tracking)
+    body = section("### Body", tracking)
+    if one(r"^- \*\*Stable identifier:\*\* (.*)$", body) != plan_id:
+        raise ValueError("wrong tracking identifier")
+    entries = [(plan_id, title, body)]
+    drafts = section("## Issue drafts", content)
+    for block in re.split(r"^### ", drafts, flags=re.MULTILINE)[1:]:
+        heading, _, body = block.partition("\n")
+        match = re.fullmatch(r"(ISSUE-[0-9]+): (.+)", heading)
+        if not match:
+            raise ValueError("unsupported draft heading")
+        entries.append((match[1], match[2].strip(), body.strip()))
+    if len(entries) < 2:
+        raise ValueError("empty issue plan")
+    seen: dict[str, str] = {}
+    result = []
+    for identifier, title, body in entries:
+        if identifier in seen or not title or not title.isprintable() or title.startswith("-"):
+            raise ValueError("invalid or duplicate draft")
+        kind = one(r"^- \*\*Type:\*\* (.*)$", body)
+        if kind not in {"leaf", "tracking"} or (identifier == plan_id and kind != "tracking"):
+            raise ValueError("invalid issue type")
+        parent = None
+        if identifier != plan_id:
+            parent = one(r"^- \*\*Parent:\*\* (.*)$", body).split()[0].strip("`")
+            if seen.get(parent) != "tracking":
+                raise ValueError("parent must precede child and be a tracking issue")
+        raw = one(r"^- \*\*Planned labels:\*\* (.*)$", body)
+        labels = tuple(label.strip().strip("`") for label in raw.split(","))
+        labels = tuple(label for label in labels if label != "rdy-to-implement")
+        if not all(re.fullmatch(r"(type|area|risk|workflow|impact):[a-z0-9-]+", label) for label in labels):
+            raise ValueError("unexpected issue label")
+        for prefix in ("type:",) if kind == "tracking" else ("type:", "risk:", "workflow:"):
+            if sum(label.startswith(prefix) for label in labels) != 1:
+                raise ValueError("missing or ambiguous issue labels")
+        if ("type:tracking" in labels) != (kind == "tracking"):
+            raise ValueError("inconsistent issue type")
+        seen[identifier] = kind
+        result.append(IssueDraft(identifier, title, body, parent, labels))
+    return result
+
+
+def publish_approved(runner: PublicationRunner, repo: str, path: Path, plan_id: str) -> None:
+    """Publish a reviewed plan from trusted code. Resolve every stable marker before writing."""
+    if (
+        not runner.publish
+        or runner.dry_run
+        or path.is_symlink()
+        or not path.resolve().is_relative_to(runner.root.resolve())
+    ):
+        raise ValueError("publication requires a trusted runner and a local plan")
+    text = path.read_text(encoding="utf-8")
+    if redact.text(text) != text or text.count("\n## GitHub publication\n") != 1:
+        raise ValueError("unsafe plan text or missing publication table")
+    declared = load_flow().read_meta(path).get("github_repository")
+    if declared and declared != repo:
+        raise ValueError("plan names a different repository")
+    source, table = text.split("\n## GitHub publication\n")
+    if re.search(r"^## |^\|\s*ISSUE-", table, re.MULTILINE):
+        raise ValueError("unexpected publication table content")
+    drafts = publication_drafts(text, plan_id)
+    helpers = SCRIPTS.parents[1] / "04-delivery-planning-issue-publisher" / "scripts"
+    command = [sys.executable, str(helpers / "github_issue.py"), "--repo", repo]
+    for draft in drafts:
+        response = json.loads(runner.run([*command, "--stable-id", draft.identifier], check=False))
+        if response == {"status": "not-found", "matches": []}:
+            continue
+        matches = response.get("matches", [])
+        if response.get("status") != "found" or len(matches) != 1:
+            raise ValueError("ambiguous stable identifier")
+        existing = matches[0]
+        if existing.get("title") != draft.title or existing.get("state") != "OPEN":
+            raise ValueError("existing issue requires owner reconciliation")
+        marker = f"<!-- elims-issue-id: {draft.identifier} -->"
+        if existing.get("body", "").strip() != f"{draft.body}\n\n{marker}":
+            raise ValueError("existing issue body differs from approved text")
+
+    listed = runner.run(["gh", "label", "list", "--repo", repo, "--limit", "1000", "--json", "name"])
+    defined = {entry["name"] for entry in json.loads(listed)}
+    labels = {"rdy-to-implement", *(label for draft in drafts for label in draft.labels)}
+    for label in sorted(labels - defined):
+        create = [sys.executable, str(helpers / "github_labels.py"), "--repo", repo, "--name", label, "--apply"]
+        runner.run(create, mutation=True)
+
+    rows = [
+        "| Local identifier | GitHub issue | URL | Parent | Labels | Verification |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    numbers: dict[str, int] = {}
+    runner.log_dir.mkdir(parents=True, exist_ok=True)
+    for draft in drafts:
+        body = runner.log_dir / f"{draft.identifier}.md"
+        body.write_text(draft.body, encoding="utf-8")
+        upsert = [*command, "--stable-id", draft.identifier, "--title", draft.title, "--body-file", str(body)]
+        parent = "none"
+        if draft.parent:
+            parent = f"#{numbers[draft.parent]}"
+            upsert += ["--parent", str(numbers[draft.parent])]
+        for label in draft.labels:
+            upsert += ["--label", label]
+        result = json.loads(runner.run([*upsert, "--apply"], mutation=True))
+        issue = result["issue"]
+        number = issue["number"]
+        url = f"https://github.com/{repo}/issues/{number}"
+        if (
+            result["status"] != "applied"
+            or type(number) is not int
+            or number < 1
+            or number in numbers.values()
+            or issue["url"] != url
+            or issue["title"] != draft.title
+            or issue["state"] != "OPEN"
+            or f"<!-- elims-issue-id: {draft.identifier} -->" not in issue["body"]
+            or not set(draft.labels).issubset({label["name"] for label in issue["labels"]})
+        ):
+            raise ValueError("published issue verification failed")
+        numbers[draft.identifier] = number
+        rows.append(f"| {draft.identifier} | #{number} | <{url}> | {parent} | {', '.join(draft.labels)} | verified |")
+
+    recorded = load_flow().set_frontmatter(source, {"github_publication": "published", "github_repository": repo})
+    path.write_text(recorded.rstrip() + "\n\n## GitHub publication\n\n" + "\n".join(rows) + "\n", encoding="utf-8")
 
 
 def shape_prompt(target: Any, repo: str, answers: str) -> str:
@@ -114,26 +275,112 @@ Verdicts: issue-plan-reviewed, planning-needs-decision, delivery-planning-blocke
 
 
 def publish_prompt(target: Any, repo: str) -> str:
-    if target.plan is None:
-        raise RuntimeError(f"{target.prd.ident}: no issue plan to publish")
-    package = f'"{target.prd.path}" "{target.spec.path}" "{target.architecture.path}" {repo}'
-    return f"""{PUBLISH.command} {package}
+    """Return a dry-run description for callers of the original CLI."""
+    return f"Publish {target.plan.ident} to {repo} with the trusted runner and do not apply `rdy-to-implement`."
 
-Mode: autopilot publication. The issue plan "{target.plan.path}" is approved by policy: its front matter
-names the human definition approval in `approval_basis`. This session has the publication grant:
-github_issue.py and github_labels.py from /github-issue-publisher run with --apply against {repo} without a
-prompt. No other mutation is granted.
 
-1. Run /github-issue-publisher with the approved plan, its passing issue-review report, and {repo}.
-   Create or reconcile every issue and the native hierarchy. Ensure that the `rdy-to-implement` and
-   `workflow:*` label definitions exist, but do not apply `rdy-to-implement` to any issue: the
-   label-wave workflow applies it, one leaf at a time.
-2. Give the publisher's mapping to /issue-shaper so it records the GitHub publication table and
-   `github_publication: published` in the approved plan. Change nothing else in the plan.
+def allowed_document(name: str, chapter: ChapterRun) -> bool:
+    if not name.isprintable() or any(part in {"", ".", "..", ".git"} for part in name.split("/")):
+        return False
+    if chapter == SHAPE:
+        return bool(
+            re.fullmatch(
+                r"docs/product/(?:issues/proposed/ISSUE-PLAN-[A-Za-z0-9_-]+|changes/CHANGE-[0-9]+/product-review(?:-handover)?)\.md",
+                name,
+            )
+        )
+    return (
+        chapter.key == "feature-ch08"
+        and name.startswith("docs/")
+        and name.endswith(".md")
+        and not name.startswith(
+            ("docs/decisions/", "docs/specifications/", "docs/product/requirements/", "docs/product/issues/")
+        )
+    )
 
-Verdicts: delivery-planning-complete, planning-needs-decision, delivery-planning-blocked.
 
-{AUTONOMY}"""
+def job_runner(args: argparse.Namespace, root: Path, logs: Path) -> PublicationRunner:
+    if args.role == "publish" or getattr(args, "dispatch_answered", False):
+        return PublicationRunner(root, True, False, logs)
+    from runner_session import Runner
+
+    if args.role == "session":
+        os.environ.pop(GRANT_VARIABLE, None)
+        args.plugin_dir = root / ".claude/skills/sw-factory"
+    return Runner(root, args.publish, args.dry_run, logs)
+
+
+def job_checkout(runner: PublicationRunner, branch: str, *, planning: bool) -> None:
+    """Keep the pinned workflow checkout intact while both jobs reconstruct the same tree."""
+    if not re.fullmatch(r"(?:chore/no-issue-plan-prd-|integration/)[a-z0-9-]+", branch):
+        raise ValueError("invalid job branch")
+    base = runner.run(["git", "rev-parse", "HEAD"]).strip()
+    if runner.run(["git", "rev-parse", "origin/main"]).strip() != base:
+        raise ValueError("main changed during the run")
+    ref = f"origin/{branch}"
+    head = runner.run(["git", "rev-parse", "--verify", "--quiet", ref], check=False).strip()
+    if not head and not planning:
+        raise ValueError("missing integration branch")
+    candidate = runner.log_dir.parent / "candidate"
+    runner.run(["git", "worktree", "add", "-b", branch, str(candidate), head or base])
+    runner.root = candidate
+    if head:
+        # Use a deterministic merge date so that the two jobs derive the same parent object.
+        stamp = runner.run(["git", "show", "-s", "--format=%cI", head]).strip()
+        runner.run(
+            [
+                "env",
+                f"GIT_AUTHOR_DATE={stamp}",
+                f"GIT_COMMITTER_DATE={stamp}",
+                "git",
+                "merge",
+                "--no-edit",
+                "origin/main",
+            ]
+        )
+        paths = runner.run(["git", "diff", "--name-only", "-z", base, "HEAD"]).split("\0")
+        for path in filter(None, paths):
+            if planning and not allowed_document(path, SHAPE):
+                raise ValueError("planning branch requires review before reuse")
+            if path in {".mcp.json", ".claude/settings.json", ".claude/settings.local.json"} or path.startswith(
+                ".claude/hooks/"
+            ):
+                raise ValueError("changed session controls")
+
+
+def document_job(
+    args: argparse.Namespace, runner: PublicationRunner, chapter: ChapterRun, prompt: str, number: int, directory: Path
+) -> str:
+    head = runner.run(["git", "rev-parse", "HEAD"]).strip()
+    report = runner.log_dir / f"{chapter.key}-report.md"
+    if args.role == "session":
+        from runner_session import export_chapter
+
+        verdict = runner.claude(chapter, prompt, args)
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        export_chapter(
+            runner.root,
+            directory,
+            head,
+            number,
+            chapter.key,
+            verdict,
+            (runner.log_dir / f"{chapter.key}.jsonl").read_text(encoding="utf-8"),
+            report.read_text(encoding="utf-8"),
+            contract=chapter,
+        )
+        return verdict
+    result = inspect_chapter(runner.root, directory, head, number, chapter.key, contract=chapter)
+    runner.log_dir.mkdir(parents=True, exist_ok=True)
+    report.write_text(result.report, encoding="utf-8")
+    if result.patch and result.verdict in {chapter.success, "planning-needs-decision"}:
+        patch = runner.log_dir / "documents.patch"
+        patch.write_bytes(result.patch)
+        runner.run(["git", "apply", "--index", "--", str(patch)])
+        changed = runner.run(["git", "diff", "--cached", "--no-renames", "--name-only", "-z", head])
+        if not all(allowed_document(name, chapter) for name in filter(None, changed.split("\0"))):
+            raise ValueError("document handoff exceeds the permitted scope")
+    return result.verdict
 
 
 def branch_for(target: Any) -> str:
@@ -142,7 +389,7 @@ def branch_for(target: Any) -> str:
 
 @dataclasses.dataclass
 class Planner:
-    runner: Runner
+    runner: PublicationRunner
     args: argparse.Namespace
     repo: str
     flow: Any
@@ -156,6 +403,9 @@ class Planner:
         return self.runner.run(["git", *command], check=check)
 
     def checkout(self, branch: str) -> None:
+        if getattr(self.args, "role", None):
+            job_checkout(self.runner, branch, planning=True)
+            return
         base = self.args.base
         exists = self.git("ls-remote", "--heads", "origin", branch).strip()
         if exists:
@@ -168,7 +418,7 @@ class Planner:
             raise RuntimeError(f"{branch} conflicts with {base}: {merged.strip()[:300]}")
         self.git("checkout", "-B", branch, base)
 
-    def commit_and_push(self, branch: str, message: str) -> None:
+    def commit_and_push(self, branch: str, message: str, *, push: bool = True) -> None:
         if self.runner.dry_run:
             self.runner.log.append(f"planned: commit '{message}' and push {branch}")
             return
@@ -176,18 +426,17 @@ class Planner:
         if self.git("status", "--porcelain", "--", "docs").strip():
             self.git("add", "-A", "--", "docs")
             self.git("commit", "-m", message)
-        self.runner.run(["git", "push", "-u", "origin", branch], mutation=True)
+        if push:
+            self.runner.run(["git", "push", "-u", "origin", branch], mutation=True)
 
-    def session(self, chapter: ChapterRun, prompt: str, grant: bool = False) -> str:
-        previous = os.environ.get(GRANT_VARIABLE)
-        if grant:
-            os.environ[GRANT_VARIABLE] = f"publish:{self.repo}"
+    def session(self, chapter: ChapterRun, prompt: str) -> str:
+        if chapter != SHAPE:
+            raise ValueError("only shaping may run a model session")
+        previous = os.environ.pop(GRANT_VARIABLE, None)
         try:
             return self.runner.claude(chapter, prompt, self.args)
         finally:
-            if previous is None:
-                os.environ.pop(GRANT_VARIABLE, None)
-            else:
+            if previous is not None:
                 os.environ[GRANT_VARIABLE] = previous
 
     def refresh(self, prd_id: str) -> Any:
@@ -290,13 +539,47 @@ class Planner:
     def plan(self, target: Any) -> str:
         prd_id = target.prd.ident
         branch = branch_for(target)
+        role = getattr(self.args, "role", None)
+        if role == "publish" and self.args.session_result != "success":
+            self.ask(target, "The planning job failed. Review the run before retrying.")
+            return f"{prd_id}: error: planning job failed"
         self.checkout(branch)
         target = self.refresh(prd_id) or target
         issue = self.planning_issue(prd_id)
         answers = self.answers(int(issue["number"])) if issue else ""
 
+        if role == "session" and target.stage != "shape":
+            return f"{prd_id}: no shaping required"
         if target.stage == "shape":
-            verdict = self.session(SHAPE, shape_prompt(target, self.repo, answers))
+            prompt = shape_prompt(target, self.repo, answers)
+            if role:
+                verdict = document_job(
+                    self.args, self.runner, SHAPE, prompt, int(prd_id.split("-")[-1]), self.args.artifact / prd_id
+                )
+                if role == "session":
+                    return f"{prd_id}: handoff prepared"
+                if verdict not in {SHAPE.success, "planning-needs-decision"}:
+                    self.ask(target, f"The shaping job stopped with {verdict}. Review the run before retrying.")
+                    return f"{prd_id}: shape {verdict}"
+                changed = self.git("diff", "--cached", "--no-renames", "--name-only", "-z", "HEAD")
+                for name in filter(None, changed.split("\0")):
+                    if not name.startswith("docs/product/issues/proposed/") or name.endswith("-issue-review.md"):
+                        continue
+                    meta = self.flow.read_meta(self.root / name)
+                    if (
+                        meta.get("status") != "proposed"
+                        or meta.get("related_prd") != prd_id
+                        or meta.get("approved_by")
+                        or meta.get("approved_at")
+                        or meta.get("approval_basis")
+                        or meta.get("github_publication") != "pending"
+                    ):
+                        raise ValueError("a shaping session cannot approve, publish or replace a different plan")
+                refreshed = self.refresh(prd_id)
+                if verdict == SHAPE.success and (not refreshed or refreshed.stage != "approve"):
+                    raise ValueError("the session did not produce a proposed plan")
+            else:
+                verdict = self.session(SHAPE, prompt)
             self.commit_and_push(branch, f"docs(repository): plan {prd_id} (planning runner)")
             if verdict == "planning-needs-decision":
                 report = (self.runner.log_dir / f"{SHAPE.key}-report.md").read_text(encoding="utf-8")
@@ -322,19 +605,20 @@ class Planner:
                 self.runner.log.append(f"planned: approve-plan {target.plan.ident} ({change.fields['approval_basis']})")
             else:
                 self.runner.log += self.flow.apply_approval([change], self.root)
-            self.commit_and_push(branch, f"docs(repository): approve {target.plan.ident} by policy")
+            # Keep the approval local until the verified mapping is complete. Retry from the proposed plan.
+            self.commit_and_push(branch, f"docs(repository): approve {target.plan.ident} by policy", push=not role)
             target = self.refresh(prd_id) or target
             if self.runner.dry_run:
                 target = dataclasses.replace(target, stage="publish")
 
         if target.stage == "publish":
-            verdict = self.session(PUBLISH, publish_prompt(target, self.repo), grant=True)
+            if self.runner.dry_run:
+                self.runner.log.append("planned: Mode: autopilot publication by the trusted runner")
+            elif not self.runner.publish:
+                return f"{prd_id}: publication requires --publish"
+            else:
+                publish_approved(self.runner, self.repo, target.plan.path, target.plan.ident)
             self.commit_and_push(branch, f"docs(repository): record the GitHub issues of {prd_id}")
-            if verdict == "planning-needs-decision":
-                report = (self.runner.log_dir / f"{PUBLISH.key}-report.md").read_text(encoding="utf-8")
-                return f"{prd_id}: waiting for your decision ({self.ask(target, report)})"
-            if verdict != PUBLISH.success:
-                return f"{prd_id}: publish {verdict}"
             if not self.runner.dry_run and self.refresh(prd_id) is not None:
                 return f"{prd_id}: the publisher returned {verdict} but the plan is not recorded as published"
 
@@ -359,13 +643,13 @@ def is_answer(comment: dict[str, Any]) -> bool:
     }
 
 
-def issue_comments(runner: Runner, repo: str, number: int) -> list[dict[str, Any]]:
+def issue_comments(runner: PublicationRunner, repo: str, number: int) -> list[dict[str, Any]]:
     output = runner.run(["gh", "api", f"repos/{repo}/issues/{number}/comments?per_page=100"])
     data = json.loads(output or "[]")
     return data if isinstance(data, list) else []
 
 
-def dispatch_answered(runner: Runner, repo: str) -> list[str]:
+def dispatch_answered(runner: PublicationRunner, repo: str) -> list[str]:
     """Start the planning workflow for each planning issue whose last comment is a maintainer's answer."""
     listing = ["gh", "issue", "list", "--repo", repo, "--label", PLANNING_LABEL, "--state", "open"]
     issues = json.loads(runner.run([*listing, "--json", "number,body", "--limit", "50"]) or "[]")
@@ -380,7 +664,7 @@ def dispatch_answered(runner: Runner, repo: str) -> list[str]:
     return started
 
 
-def wait_for_ci(runner: Runner, repo: str, sha: str, attempts: int, interval: int) -> str:
+def wait_for_ci(runner: PublicationRunner, repo: str, sha: str, attempts: int, interval: int) -> str:
     """Wait for the CI workflow on ``sha``; return its conclusion or ``timed-out``."""
     for _ in range(attempts):
         query = ["gh", "api", "--method", "GET", f"repos/{repo}/actions/workflows/ci.yml/runs"]
@@ -414,12 +698,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--log-dir", type=Path, default=Path("artifacts/afk-planning"))
     parser.add_argument("--ci-attempts", type=int, default=70)
     parser.add_argument("--ci-interval", type=int, default=30)
+    parser.add_argument("--role", choices=("session", "publish"))
+    parser.add_argument("--artifact", type=Path)
+    parser.add_argument("--session-result", default="failure")
     args = parser.parse_args(argv)
+    if args.role and (args.publish or args.dry_run or args.dispatch_answered or not args.artifact):
+        parser.error("incompatible split planning options")
     root = args.root.resolve()
     flow = load_flow()
     _, _, repo = flow.project_config(root)
-    runner = Runner(root=root, publish=args.publish, dry_run=args.dry_run, log_dir=(root / args.log_dir).resolve())
+    runner = job_runner(args, root, (root / args.log_dir).resolve())
     planner = Planner(runner, args, repo, flow)
+    if args.role == "session" and (args.artifact.exists() or args.artifact.is_symlink()):
+        raise ValueError("a new handoff directory is required")
 
     if args.dispatch_answered:
         runner.publish = not args.dry_run
@@ -428,24 +719,46 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     prd_id = args.prd
-    if not args.dry_run:
+    if not args.dry_run and not args.role:
         runner.run(["git", "fetch", "--quiet", "origin", args.base.removeprefix("origin/")])
 
     targets = [t for t in flow.planning_targets(root) if prd_id in (None, t.prd.ident)]
     outcomes = []
     for target in targets:
+        if not re.fullmatch("PRD-[0-9]+", target.prd.ident):
+            raise ValueError("invalid product identifier")
+        runner.root = root
         runner.log_dir = root / args.log_dir / target.prd.ident
+        if args.role:
+            runner.log_dir = Path(os.environ["RUNNER_TEMP"]) / target.prd.ident / "logs"
+            runner.log_dir.parent.mkdir(parents=True, exist_ok=True)
         try:
             outcomes.append(planner.plan(target))
         except redact.RedactionError:
             raise
-        except (RuntimeError, flow.FlowError) as error:
+        except (RuntimeError, ValueError, OSError, flow.FlowError) as error:
+            if args.role == "publish":
+                planner.ask(target, "The plan handoff or publication failed. Review the workflow run.")
             outcomes.append(f"{target.prd.ident}: error: {error}")
-        if not args.dry_run:
+        if not args.dry_run and not args.role:
             runner.run(["git", "checkout", "--quiet", "--detach", args.base], check=False)
     if not targets:
         outcomes.append("no approved package is waiting for planning")
-    else:
+    if args.role == "session":
+        from afk_delivery import release_handoff
+
+        if any(": error" in item for item in outcomes):
+            return 1
+        if args.artifact.is_symlink():
+            raise ValueError("unsafe artifact directory")
+        args.artifact.mkdir(parents=True, exist_ok=True)
+        expected = {target.prd.ident for target in targets}
+        for folder in args.artifact.iterdir():
+            if folder.is_symlink() or not folder.is_dir() or folder.name not in expected:
+                raise ValueError("unexpected planning output")
+        (args.artifact / "complete.txt").write_text("complete\n", encoding="utf-8")
+        return release_handoff()
+    if not args.role and targets:
         runner.finish_uploads()
     summary = redact.data({"outcomes": outcomes, "log": runner.log})
     print(json.dumps(summary, indent=2))

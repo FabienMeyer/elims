@@ -17,7 +17,7 @@ from typing import Any, Protocol
 
 import redact
 from run_manifest import RunManifest
-from runner_gates import CHAPTERS, parse_verdict
+from runner_gates import CHAPTERS, ChapterRun, parse_verdict
 
 SCRIPTS = Path(__file__).resolve().parent
 SKILLS = SCRIPTS.parents[1]
@@ -262,7 +262,9 @@ def _candidate_patch(repo: Path, env: dict[str, str], base: str, head: str) -> b
     return git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", base, head)
 
 
-def inspect_chapter(root: Path, artifact: Path, base: str, issue: int, chapter: str) -> ChapterOutput:
+def inspect_chapter(
+    root: Path, artifact: Path, base: str, issue: int, chapter: str, *, contract: ChapterRun | None = None
+) -> ChapterOutput:
     """Read only the declared files. Never check out, import or execute the candidate."""
     if not artifact.is_dir() or artifact.is_symlink():
         raise ValueError("missing or unsafe delivery directory")
@@ -311,9 +313,10 @@ def inspect_chapter(root: Path, artifact: Path, base: str, issue: int, chapter: 
         raise ValueError("delivery identity or digest mismatch")
     stream = _safe_text(content["session.jsonl"])
     report = _safe_text(content["report.md"])
-    if chapter not in CHAPTERS or verdict not in CHAPTERS[chapter].verdicts:
+    expected_chapter = contract or CHAPTERS.get(chapter)
+    if not expected_chapter or chapter != expected_chapter.key or verdict not in expected_chapter.verdicts:
         raise ValueError("unknown chapter outcome")
-    if parse_verdict(report, CHAPTERS[chapter]) != verdict:
+    if parse_verdict(report, expected_chapter) != verdict:
         raise ValueError("inconsistent chapter report")
     with tempfile.TemporaryDirectory() as work:
         repo = Path(work)

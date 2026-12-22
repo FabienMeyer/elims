@@ -77,7 +77,7 @@ The hook gives one of three results:
 | --- | --- | --- |
 | Deny | Claude Code does not run the command. | `gh pr merge` and merge requests through `gh api`; adding, removing, or deleting the `rdy-to-implement` or `auto-merge` label directly; `git push` with `--force`, `--force-with-lease`, `--delete`, `--mirror`, or a `+` or `:` refspec; `git push` to `main` or `master`; `git push` without a refspec from `main`, `master`, or an unknown branch; `gh issue delete` and `gh issue transfer`; `gh repo delete`, `archive`, and `rename`; `gh release delete`; `gh secret` and `gh variable` changes; `gh auth token`. |
 | Ask | Claude Code shows a permission prompt. A person must approve the command. | `git push` of a work branch; `gh pr`, `gh issue`, `gh label`, `gh release`, `gh project`, `gh repo`, `gh workflow`, `gh run`, and `gh ruleset` subcommands that change GitHub state; `gh api` requests that use a method other than `GET` or a GraphQL mutation; a Python script started with `--apply` or `--publish`. |
-| Allow | Claude Code runs the command without a prompt. | Only in the planning runner's publication session (`ELIMS_AUTOPILOT_GRANT`): one plain `github_issue.py` or `github_labels.py` command with `--apply` against the granted repository that applies no gate label to an issue. |
+| Allow | Claude Code runs the command without a prompt. | The legacy hook recognizes a narrow publication grant. Hosted model sessions receive no grant. The trusted runner invokes the issue helpers directly. |
 | None | The normal permission rules apply. | Read-only commands, such as `gh issue view`, `gh pr view`, and `git status`, and local commands. |
 
 When one command line contains several commands, the strictest result
@@ -364,14 +364,16 @@ fix, a merge conflict of the integration branch, or the feature acceptance.
 
 `.claude/skills/sw-factory/skills/shared/scripts/afk_planning.py` plans every approved package
 whose plan is not published. It works on `chore/no-issue-plan-<prd>` and keeps
-each stage in a commit there, so an interrupted run continues from the last
-stage:
+the proposed plan there. The publisher records policy approval locally and pushes
+the approval with the verified publication mapping. An interrupted publication
+can retry from the proposal. Review a conflicting issue or a branch containing
+changes beyond proposed planning documents before restarting.
 
 | Stage | Who | Result |
 | --- | --- | --- |
 | shape | headless `/delivery-planning-orchestrator` (autopilot mode) | Product review when needed, proposed plan with `product_review: pass` and `issue_review: pass` |
 | approve | the runner: `flow.py approve-plan <plan> --apply` | `approved_by: ELIMS autopilot`, `approval_basis` naming your definition approval, `delivery_mode: feature` |
-| publish | headless orchestrator with the publication grant | Issues and hierarchy on GitHub without `rdy-to-implement`; mapping recorded in the plan |
+| publish | trusted runner using the base issue and label helpers | Issues and hierarchy on GitHub without `rdy-to-implement`; mapping recorded in the plan |
 | merge | the runner | Plan pull request merged after CI; the push starts the label waves |
 
 The agents take the recommended option for reversible delivery decisions and
@@ -381,12 +383,18 @@ the repository, or lowers a profile opens an issue labelled `elims-planning`.
 Answer it in a comment; the hourly label-wave run starts planning again with
 your answers (or run `gh workflow run elims-planning.yml -f prd=<PRD-ID>`).
 
-The publication grant is the environment variable
-`ELIMS_AUTOPILOT_GRANT=publish:<owner/repository>`, set by the runner for the
-publication session only. With it, the gate hook allows exactly one plain
-`github_issue.py` or `github_labels.py` command with `--apply` against that
-repository; applying `rdy-to-implement` to an issue, chained commands, wrapped
-shells, merges, and pushes keep their normal result.
+The planning session receives the model credential and a read-only GitHub
+token. It shapes proposed plans and review documents in an isolated worktree.
+The publication job reads the handoff from outside its base checkout, rechecks
+the plan against the approved definition and invokes the issue helpers directly.
+Only the trusted job can commit, push, open or merge the plan pull request.
+
+Use the issue-plan template with the tracking identifier, one draft per child,
+parents before children, and explicit planned labels. All stable identifiers
+are checked before the first issue write. A conflicting issue stops publication.
+The runner checks the returned numbers, titles, URLs, markers and labels, then
+writes the publication table. The label-wave workflow owns readiness.
+A failed planning session opens or updates the planning issue.
 
 ```powershell
 uv run python .claude/skills/sw-factory/skills/shared/scripts/afk_planning.py --dry-run
@@ -394,6 +402,13 @@ uv run python .claude/skills/sw-factory/skills/shared/scripts/flow.py approve-pl
 ```
 
 ### Feature mode
+
+The hosted feature jobs independently check completion and the existing pull
+requests. The session prepares the acceptance documents when required. Only
+the publisher may push the integration branch, open the pull request, attach
+labels or comment on the tracking issue. It derives the acceptance decision
+from trusted policy and leaf data. A waiver marker cannot override that decision.
+The publisher records a failure note if the session or its handoff fails.
 
 A plan's `delivery_mode` is `feature` unless it says `leaf`. In feature mode:
 
@@ -541,11 +556,11 @@ uv run python .claude/skills/sw-factory/skills/shared/scripts/follow_ups.py --fr
 
 | Workflow | Trigger | Effect |
 | --- | --- | --- |
-| `ELIMS planning` | An approved PRD, specification, ADR, or assessment reaches `main`; manual run with a PRD | Runs `afk_planning.py --publish`. |
+| `ELIMS planning` | An approved PRD, specification, ADR, or assessment reaches `main`; manual run with a PRD | Separates plan shaping from trusted approval and issue publication. |
 | `ELIMS delivery` | `rdy-to-implement` added by a maintainer, manual run, or a transient-stop retry | Pairs `afk_delivery.py --role session` with `--role publish` for each chapter. |
 | `ELIMS label waves` | An issue closes as completed, a published plan reaches `main`, hourly, or manual run | Labels dependency-ready leaves up to `ELIMS_MAX_PARALLEL` (default 1), restarts transient stops (`flow.py retry`), and restarts answered planning questions. |
 | `ELIMS merge` | `auto-merge` added to a ready leaf or feature pull request | Leaf: checks `Ready to merge`, waits for CI, squash-merges, and closes the leaf when the base is an integration branch. Feature: checks that every leaf is completed, waits for CI, and merges with a merge commit. |
-| `ELIMS feature` | A leaf closes as completed, or manual run | Runs `afk_feature.py --publish` when every leaf of a feature-mode plan is completed. |
+| `ELIMS feature` | A leaf closes as completed, or manual run | Pairs acceptance preparation with trusted publication after all leaves complete. |
 | `ELIMS main guard` | CI completes on `main` | Reruns a failure once; reverts a failing automatic merge or records a flaky job. |
 | `ELIMS report` | Every Monday, or manual run | Writes the weekly **ELIMS factory report** issue from the run metrics. |
 | `KiCad design review` | A pull request changes KiCad files | Runs kicad-happy, comments the report, keeps the JSON, and fails on a critical finding. |
