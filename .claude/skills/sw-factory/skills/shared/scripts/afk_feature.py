@@ -37,7 +37,9 @@ for import_root in (SCRIPTS, SHARED):
         sys.path.insert(0, str(import_root))
 
 import redact  # noqa: E402
-from afk_delivery import ChapterRun, Runner, load_flow  # noqa: E402
+from afk_delivery import load_flow  # noqa: E402
+from runner_gates import ChapterRun  # noqa: E402
+from runner_session import Runner  # noqa: E402
 from workflow_policy import FEATURE_MODE, MERGE_LABEL, feature_acceptance_required  # noqa: E402
 
 PR_SCOPES = frozenset(

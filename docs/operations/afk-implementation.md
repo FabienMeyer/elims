@@ -208,6 +208,21 @@ for correction. A numeric
 confidence percentage is deliberately not used because the evidence categories
 are gates, not interchangeable weighted signals.
 
+### Runner module map
+
+The scripts under `skills/shared/scripts/` in the factory plugin separate four responsibilities.
+
+| Module | Responsibility |
+| --- | --- |
+| `runner_session.py` | Build the client command, capture the stream, classify the outcome and write chapter reports. |
+| `runner_gates.py` | Interpret verdicts, evidence decisions and changed paths from supplied values without I/O. |
+| `runner_publication.py` | Apply journaled mutations, format stop notes and define the ordered project transitions. |
+| `runner_checkpoint.py` | Open a `RunManifest` bound to the leaf, branch, base, policy and artifact hashes. |
+
+Delivery coordinates the four modules. Planning and feature runs share the chapter definition and session runner.
+A trusted publisher can import `PublicationRunner` directly without loading the session client.
+This split leaves the existing job permissions and execution order unchanged.
+
 ### Accept limitations
 
 A leaf can pass every check and still declare a limitation, for example a

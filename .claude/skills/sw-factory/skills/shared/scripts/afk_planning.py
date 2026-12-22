@@ -45,7 +45,9 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import redact  # noqa: E402
-from afk_delivery import ChapterRun, Runner, load_flow  # noqa: E402
+from afk_delivery import load_flow  # noqa: E402
+from runner_gates import ChapterRun  # noqa: E402
+from runner_session import Runner  # noqa: E402
 
 PLANNING_LABEL = "elims-planning"
 RUNNER_MARKER = "<!-- elims-planning-runner -->"

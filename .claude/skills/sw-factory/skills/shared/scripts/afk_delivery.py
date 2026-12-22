@@ -35,17 +35,13 @@ Chapter 7. Without that decision, the next run stops again before any session.
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import importlib.util
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
 import time
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -67,8 +63,27 @@ import redact  # noqa: E402
 import usage_metrics  # noqa: E402
 from merge_readiness import limitation_decision_problem  # noqa: E402
 from review_anchor import anchored_tree_id  # noqa: E402
-from run_manifest import RunManifest, artifact_hashes  # noqa: E402
-from session_stream import redact_stream  # noqa: E402
+from run_manifest import RunManifest as RunManifest  # noqa: E402
+from session_stream import redact_stream as redact_stream  # noqa: E402
+from runner_checkpoint import open_checkpoint  # noqa: E402
+from runner_gates import (  # noqa: E402
+    CHAPTERS,
+    ESCALATED,
+    ESCALATION_STOP,
+    ChapterRun,
+    changed_paths,
+    parse_verdict as parse_verdict,
+    verification_verdict,
+)
+from runner_publication import GITHUB_PR, TRANSITIONS, resume_status  # noqa: E402
+from runner_session import (  # noqa: E402
+    Runner,
+    SessionOutcome as SessionOutcome,
+    chapter_model as chapter_model,
+    result_text as result_text,
+    session_metrics as session_metrics,
+    session_outcome as session_outcome,
+)
 from workflow_policy import (  # noqa: E402
     CONVENTIONAL_TYPE,
     FEATURE_MODE,
@@ -78,58 +93,6 @@ from workflow_policy import (  # noqa: E402
     human_acceptance_required,
     risk_policy,
 )
-
-SKILLS = SCRIPTS.parents[1]
-PLUGIN_DIR = Path(".claude", "skills", "sw-factory")
-GITHUB_PR = SKILLS / "06-verification-and-validation-orchestrator" / "scripts" / "github_pr.py"
-GITHUB_PROJECT = SKILLS / "06-verification-and-validation-orchestrator" / "scripts" / "github_project.py"
-
-
-@dataclass(frozen=True)
-class ChapterRun:
-    key: str
-    command: str
-    success: str
-    verdicts: tuple[str, ...]
-    # Load the project MCP servers (Playwright) only in sessions whose skills drive the local app.
-    browser: bool = False
-    # Verification and acceptance evidence is never reused from an earlier check run (run_check.py).
-    fresh_evidence: bool = False
-
-
-ESCALATED = "verification-and-validation-escalated"
-ESCALATION_STOP = "verification-confidence-escalate"
-
-CHAPTERS = {
-    "ch05": ChapterRun(
-        "ch05",
-        "/implementation-orchestrator",
-        "implementation-complete",
-        ("implementation-complete", "implementation-blocked"),
-    ),
-    "ch06": ChapterRun(
-        "ch06",
-        "/verification-and-validation-orchestrator",
-        "verified-and-agent-validated",
-        ("verified-and-agent-validated", ESCALATED, "verification-and-validation-blocked"),
-        browser=True,
-        fresh_evidence=True,
-    ),
-    "ch07": ChapterRun(
-        "ch07",
-        "/technical-documentation-orchestrator",
-        "documentation-complete",
-        ("documentation-complete", "documentation-blocked"),
-    ),
-    "ch08": ChapterRun(
-        "ch08",
-        "/human-acceptance-orchestrator",
-        "ready-for-human-acceptance",
-        ("ready-for-human-acceptance", "human-acceptance-blocked", "human-accepted", "human-rejected"),
-        browser=True,
-        fresh_evidence=True,
-    ),
-}
 
 AUTONOMY = """
 Run this chapter autonomously. No human is present, and permission prompts are refused.
@@ -160,38 +123,6 @@ EVIDENCE_DIRECTORY = "docs/product/traceability"
 METRICS_MARKER = "<!-- elims-metrics -->"
 
 
-def chapter_model(key: str, default: str | None) -> str | None:
-    """Return the model of a chapter: ELIMS_AFK_MODEL_<KEY>, else the run default, else Claude Code's."""
-    return os.environ.get(f"ELIMS_AFK_MODEL_{key.upper()}") or default or None
-
-
-# The reviewer whose repeated invocation marks a correction round in each chapter.
-CHAPTER_REVIEWERS = {"ch05": "code-reviewer", "ch06": "technical-verifier", "ch07": "documentation-reviewer"}
-
-
-def session_metrics(
-    stream: str, key: str, model: str | None, *, command: str = "", attempt: int | None = None
-) -> dict[str, Any]:
-    """Summarize one chapter session from its ``stream-json`` log (see ``usage_metrics``)."""
-    metrics: dict[str, Any] = {"chapter": key, "model": model or "default"}
-    if command:
-        declared = usage_metrics.skill_settings(SKILLS, command.lstrip("/"))
-        metrics["orchestrator_model"] = declared["model"]
-        metrics["effort"] = usage_metrics.effective_effort(declared["effort"])
-    if attempt is not None:
-        metrics["attempt"] = attempt
-    metrics |= usage_metrics.session_usage(stream)
-    rounds = re.findall(r"^\s*ROUNDS:\s*(\d+)\s*$", result_text(stream), re.MULTILINE)
-    if rounds:
-        metrics["rounds"] = int(rounds[-1])
-    reviewer = CHAPTER_REVIEWERS.get(key)
-    reviews = (metrics.get("ai_calls") or {}).get(f"skill:{reviewer}", 0) if reviewer else 0
-    if reviews:
-        # Counted from the log, so it does not depend on the orchestrator's own ROUNDS line.
-        metrics["rounds_observed"] = reviews - 1
-    return metrics
-
-
 def load_flow() -> ModuleType:
     spec = importlib.util.spec_from_file_location("elims_flow", SCRIPTS / "flow.py")
     if spec is None or spec.loader is None:
@@ -200,84 +131,6 @@ def load_flow() -> ModuleType:
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def parse_verdict(text: str, chapter: ChapterRun) -> str | None:
-    lines: list[str] = re.findall(r"^\s*VERDICT:\s*`?([a-z-]+)`?\s*$", text, re.MULTILINE)
-    if lines:
-        return lines[-1]
-    found = [verdict for verdict in chapter.verdicts if re.search(rf"`?{re.escape(verdict)}`?", text)]
-    return found[0] if len(found) == 1 else None
-
-
-TRANSIENT_PATTERNS = re.compile(
-    r"usage limit|rate[ _-]?limit|limit (?:reached|will reset|resets)|\b429\b|overloaded|\b529\b|"
-    r"\b50[0234]\b|api error|connection (?:error|reset|refused)|econnreset|etimedout|socket hang up|"
-    r"network error|timed? ?out",
-    re.IGNORECASE,
-)
-
-
-@dataclass(frozen=True)
-class SessionOutcome:
-    """How a headless Claude Code session ended, for the leaf comment and the retry decision."""
-
-    returncode: int
-    subtype: str
-    is_error: bool
-    turns: int | None
-    detail: str
-
-    def classify(self, verdict_found: bool) -> str:
-        """Return ``verdict``, ``transient``, ``max-turns``, or ``error``."""
-        if verdict_found and self.returncode == 0 and not self.is_error:
-            return "verdict"
-        if self.subtype == "error_max_turns":
-            return "max-turns"
-        if self.subtype in {"", "missing"} or TRANSIENT_PATTERNS.search(self.detail):
-            return "transient"
-        return "error"
-
-
-def session_outcome(stream: str, returncode: int, stderr: str = "") -> SessionOutcome:
-    """Read the result event of a ``stream-json`` log; a missing event means the session did not finish."""
-    result: dict[str, Any] | None = None
-    for line in stream.splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(event, dict) and event.get("type") == "result":
-            result = event
-    if result is None:
-        tail = (stderr or stream).strip().splitlines()[-5:]
-        return SessionOutcome(returncode, "missing", True, None, " ".join(tail)[-600:])
-    turns = result.get("num_turns")
-    detail = " ".join(
-        str(part)
-        for part in (result.get("subtype"), result.get("api_error_status"), result.get("result"), stderr.strip())
-        if part
-    )
-    return SessionOutcome(
-        returncode,
-        str(result.get("subtype") or ""),
-        bool(result.get("is_error")),
-        int(turns) if isinstance(turns, int) else None,
-        detail[-600:],
-    )
-
-
-def result_text(stream: str) -> str:
-    """Return the final result text of a ``--output-format stream-json`` log."""
-    text = ""
-    for line in stream.splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(event, dict) and event.get("type") == "result":
-            text = str(event.get("result") or "")
-    return text
 
 
 def pr_title(leaf: dict[str, Any]) -> str:
@@ -321,182 +174,6 @@ def chapter_prompt(chapter: ChapterRun, leaf: dict[str, Any], reports: dict[str,
     previous = {"ch06": "ch05", "ch07": "ch06", "ch08": "ch07"}.get(chapter.key)
     args = package if previous is None else f'{package} "{reports.get(previous, "")}" "{matrix}"'
     return f"{chapter.command} {args}\n\nBranch: {leaf['branch']}. {extra}\n\n{AUTONOMY}"
-
-
-@dataclass
-class Runner:
-    root: Path
-    publish: bool
-    dry_run: bool
-    log_dir: Path
-    log: list[str] = field(default_factory=list)
-    execute: Callable[[list[str], Path], subprocess.CompletedProcess[str]] | None = None
-    manifest: RunManifest | None = None
-    metrics: list[dict[str, Any]] = field(default_factory=list)
-    last_session: SessionOutcome | None = None
-    last_stderr: str = ""
-    last_returncode: int = 0
-
-    def run(
-        self,
-        command: list[str],
-        *,
-        mutation: bool = False,
-        mutation_key: str | None = None,
-        check: bool = True,
-    ) -> str:
-        shown = redact.text(" ".join(command))
-        if mutation_key and self.manifest and self.manifest.operation_completed(mutation_key):
-            self.log.append(redact.text(f"resumed: {mutation_key} already completed"))
-            return ""
-        if self.dry_run or (mutation and not self.publish):
-            self.log.append(f"planned: {shown}")
-            return ""
-        # Keep operational inputs (paths, refs and prompts) intact. Only these arguments are public text.
-        if mutation:
-            command = [
-                redact.text(arg) if i and command[i - 1] in {"--body", "--title", "--comment"} else arg
-                for i, arg in enumerate(command)
-            ]
-        if self.execute:
-            result = self.execute(command, self.root)
-        else:
-            # Only the runner writes step summaries and the upload approval.
-            env = {k: v for k, v in os.environ.items() if k not in {"GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"}}
-            result = subprocess.run(command, cwd=self.root, env=env, capture_output=True, text=True, check=False)  # noqa: S603
-        self.last_stderr = redact.text(result.stderr or "")
-        self.last_returncode = result.returncode
-        self.log.append(f"ran: {shown} -> {result.returncode}")
-        if check and result.returncode != 0:
-            raise RuntimeError(f"{shown} failed: {self.last_stderr.strip() or redact.text(result.stdout.strip())}")
-        if result.returncode == 0 and mutation_key and self.manifest:
-            self.manifest.complete_operation(mutation_key)
-        return result.stdout
-
-    def finish_uploads(self) -> None:
-        """Allow the workflow to collect even a blocked chapter's logs only after a complete scan."""
-        if self.dry_run:
-            return
-        redact.uploads(self.log_dir)
-        if output := os.environ.get("GITHUB_OUTPUT"):
-            with Path(output).open("a", encoding="utf-8") as handle:
-                handle.write("artifacts_safe=true\n")
-
-    def status(self, leaf: dict[str, Any], owner: str, project: int, from_status: str, to: str) -> None:
-        command = [sys.executable, str(GITHUB_PROJECT), "--owner", owner, "--project", str(project)]
-        command += ["--url", leaf["url"], "--to", to, "--from-status", from_status, "--apply"]
-        self.run(command, mutation=True, mutation_key=f"status:{from_status}->{to}")
-
-    def project_status(self, leaf: dict[str, Any], owner: str, project: int) -> str | None:
-        """Read the leaf's current Project status (``None`` in a dry or unpublished run)."""
-        if self.dry_run or not self.publish:
-            return None
-        command = [sys.executable, str(GITHUB_PROJECT), "--owner", owner, "--project", str(project)]
-        output = self.run([*command, "--url", leaf["url"]], check=False)
-        try:
-            return str(json.loads(output).get("current") or "") or None
-        except (json.JSONDecodeError, AttributeError):
-            return None
-
-    def commit(self, message: str) -> None:
-        message = redact.text(message)
-        if self.dry_run:
-            self.log.append(f"planned: commit '{message}'")
-            return
-        if not self.publish:
-            return
-        if self.run(["git", "status", "--porcelain"]).strip():
-            self.run(["git", "add", "-A"])
-            self.run(["git", "commit", "-m", message])
-
-    def claude(self, chapter: ChapterRun, prompt: str, args: argparse.Namespace) -> str:
-        if self.dry_run:
-            self.log.append(redact.text(f"planned: claude -p '{prompt.splitlines()[0]} ...'"))
-            return chapter.success
-        binary = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
-        command = [binary, "-p", "--permission-mode", args.permission_mode, "--max-turns", str(args.max_turns)]
-        # Headless sessions skip project-enabled plugins, so load the factory plugin explicitly.
-        command += ["--plugin-dir", str(self.root / PLUGIN_DIR)]
-        # MCP tool definitions cost context on every turn, so start no MCP server unless the chapter needs one.
-        command += ["--strict-mcp-config"]
-        if chapter.browser:
-            command += ["--mcp-config", str(self.root / ".mcp.json")]
-        # Optional external token tools: nothing changes unless ELIMS_RTK or ELIMS_CONTEXT_MODE is on.
-        command += external_tools.session_options(chapter.key, self.root, self.log_dir)
-        for name, value in external_tools.session_environment(self.root).items():
-            os.environ.setdefault(name, value)
-        model = chapter_model(chapter.key, getattr(args, "model", None))
-        if model:
-            command += ["--model", model]
-        command += ["--output-format", "stream-json", "--verbose", prompt]
-        self.log_dir.mkdir(parents=True, exist_ok=True)
-        self.last_returncode = 0
-        previous = os.environ.get("ELIMS_CHECK_REUSE")
-        if chapter.fresh_evidence:
-            os.environ["ELIMS_CHECK_REUSE"] = "off"
-        try:
-            stream = redact_stream(self.run(command, check=False))
-        finally:
-            if previous is None:
-                os.environ.pop("ELIMS_CHECK_REUSE", None)
-            else:
-                os.environ["ELIMS_CHECK_REUSE"] = previous
-            # A session may leave files behind even if it never returns a verdict.
-            redact.uploads(self.log_dir)
-        returncode = self.last_returncode
-        (self.log_dir / f"{chapter.key}.jsonl").write_text(stream, encoding="utf-8")
-        text = result_text(stream)
-        (self.log_dir / f"{chapter.key}-report.md").write_text(text, encoding="utf-8")
-        attempt = self.manifest.snapshot()["attempts"].get(chapter.key) if self.manifest else None
-        self.metrics.append(session_metrics(stream, chapter.key, model, command=chapter.command, attempt=attempt))
-        verdict = parse_verdict(text, chapter)
-        self.last_session = session_outcome(stream, returncode, self.last_stderr)
-        kind = self.last_session.classify(verdict is not None)
-        if kind == "verdict" and verdict is not None:
-            return verdict
-        return verdict if verdict and kind != "transient" else f"session-{kind}"
-
-    def note(self, leaf: dict[str, Any], repo: str, outcome: str, kind: str, limitations: Sequence[str] = ()) -> None:
-        """Comment on the leaf: the outcome, the reason, the run, and a note for ``flow.py retry``."""
-        session = self.last_session
-        run_url = ""
-        if os.environ.get("GITHUB_RUN_ID"):
-            server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
-            run_url = f"{server}/{os.environ.get('GITHUB_REPOSITORY', repo)}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
-        data = {
-            "class": kind,
-            "outcome": outcome,
-            "at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-            "run": run_url,
-        }
-        next_step = {
-            "transient": "The scheduler starts the delivery again after the wait time, within the retry budget.",
-            "max-turns": "The chapter used all its turns. Split the leaf or raise --max-turns, then re-run.",
-            "escalated": "The verified work is saved on the leaf branch. To accept exactly these limitations, run "
-            f"`/accept-limitations {leaf['issue']} <reason>`, then re-run the delivery: it continues at Chapter 7. "
-            "To reject them, delete the leaf branch, fix the cause, and re-run from Chapter 5.",
-        }.get(kind, "Read the chapter report in the run artifact, fix the cause, then re-run the delivery.")
-        lines = [f"**ELIMS delivery stopped: `{outcome}`**", ""]
-        if session is not None:
-            lines.append(
-                f"- Session: exit `{session.returncode}`, `{session.subtype or 'no result'}`, "
-                f"turns `{session.turns if session.turns is not None else '-'}`"
-            )
-            if session.detail:
-                lines.append(f"- Reason: {redact.text(session.detail)[:400]}")
-        if run_url:
-            lines.append(f"- Run: {run_url}")
-        if limitations:
-            # An agent wrote this text: keep it on one line and unable to open a comment marker.
-            shown = [" ".join(redact.text(item).split()).replace("<!--", "&lt;!--") for item in limitations]
-            lines += ["- Limitations that need your decision:", *(f"  - {item}" for item in shown)]
-        lines += [f"- Next: {next_step}", "", f"<!-- elims-delivery: {json.dumps(redact.data(data))} -->"]
-        body = self.log_dir / "stop-note.md"
-        if not self.dry_run:
-            body.parent.mkdir(parents=True, exist_ok=True)
-            body.write_text(redact.text("\n".join(lines) + "\n"), encoding="utf-8")
-        comment = ["gh", "issue", "comment", str(leaf["issue"]), "--repo", repo, "--body-file", str(body)]
-        self.run(comment, mutation=True, check=False)
 
 
 def deliver(args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], config: tuple[str, int, str]) -> str:
@@ -679,19 +356,7 @@ def deliver_chapters(
     title = redact.text(pr_title(leaf))
     base = runner.run(["git", "merge-base", "HEAD", args.base]).strip() or args.base
     head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
-    identity = {
-        "issue": leaf["issue"],
-        "branch": leaf["branch"],
-        "base": base,
-        "policy_version": leaf["policy_version"],
-        "workflow_profile": leaf["workflow_profile"],
-        "risk": leaf["risk"],
-        "artifacts": artifact_hashes(
-            runner.root,
-            [leaf["plan"], leaf["prd"], leaf["specification"], leaf["architecture"]],
-        ),
-    }
-    runner.manifest = RunManifest.open(runner.log_dir, identity)
+    runner.manifest = open_checkpoint(runner.root, runner.log_dir, leaf, base)
     evidence_directory = runner.root / "docs" / "product" / "traceability"
     evidence_stem = f"ISSUE-{leaf['issue']}"
     leaf["verification_receipt"] = str(evidence_directory / f"{evidence_stem}-ch06.json")
@@ -723,11 +388,7 @@ def deliver_chapters(
         return str(state["outcome"])
     completed = set(state["completed_chapters"])
     reports = {key: Path(path) for key, path in state["evidence"].items()}
-    current = {
-        "ch07": "Human acceptance",
-        "ch06": "Technical documentation",
-        "ch05": "Technical verification",
-    }.get(next((key for key in ("ch07", "ch06", "ch05") if key in completed), ""), "Ready to implement")
+    current = resume_status(completed)
 
     def move(to: str) -> None:
         nonlocal current
@@ -798,15 +459,13 @@ def deliver_chapters(
                 (evidence_directory / f"{evidence_stem}-ch06-assessment.json").write_text(
                     json.dumps(redact.data(assessment.__dict__), indent=2, sort_keys=True) + "\n", encoding="utf-8"
                 )
-                if assessment.action != "pass":
-                    verdict = f"verification-confidence-{assessment.action}"
-                    escalations = assessment.escalations if assessment.action == "escalate" else ()
-                elif verdict == ESCALATED:
-                    verdict = "verification-evidence-invalid: escalated without a recorded limitation"
+                verdict = verification_verdict(verdict, assessment.action)
+                if assessment.action == "escalate":
+                    escalations = assessment.escalations
         elif key == "ch07" and verdict == chapter.success:
             tracked = runner.run(["git", "diff", "--name-only", phase_start_head])
             untracked = runner.run(["git", "ls-files", "--others", "--exclude-standard"])
-            documentation_files = sorted(set(filter(None, (*tracked.splitlines(), *untracked.splitlines()))))
+            documentation_files = changed_paths(tracked, untracked)
             documentation_anchor = anchored_tree_id(runner.root, "HEAD", include_working_tree=True)
             try:
                 assessment = documentation_assessment.load_and_assess(
@@ -848,7 +507,7 @@ def deliver_chapters(
             return outcome
         runner.commit(f"{title} ({key} evidence, #{leaf['issue']})")
         if key == "ch05":
-            move("Technical verification")
+            move(TRANSITIONS["ch05"][0])
         elif key == "ch06":
             runner.run(
                 ["git", "push", "-u", "origin", leaf["branch"]],
@@ -875,8 +534,8 @@ def deliver_chapters(
             pr = [sys.executable, str(GITHUB_PR), "--repo", repo, "--branch", leaf["branch"], "--open-draft"]
             pr += ["--title", title, "--body-file", str(body), "--base", args.base.removeprefix("origin/"), "--apply"]
             runner.run(pr, mutation=True, mutation_key="pull-request:open-draft")
-            move("Agent system validation")
-            move("Technical documentation")
+            for target in TRANSITIONS["ch06"]:
+                move(target)
         elif key == "ch07":
             runner.run(
                 ["git", "push", "origin", leaf["branch"]],
@@ -885,10 +544,10 @@ def deliver_chapters(
             )
             ready = [sys.executable, str(GITHUB_PR), "--repo", repo, "--branch", leaf["branch"], "--ready", "--apply"]
             runner.run(ready, mutation=True, mutation_key="pull-request:ready")
-            move("Human acceptance")
+            move(TRANSITIONS["ch07"][0])
             acceptance_required = human_acceptance_required(labels, leaf["workflow_profile"], factors)
             if mode == FEATURE_MODE or (not acceptance_required and policy.automatic_merge):
-                move("Ready to merge")
+                move(TRANSITIONS["automatic"][0])
                 label = ["gh", "pr", "edit", leaf["branch"], "--repo", repo, "--add-label", MERGE_LABEL]
                 runner.run(label, mutation=True, mutation_key="pull-request:auto-merge-label")
                 outcome = (
