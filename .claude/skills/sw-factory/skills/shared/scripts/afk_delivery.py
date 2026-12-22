@@ -64,7 +64,7 @@ import learn  # noqa: E402
 import redact  # noqa: E402
 import usage_metrics  # noqa: E402
 from merge_readiness import limitation_decision_problem  # noqa: E402
-from review_anchor import anchored_tree_id  # noqa: E402
+from review_anchor import anchored_tree_id, session_changes  # noqa: E402
 from run_manifest import RunManifest as RunManifest  # noqa: E402
 from runner_checkpoint import open_checkpoint  # noqa: E402
 from runner_gates import (  # noqa: E402
@@ -73,6 +73,7 @@ from runner_gates import (  # noqa: E402
     ESCALATION_STOP,
     ChapterRun,
     changed_paths,
+    scope_violations,
     verification_verdict,
 )
 from runner_gates import (  # noqa: E402
@@ -95,6 +96,9 @@ from workflow_policy import (  # noqa: E402
     FEATURE_MODE,
     MERGE_LABEL,
     POLICY_VERSION,
+    PROTECTED_FILES,
+    PROTECTED_ROOTS,
+    SESSION_PROFILES,
     delivery_chapters,
     human_acceptance_required,
     risk_policy,
@@ -362,6 +366,82 @@ def file_follow_ups(runner: Runner, leaf: dict[str, Any], repo: str) -> list[str
     return filed.created
 
 
+def bind_scope(flow: ModuleType, root: Path, leaf: dict[str, Any]) -> None:
+    """Resolve grants from the trusted plan before switching to the candidate checkout."""
+    path = root / leaf["plan"]
+    body = path.read_text(encoding="utf-8")
+    ident = leaf["local_id"]
+    rows = [row for row in flow.table_rows(body, "Parallel ownership") if len(row) > 1 and row[0] == ident]
+    leaf["ownership"] = [item.strip().strip("`") for item in rows[0][1].split(",")] if len(rows) == 1 else []
+    sections = re.findall(rf"^### {re.escape(ident)}:[^\n]*\n(.*?)(?=^#|\Z)", body, re.M | re.S)
+    fields = re.findall(r"^- \*\*Change factors:\*\*[ \t]*(.+)$", sections[0], re.M) if len(sections) == 1 else []
+    declared = len(fields) == 1 and "infrastructure" in [s.strip().strip("`") for s in fields[0].split(",")]
+    leaf["declared_infrastructure"] = declared
+    leaf["approved_infrastructure"] = False
+    if declared:
+        plan = flow.load(path)
+        record = plan.gate_record()
+        leaf["approved_infrastructure"] = bool(record and record.pull_request > 0 and plan.status == "approved")
+        if "infrastructure" not in leaf["change_factors"]:
+            leaf["change_factors"].append("infrastructure")
+
+
+def project_metadata_only(root: Path, reference: str) -> bool:
+    """A pure project metadata edit cannot alter tool configuration."""
+    import tomllib
+
+    target = root / "pyproject.toml"
+    if target.is_symlink():
+        return False
+    try:
+        before = tomllib.loads(
+            subprocess.check_output(["git", "show", f"{reference}:pyproject.toml"], cwd=root, text=True)  # noqa: S603, S607
+        )
+        after = tomllib.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return False
+    before.pop("project", None)
+    after.pop("project", None)
+    return before == after
+
+
+def check_session(runner: Runner, leaf: dict[str, Any], key: str, reference: str) -> str | None:
+    started = time.monotonic()
+    paths = session_changes(runner.root, reference)
+    profile = SESSION_PROFILES[key]
+    denied = scope_violations(
+        profile,
+        paths,
+        leaf.get("ownership", []),
+        leaf.get("declared_infrastructure", False),
+        leaf.get("approved_infrastructure", False),
+        f"{EVIDENCE_DIRECTORY}/ISSUE-{leaf['issue']}-{key}.json",
+        protected_files=PROTECTED_FILES,
+        protected_roots=PROTECTED_ROOTS,
+        project_only="pyproject.toml" in paths and project_metadata_only(runner.root, reference),
+    )
+    elapsed = time.monotonic() - started
+    runner.manifest.append(
+        "session-scope",
+        {
+            "chapter": key,
+            "profile": profile,
+            "reference": reference,
+            "changed_paths": len(paths),
+            "denied": redact.data(denied),
+            "elapsed_seconds": elapsed,
+            "interval": "before Git diff through scope decision",
+            "budget_seconds": 120,
+        },
+    )
+    if denied:
+        reason = "review-invalid" if profile == "reviewer" else "write-scope-blocked"
+        return reason + ": " + json.dumps(denied)
+    if elapsed > 120:
+        return "write-scope-blocked: post-session check exceeded 120 seconds"
+    return None
+
+
 def deliver_chapters(
     args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], config: tuple[str, int, str]
 ) -> str:
@@ -488,7 +568,6 @@ def deliver_chapters(
                 }
             )
             verdict = result.verdict
-            record_observations(runner, leaf, key)
         else:
             try:
                 verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)
@@ -497,8 +576,14 @@ def deliver_chapters(
                 if not runner.dry_run:
                     redact.receipts(evidence_directory, evidence_stem, leaf["local_id"])
             reports[key] = runner.log_dir / f"{key}-report.md"
-            record_observations(runner, leaf, key)
-        if resumed or runner.dry_run:
+        scope_error = None
+        if not (resumed or runner.dry_run):
+            scope_error = check_session(runner, leaf, key, phase_start_head)
+            if not scope_error:
+                record_observations(runner, leaf, key)
+        if scope_error:
+            verdict = scope_error
+        elif resumed or runner.dry_run:
             pass
         elif changed_decisions(runner, phase_start_head):
             verdict = "limitation-decision-written-by-agent"
@@ -838,6 +923,8 @@ def main(argv: list[str] | None = None) -> int:
 
     flow = load_flow()
     leaf = flow.resolve_leaf(root, args.issue)
+    if args.role != "session" and not args.dry_run:
+        bind_scope(flow, root, leaf)
     config = flow.project_config(root)
     log_dir = root / args.log_dir / str(args.issue)
     if args.role:

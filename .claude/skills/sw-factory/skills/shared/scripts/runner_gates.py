@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+
 @dataclass(frozen=True)
 class ChapterRun:
     key: str
@@ -70,3 +71,45 @@ def verification_verdict(verdict: str, action: str) -> str:
     if verdict == ESCALATED:
         return "verification-evidence-invalid: escalated without a recorded limitation"
     return verdict
+
+
+def scope_violations(
+    profile: str,
+    paths: list[str],
+    ownership: list[str],
+    declared: bool,
+    approved: bool,
+    receipt: str = "",
+    *,
+    protected_files: frozenset[str],
+    protected_roots: tuple[str, ...],
+    project_only: bool = False,
+) -> list[str]:
+    def allowed(path: str) -> bool:
+        parts = path.split("/")
+        if any(p in {"", ".", ".."} for p in parts) or not path.isprintable() or "\\" in path:
+            return False
+        name = parts[-1]
+        protected = (
+            parts[0] in protected_roots
+            or name in protected_files
+            or (name == "pyproject.toml" and not (path == name and project_only))
+        )
+        if protected and not (declared and approved):
+            return False
+        if profile == "implementer":
+            if "tests" in parts[:-1] or (name.startswith("test_") and name.endswith(".py")):
+                return True
+            for entry in ownership:
+                prefix = entry.removesuffix("/**").rstrip("/")
+                if prefix and (path == prefix or path.startswith(prefix + "/")):
+                    return True
+        if profile == "analyst":
+            return path.startswith(("docs/product/", "docs/specifications/", "docs/decisions/"))
+        if profile == "documentation":
+            return path.startswith("docs/") or name == "README.md"
+        if profile == "electronics" and path.startswith("hardware/"):
+            return True
+        return profile in {"verification", "security", "validation", "electronics"} and path == receipt
+
+    return sorted(path for path in paths if not allowed(path))

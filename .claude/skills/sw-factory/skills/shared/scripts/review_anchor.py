@@ -50,14 +50,36 @@ def anchored_tree_id(root: Path, revision: str, *, include_working_tree: bool) -
         return git("write-tree", cwd=root, env=env)
 
 
+def session_changes(root: Path, reference: str) -> list[str]:
+    """Include both rename endpoints, index-only edits and evidence omitted by review anchors."""
+    paths = set()
+    for args in (
+        ("diff", "--name-only", "--no-renames", "-z", reference, "HEAD", "--"),
+        ("diff", "--name-only", "--no-renames", "-z", "--cached", reference, "--"),
+        ("diff", "--name-only", "--no-renames", "-z", reference, "--"),
+        ("ls-files", "--others", "--exclude-standard", "-z"),
+    ):
+        raw = subprocess.check_output(["git", *args], cwd=root)  # noqa: S603, S607
+        paths.update(os.fsdecode(name) for name in raw.split(b"\0") if name)
+    return sorted(paths)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Print the review anchor for a working tree or commit.")
     parser.add_argument("--base", required=True, help="Revision the change is measured against, such as origin/main")
     parser.add_argument("--head", help="Commit to anchor. Default: the current working tree")
+    parser.add_argument("--review-start", help="Trusted commit at the start of an isolated read-only review")
     args = parser.parse_args()
 
     root = Path(git("rev-parse", "--show-toplevel"))
     base = git("rev-parse", "--verify", f"{args.base}^{{commit}}", cwd=root)
+    if args.review_start:
+        if args.head:
+            parser.error("--review-start requires the actual reviewer worktree")
+        reference = git("rev-parse", "--verify", "--end-of-options", f"{args.review_start}^{{commit}}", cwd=root)
+        changed = session_changes(root, reference)
+        if changed:
+            raise SystemExit("review-invalid: " + json.dumps(changed))
     if args.head:
         source = git("rev-parse", "--verify", f"{args.head}^{{commit}}", cwd=root)
         tree = anchored_tree_id(root, source, include_working_tree=False)
