@@ -30,7 +30,7 @@ REVIEWED = {
     "elims-main-guard": "2b53f27631c041570a5958227bb4715b83c3b611dafdef65a530ce73c54be9de",
     "elims-merge": "f72000037fca22b4d023875a83604571cc4f5df5e4ada69842c5c8750e31b413",
     "elims-report": "09f91a5d2276a38c7f2a543996c734de79a908ae8830bdaf284d3d2dfd89b71b",
-    "elims-status": "fdf1b57d291f91de47e61fac80bd5993db9f741f0572702a30abdae6689b3fc8",
+    "elims-status": "fa532a005b09595f89cb113053d54a53d307d5127551874175afdebb964037a6",
 }
 DELIVERY = {
     "publish_ch05": "b8daa8c196721d7c0bfd2a96c1dc447874b6a2a0594f887ce0d5337ac064d082",

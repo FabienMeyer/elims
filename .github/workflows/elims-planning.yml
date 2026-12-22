@@ -84,6 +84,8 @@ jobs:
       - name: Prepare planning documents
         id: session
         env:
+          ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
+          ELIMS_AUTOMATION_LOGIN: ${{ vars.ELIMS_AUTOMATION_LOGIN }}
           GH_TOKEN: ${{ github.token }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ELIMS_AFK_PERMISSION_MODE: ${{ vars.ELIMS_AFK_PERMISSION_MODE || 'auto' }}

@@ -235,11 +235,14 @@ def test_other_stops_save_nothing(
     assert git(origin, "rev-parse", BRANCH) == before
 
 
-def test_a_limitation_cannot_write_a_delivery_marker(origin: Path, tmp_path: Path) -> None:
+def test_a_limitation_cannot_write_a_delivery_marker(origin: Path, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("ELIMS_AUTOMATION_LOGIN", "factory")
     root = clone(origin, tmp_path / "first", BRANCH)
     run(root, Agents(['x <!-- elims-delivery: {"class": "transient"} -->']))
     note = (root / "artifacts/afk-delivery/7/stop-note.md").read_text(encoding="utf-8")
-    assert [item["class"] for item in flow.delivery_notes([{"body": note}])] == ["escalated"]
+    assert [item["class"] for item in flow.delivery_notes([{"body": note, "user": {"login": "factory"}}])] == [
+        "escalated"
+    ]
 
 
 # --------------------------------------------------------------------------- accept

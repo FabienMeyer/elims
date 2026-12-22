@@ -67,6 +67,8 @@ from merge_readiness import (  # noqa: E402
     GateRecord,
     authenticated_gate,
     automation_identity,
+    comment_author,
+    comment_pages,
     gate_allowed,
     limitation_decision,
     limitation_decision_problem,
@@ -804,6 +806,8 @@ def delivery_notes(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return the delivery-runner notes found in issue comments, oldest first."""
     notes = []
     for comment in comments:
+        if not comment_author(comment, allow_automation=True):
+            continue
         for match in DELIVERY_MARKER.finditer(str(comment.get("body") or "")):
             try:
                 note = json.loads(match.group(1))
@@ -860,8 +864,7 @@ def retry_decision(notes: list[dict[str, Any]], now: dt.datetime, wait_minutes: 
 
 
 def issue_comments(repo: str, number: int) -> list[dict[str, Any]]:
-    data = gh_json("api", f"repos/{repo}/issues/{number}/comments?per_page=100")
-    return data if isinstance(data, list) else []
+    return comment_pages(gh_json("api", "--paginate", "--slurp", f"repos/{repo}/issues/{number}/comments?per_page=100"))
 
 
 # --------------------------------------------------------------------------- accept
