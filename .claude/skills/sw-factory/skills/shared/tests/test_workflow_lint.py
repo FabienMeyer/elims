@@ -9,7 +9,7 @@ import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[6] / ".github/workflows"
 BASE = "${{ github.event.pull_request.base.sha }}"
-AUTOMATION_NAME = "ELIMS_AUTOMATION_TOKEN"
+CREDENTIALS = ("ELIMS_AUTOMATION_TOKEN", "ELIMS_APP_PRIVATE_KEY", "ELIMS_BOT_TOKEN")
 TRUSTED = {
     "elims-planning": "publish",
     "elims-feature": "publish",
@@ -23,20 +23,20 @@ TRUSTED = {
 # Shell text cannot be proven safe by substring checks. Review changed jobs
 # against the trusted base before accepting a new digest, including env and actions.
 REVIEWED = {
-    "elims-planning": "99a579e144cce99863bc0e4f45e5778eb39c9dabc6f7869ff52d2cb1919b5f1d",
-    "elims-feature": "3575d72965e318c1f6346fd18e5bd80ab2d95d5c474c5f7c9791e14f2fadb292",
-    "elims-label-waves": "d5508aa9338ce1ba07b1b2312061bf7f569afd2792719cd456e9ec11cc7393f5",
+    "elims-planning": "2767a81ff4a9c2d443908d10e2689cf646700b7b9229fab1015ff33858d09d08",
+    "elims-feature": "c308fc5808ed4f86a3fa8f75e6621cc788cbdce53abc5a664d007e08bdeaca83",
+    "elims-label-waves": "182c033a4357b77c7cc051aabd2b5567b6d68ea1e96950e8db2a3e9084898cd8",
     "elims-learn": "a40d65940ad6eec8959b57ee4f11fe0844d0499aff411d8f09f7bb1f474c3596",
     "elims-main-guard": "2b53f27631c041570a5958227bb4715b83c3b611dafdef65a530ce73c54be9de",
-    "elims-merge": "9b0b3d6b3748edfabcda5945b155545998883b6688c1c92be18e236d3fdd9353",
+    "elims-merge": "f72000037fca22b4d023875a83604571cc4f5df5e4ada69842c5c8750e31b413",
     "elims-report": "09f91a5d2276a38c7f2a543996c734de79a908ae8830bdaf284d3d2dfd89b71b",
     "elims-status": "fdf1b57d291f91de47e61fac80bd5993db9f741f0572702a30abdae6689b3fc8",
 }
 DELIVERY = {
-    "publish_ch05": "e8d53231d185ba315eda196f4e817cfe6a769988f34c5c66fd7d5bf22c39ece8",
-    "publish_ch06": "8c76e887e99aaf973083d9ad0f7017cef819a8e5991713baa920a6cbb1b18457",
-    "publish_ch07": "a51b2bcd2d4700d26700f28569b739b306de4fead70d813c9eb47c20a45ff2a2",
-    "publish_ch08": "849553d3a37bfa1d97e514c26c0da24d733d34613ad272488cbf06066ad68ab5",
+    "publish_ch05": "b8daa8c196721d7c0bfd2a96c1dc447874b6a2a0594f887ce0d5337ac064d082",
+    "publish_ch06": "85878f08577f59a41c2a8b62ad014527cd64e301ffb93ea05b7e5ea95d1d1a75",
+    "publish_ch07": "4eaa878bfb6ba3ad666e0b77691fc197758ecb37dfda635b0011d2883096ae50",
+    "publish_ch08": "15042fe8d59d4c45113a12dd9f571dc6c8eabc81419b173a3bcd201d1450a47b",
 }
 
 
@@ -69,6 +69,13 @@ def lint(name: str, job_id: str, job: dict) -> set[str]:
             if inputs.get("path") != "${{ runner.temp }}/handoff":
                 errors.add("artifact in trusted checkout")
             continue
+        if (
+            name in {"elims-delivery", "elims-feature", "elims-planning", "elims-label-waves", "elims-merge"}
+            and step.get("uses") == "actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349"
+        ):
+            if not checkouts or "permission-workflows" in inputs or "owner" in inputs or "repositories" in inputs:
+                errors.add("unsafe installation token")
+            continue
         if action and action not in {"actions/checkout", "astral-sh/setup-uv"}:
             errors.add("unreviewed action")
         script = step.get("run", "")
@@ -97,9 +104,9 @@ def test_inventory() -> None:
     found = set()
     for path in sorted(WORKFLOWS.glob("*.y*ml")):
         workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-        assert AUTOMATION_NAME not in str(workflow.get("env", {})), path
+        assert all(name not in str(workflow.get("env", {})) for name in CREDENTIALS), path
         for key, job in workflow["jobs"].items():
-            if AUTOMATION_NAME in str(job):
+            if any(name in str(job) for name in CREDENTIALS):
                 found.add((path.stem, key))
     assert found == set(TRUSTED.items()) | {("elims-delivery", key) for key in DELIVERY}
 

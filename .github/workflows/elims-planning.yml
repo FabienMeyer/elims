@@ -12,7 +12,7 @@ name: ELIMS planning
 # answer and starts this workflow again (or start it by hand for that PRD); the
 # runner gives every maintainer comment of the issue to the next session.
 #
-# Required secrets: CLAUDE_CODE_OAUTH_TOKEN and ELIMS_AUTOMATION_TOKEN (see
+# Publisher identity and token migration: docs/operations/authentication.md
 # elims-delivery.yml). Optional variables: CLAUDE_CODE_VERSION, ELIMS_AFK_PERMISSION_MODE,
 # ELIMS_AFK_MODEL, and ELIMS_AFK_MODEL_PLANNING (model of the planning sessions).
 
@@ -107,19 +107,43 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [authorize, session]
+    needs: [config, authorize, session]
     if: always() && needs.authorize.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
       PRD: ${{ inputs.prd }}
       SESSION_RESULT: ${{ needs.session.result }}
+      ELIMS_AUTOMATION_MODE: ${{ vars.ELIMS_AUTOMATION_MODE }}
+      ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          persist-credentials: false
+      - name: Mint a repository-scoped installation token
+        if: vars.ELIMS_AUTOMATION_MODE == 'app'
+        id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.ELIMS_APP_ID }}
+          private-key: ${{ secrets.ELIMS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-actions: read
+          permission-issues: write
+          permission-pull-requests: write
+      - name: Verify automation identity and Project access
+        env:
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
+          ELIMS_EXPECTED_LOGIN: ${{ vars.ELIMS_AUTOMATION_LOGIN }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PROJECT_OWNER: ${{ needs.config.outputs.owner }}
+          PROJECT_NUMBER: ${{ needs.config.outputs.project }}
+          ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
+        run: |
+          python3 -I .claude/skills/sw-factory/skills/shared/scripts/automation_identity.py
+          git config --local credential.https://github.com.helper '!gh auth git-credential'
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with: { version: "0.13.7", enable-cache: false }
       - name: Receive untrusted data outside the base checkout
@@ -133,7 +157,7 @@ jobs:
       - name: Validate, publish or record a stop from the pinned base
         id: publish
         env:
-          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
           RECEIVED: ${{ steps.receive.outcome }}
         run: |
           git config user.name "ELIMS delivery runner"

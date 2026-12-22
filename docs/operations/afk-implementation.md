@@ -574,16 +574,10 @@ workflow continues only in the repository that the file names. A fork or a copy
 of this repository does nothing until its own file names it. The scripts read
 the same file, so it is the only place that names the repository and Project.
 
-The workflows need two repository secrets:
+Follow the [automation identity setup](authentication.md#trusted-publication)
+for planning, delivery, feature, label waves and merge. Retain the legacy
+secret for the remaining consumers. Model access is configured separately.
 
-- `ELIMS_AUTOMATION_TOKEN`: a maintainer's personal access token (classic)
-  with the `repo` and `project` scopes. The workflows read and update the
-  Project, and a fine-grained token cannot access a Project that a user
-  account owns. Keep the `workflow` scope disabled and deliver workflow
-  changes through the owner. The `repo` scope reaches every
-  repository of the maintainer, so give the token an expiration and renew the
-  secret before it expires. Events made with this token start the next
-  workflow; events made with the default workflow token do not.
 - `CLAUDE_CODE_OAUTH_TOKEN`: created with `claude setup-token`. `ELIMS planning`,
   `ELIMS delivery`, and `ELIMS feature` use it. Their runs use the owner's Claude
   plan and share its usage limits with interactive sessions, which is why one

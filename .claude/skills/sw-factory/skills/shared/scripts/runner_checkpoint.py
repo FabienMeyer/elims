@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -21,4 +22,6 @@ def open_checkpoint(root: Path, log_dir: Path, leaf: dict[str, Any], base: str) 
             [leaf["plan"], leaf["prd"], leaf["specification"], leaf["architecture"]],
         ),
     }
+    if login := os.environ.get("ELIMS_AUTOMATION_LOGIN"):
+        identity["automation"] = {"mode": os.environ.get("ELIMS_AUTOMATION_MODE", "unknown"), "login": login}
     return RunManifest.open(log_dir, identity)

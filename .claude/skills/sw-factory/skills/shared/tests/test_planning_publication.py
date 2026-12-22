@@ -145,7 +145,7 @@ def test_job_boundary(name):
     trusted = jobs["publish"]
     assert "ELIMS_AUTOMATION_TOKEN" not in str(session)
     assert "CLAUDE_CODE_OAUTH_TOKEN" in str(session)
-    assert "ELIMS_AUTOMATION_TOKEN" in str(trusted)
+    assert "ELIMS_APP_PRIVATE_KEY" in str(trusted) and "ELIMS_BOT_TOKEN" in str(trusted)
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in str(trusted)
     assert "persist-credentials" in str(session)
     assert "always()" in trusted["if"] and "session" in trusted["needs"]
