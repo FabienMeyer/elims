@@ -60,7 +60,7 @@ def load_flow() -> ModuleType:
 
 flow = load_flow()
 
-from merge_readiness import GATE_OFFLINE, strict_gates  # noqa: E402
+from merge_readiness import GATE_OFFLINE, comment_pages, strict_gates  # noqa: E402
 
 
 @dataclass
@@ -179,8 +179,10 @@ def fetch_github(root: Path) -> GitHubState:
     notes = {}
     for issue in issues:
         if issue.get("state") == "OPEN" and statuses.get(str(issue.get("url"))) == "Blocked":
-            comments = gh("api", f"repos/{repo}/issues/{issue['number']}/comments?per_page=100")
-            notes[int(issue["number"])] = flow.delivery_notes(comments or [])
+            comments = gh(
+                "api", "--paginate", "--slurp", f"repos/{repo}/issues/{issue['number']}/comments?per_page=100"
+            )
+            notes[int(issue["number"])] = flow.delivery_notes(comment_pages(comments or []))
     return GitHubState(
         issues={issue["number"]: issue for issue in issues},
         statuses=statuses,

@@ -380,8 +380,20 @@ The agents take the recommended option for reversible delivery decisions and
 record each one in the plan's **Agent decisions** section. A decision that
 changes approved scope or behavior, accepts a new risk, needs a fact outside
 the repository, or lowers a profile opens an issue labelled `elims-planning`.
-Answer it in a comment; the hourly label-wave run starts planning again with
-your answers (or run `gh workflow run elims-planning.yml -f prd=<PRD-ID>`).
+A human listed in `ELIMS_GATE_OWNERS` can answer in an issue comment.
+The hourly label-wave run restarts planning after an authorized answer.
+Only these answers enter the planning prompt. An acknowledgement from
+the configured runner marks earlier answers as consumed for dispatch.
+An unrelated comment cannot restart planning or hide a pending answer.
+
+The retry command and status report accept delivery notes from those
+owners and the exact `ELIMS_AUTOMATION_LOGIN`. Automation may report a
+transient stop or acknowledge a restart. It cannot supply a human answer,
+even if its login appears in the owner list. These checks apply in warning
+mode too. They use the GitHub comment author's login across all pages,
+ignoring case, repository association and names written in the body.
+Set both variables in local shells as well as repository settings. An
+empty owner list authorizes no human answers.
 
 The planning session receives the model credential and a read-only GitHub
 token. It shapes proposed plans and review documents in an isolated worktree.

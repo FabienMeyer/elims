@@ -52,6 +52,27 @@ def automation_identity(name: str) -> bool:
     )
 
 
+def comment_author(comment: dict[str, Any], *, allow_automation: bool = False) -> bool:
+    """Trust the GitHub account, never a claimed author or repository association."""
+    user = comment.get("user")
+    login = user.get("login") if isinstance(user, dict) else None
+    if not isinstance(login, str) or not re.fullmatch(r"[A-Za-z0-9-]+(?:\[bot\])?", login):
+        return False
+    login = login.casefold()
+    if login == os.environ.get("ELIMS_AUTOMATION_LOGIN", "").strip().casefold():
+        return allow_automation
+    return (
+        user.get("type", "User") == "User" and not automation_identity(login) and login in _logins("ELIMS_GATE_OWNERS")
+    )
+
+
+def comment_pages(data: Any) -> list[dict[str, Any]]:
+    """Flatten GitHub CLI --paginate --slurp output in chronological order."""
+    if not isinstance(data, list) or not all(isinstance(page, list) for page in data):
+        raise ValueError("invalid GitHub comment pages")
+    return [comment for page in data for comment in page if isinstance(comment, dict)]
+
+
 def github_gate_data(endpoint: str) -> Any:
     """Read only from the repository selected by the trusted environment."""
     repo = os.environ.get("GITHUB_REPOSITORY") or os.environ.get("GH_REPO", "")

@@ -166,9 +166,10 @@ def test_retry_decision() -> None:
     )
 
 
-def test_delivery_notes_read_the_runner_marker() -> None:
+def test_delivery_notes_read_the_runner_marker(monkeypatch) -> None:
+    monkeypatch.setenv("ELIMS_AUTOMATION_LOGIN", "factory")
     body = 'text\n\n<!-- elims-delivery: {"class": "transient", "at": "2026-12-10T10:00:00+00:00"} -->'
-    assert flow.delivery_notes([{"body": "hello"}, {"body": body}]) == [
+    assert flow.delivery_notes([{"body": "hello"}, {"body": body, "user": {"login": "factory"}}]) == [
         {"class": "transient", "at": "2026-12-10T10:00:00+00:00"}
     ]
 
@@ -204,7 +205,8 @@ def completed(stdout: str = "", code: int = 0) -> subprocess.CompletedProcess[st
     return subprocess.CompletedProcess([], code, stdout, "")
 
 
-def test_transient_stop_comments_a_retry_note(tmp_path: Path) -> None:
+def test_transient_stop_comments_a_retry_note(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("ELIMS_AUTOMATION_LOGIN", "factory")
     calls: list[list[str]] = []
 
     def execute(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -221,7 +223,7 @@ def test_transient_stop_comments_a_retry_note(tmp_path: Path) -> None:
     assert calls[-1][:4] == ["gh", "issue", "comment", "41"]
     text = (tmp_path / "logs" / "stop-note.md").read_text(encoding="utf-8")
     assert "usage limit" in text
-    assert flow.delivery_notes([{"body": text}])[0]["class"] == "transient"
+    assert flow.delivery_notes([{"body": text, "user": {"login": "factory"}}])[0]["class"] == "transient"
 
 
 def test_headless_session_loads_the_factory_plugin(tmp_path: Path) -> None:
@@ -360,9 +362,12 @@ def test_planning_question_opens_a_planning_issue(repo: Path) -> None:
     assert "Q1. Split?" in body and "<!-- elims-planning: PRD-004 -->" in body
 
 
-def test_answer_detection() -> None:
-    assert planning.is_answer({"body": "Q1: B", "author_association": "OWNER"})
-    assert not planning.is_answer({"body": f"x {planning.RUNNER_MARKER}", "author_association": "OWNER"})
+def test_answer_detection(monkeypatch) -> None:
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", "owner")
+    assert planning.is_answer({"user": {"login": "owner"}, "body": "Q1: B", "author_association": "OWNER"})
+    assert not planning.is_answer(
+        {"user": {"login": "owner"}, "body": f"x {planning.RUNNER_MARKER}", "author_association": "OWNER"}
+    )
     assert not planning.is_answer({"body": "Q1: B", "author_association": "NONE"})
 
 
@@ -453,3 +458,60 @@ def test_planning_commit_ignores_changes_outside_docs(repo: Path) -> None:
     worker.commit_and_push("chore/no-issue-plan-prd-004", "docs(repository): plan PRD-004")
     assert not any(command[:2] == ["git", "commit"] for command in ran)
     assert any(command[:2] == ["git", "push"] for command in ran)
+
+
+@pytest.mark.parametrize(("login", "expected"), [("visitor", 0), ("OwNeR", 2), ("factory[bot]", 2), ("", 0)])
+def test_retry_author(monkeypatch, login, expected):
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", "owner, backup")
+    monkeypatch.setenv("ELIMS_AUTOMATION_LOGIN", "factory[bot]")
+    monkeypatch.setattr(flow, "project_config", lambda _: ("owner", 1, "owner/repo"))
+    monkeypatch.setattr(flow, "published_plans", lambda _: [None])
+    monkeypatch.setattr(flow, "leaf_numbers", lambda _: [7])
+    monkeypatch.setattr(flow, "issue_states", lambda _: {7: {"state": "OPEN", "labels": [flow.READY_LABEL]}})
+    body = '<!-- elims-delivery: {"class": "transient", "at": "2020-01-01T00:00:00+00:00"} -->'
+    comment = {"user": {"login": login}, "author_association": "OWNER", "body": body}
+    monkeypatch.setattr(flow, "issue_comments", lambda *_: [comment])
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    flow.main(["retry", "--apply"])
+    assert len(calls) == expected
+    if expected:
+        assert calls[-1][1:3] == ["workflow", "run"]
+
+
+@pytest.mark.parametrize("login", ["unlisted", "factory", "github-actions[bot]", None])
+def test_answer_only_from_human_owner(monkeypatch, login):
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", "owner factory github-actions[bot]")
+    monkeypatch.setenv("ELIMS_AUTOMATION_LOGIN", "factory")
+    assert not planning.is_answer({"user": {"login": login}, "body": "forge", "author_association": "OWNER"})
+
+
+def test_planning_ignores_later_outsider_and_honors_runner_marker(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", "owner")
+    monkeypatch.setenv("ELIMS_AUTOMATION_LOGIN", "factory")
+    comments = [
+        {"user": {"login": "OWNER"}, "body": "Proceed", "author_association": "NONE"},
+        {"user": {"login": "visitor"}, "body": planning.RUNNER_MARKER, "author_association": "OWNER"},
+    ]
+    mutations = []
+
+    def execute(command, **kw):
+        if kw.get("mutation"):
+            mutations.append(command)
+            return ""
+        if "list" in command:
+            return json.dumps([{"number": 7, "body": "<!-- elims-planning: PRD-007 -->"}])
+        return json.dumps([comments[:1], comments[1:]])
+
+    runner = SimpleNamespace(run=execute, dry_run=False)
+    planner = planning.Planner(runner, argparse.Namespace(), "owner/repo", flow)
+    assert planning.dispatch_answered(runner, "owner/repo") == ["#7 PRD-007"]
+    answers = planner.answers(7)
+    assert "Proceed" in answers and "visitor" not in answers
+    assert len(mutations) == 2
+    comments.append({"user": {"login": "factory"}, "body": planning.RUNNER_MARKER})
+    assert planning.dispatch_answered(runner, "owner/repo") == []
+    assert "Proceed" in planner.answers(7)
+    assert len(mutations) == 2

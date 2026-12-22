@@ -19,7 +19,7 @@ When a session needs a human decision, the runner opens or updates one issue
 labelled ``elims-planning`` with the questions and stops. A maintainer answers
 in a comment. The hourly label-wave run calls ``--dispatch-answered``, which
 starts the planning workflow again for every planning issue whose last comment
-is a maintainer's answer; the runner gives every answer to the next session.
+is a gate owner's answer; the runner gives every answer to the next session.
 
 Agents never approve, push, open pull requests, or merge. ``--publish`` is the
 runner's authorization for those steps; without it every remote step is only
@@ -45,6 +45,7 @@ if str(SCRIPTS) not in sys.path:
 
 import redact  # noqa: E402
 from afk_delivery import load_flow  # noqa: E402
+from merge_readiness import comment_author, comment_pages  # noqa: E402
 from runner_gates import ChapterRun  # noqa: E402
 from runner_publication import PublicationRunner, inspect_chapter  # noqa: E402
 
@@ -457,7 +458,7 @@ class Planner:
         return next((i for i in issues if f"<!-- elims-planning: {prd_id} -->" in str(i.get("body"))), None)
 
     def answers(self, number: int) -> str:
-        """Return the maintainers' answers and record that this run took them."""
+        """Return the gate owners' answers and record that this run took them."""
         if self.runner.dry_run:
             return ""
         comments = issue_comments(self.runner, self.repo, number)
@@ -636,21 +637,23 @@ class Planner:
 
 
 def is_answer(comment: dict[str, Any]) -> bool:
-    return RUNNER_MARKER not in str(comment.get("body")) and comment.get("author_association") in {
-        "OWNER",
-        "MEMBER",
-        "COLLABORATOR",
-    }
+    body = comment.get("body")
+    return isinstance(body, str) and bool(body.strip()) and RUNNER_MARKER not in body and comment_author(comment)
 
 
 def issue_comments(runner: PublicationRunner, repo: str, number: int) -> list[dict[str, Any]]:
-    output = runner.run(["gh", "api", f"repos/{repo}/issues/{number}/comments?per_page=100"])
-    data = json.loads(output or "[]")
-    return data if isinstance(data, list) else []
+    output = runner.run(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/issues/{number}/comments?per_page=100"])
+    # An outsider cannot suppress an answer by posting last. Only a trusted
+    # acknowledgement can mark the latest answer as already consumed.
+    return [
+        c
+        for c in comment_pages(json.loads(output or "[]"))
+        if is_answer(c) or (RUNNER_MARKER in str(c.get("body")) and comment_author(c, allow_automation=True))
+    ]
 
 
 def dispatch_answered(runner: PublicationRunner, repo: str) -> list[str]:
-    """Start the planning workflow for each planning issue whose last comment is a maintainer's answer."""
+    """Start the planning workflow for each planning issue whose last comment is a gate owner's answer."""
     listing = ["gh", "issue", "list", "--repo", repo, "--label", PLANNING_LABEL, "--state", "open"]
     issues = json.loads(runner.run([*listing, "--json", "number,body", "--limit", "50"]) or "[]")
     started = []
