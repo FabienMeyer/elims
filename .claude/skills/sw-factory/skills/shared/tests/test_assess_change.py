@@ -75,3 +75,40 @@ def test_cli_blocks_unattributed_reduction(capsys: pytest.CaptureFixture[str]) -
     result = assessment.main(["--factor", "migration", "--profile", "standard"])
     assert result == 2
     assert "blocked:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("path", "factor", "profile"),
+    [
+        ("backend/alembic/versions/a.py", "migration", "critical"),
+        ("backend/app/alembic/env.py", "migration", "critical"),
+        (".claude/skills/a", "infrastructure", "critical"),
+        (".github/workflows/a.yml", "infrastructure", "critical"),
+        ("ruff.toml", "infrastructure", "critical"),
+        ("frontend/src/view.ts", "user-interface", "significant"),
+        ("backend/app/security.py", "security", "critical"),
+        ("backend/app/authentication/login.py", "security", "critical"),
+        ("backend/app/authorization.py", "security", "critical"),
+    ],
+)
+def test_path_floor(path, factor, profile):
+    result = assessment.assess_change(["documentation-only"], selected_profile="trivial", changed_paths=[path])
+    assert set(result.factors) == {"documentation-only", factor}
+    assert result.selected_profile == profile
+    assert result.evidence["human_acceptance"]
+
+
+def test_path_union_and_no_reduction():
+    result = assessment.assess_change(
+        ["security"], selected_profile="critical", changed_paths=["frontend/a", "frontend/a", "backend/alembic/x"]
+    )
+    assert result.factors == ("migration", "security", "user-interface")
+    assert result.selected_profile == "critical"
+    assert result.evidence["migration_validation"] and result.evidence["browser_validation"]
+
+
+def test_similar_paths_do_not_match():
+    result = assessment.assess_change(
+        ["documentation-only"], changed_paths=["frontend-old/a", "backend/app/authors.py", "docs/frontend/x"]
+    )
+    assert result.selected_profile == "trivial"

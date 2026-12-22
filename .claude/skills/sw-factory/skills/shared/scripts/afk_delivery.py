@@ -100,6 +100,7 @@ from workflow_policy import (  # noqa: E402
     PROTECTED_ROOTS,
     SESSION_PROFILES,
     delivery_chapters,
+    effective_policy,
     human_acceptance_required,
     risk_policy,
 )
@@ -420,6 +421,12 @@ def check_session(runner: Runner, leaf: dict[str, Any], key: str, reference: str
         protected_roots=PROTECTED_ROOTS,
         project_only="pyproject.toml" in paths and project_metadata_only(runner.root, reference),
     )
+    stale = False
+    if not denied:
+        previous = leaf["workflow_profile"], sorted(leaf.get("change_factors", []))
+        effective = effective_policy(leaf["workflow_profile"], leaf.get("change_factors", []), paths)
+        stale = key != "ch05" and effective != previous
+        leaf["workflow_profile"], leaf["change_factors"] = effective
     elapsed = time.monotonic() - started
     runner.manifest.append(
         "session-scope",
@@ -437,9 +444,18 @@ def check_session(runner: Runner, leaf: dict[str, Any], key: str, reference: str
     if denied:
         reason = "review-invalid" if profile == "reviewer" else "write-scope-blocked"
         return reason + ": " + json.dumps(denied)
+    if stale:
+        return "verification-blocked: changed factors require fresh Chapter 6 evidence"
     if elapsed > 120:
         return "write-scope-blocked: post-session check exceeded 120 seconds"
     return None
+
+
+def update_policy(runner: Runner, leaf: dict[str, Any], base: str) -> None:
+    paths = runner.run(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"]).split("\0")
+    leaf["workflow_profile"], leaf["change_factors"] = effective_policy(
+        leaf["workflow_profile"], leaf.get("change_factors", []), paths
+    )
 
 
 def deliver_chapters(
@@ -452,6 +468,8 @@ def deliver_chapters(
     base = runner.run(["git", "merge-base", "HEAD", args.base]).strip() or args.base
     head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
     runner.manifest = open_checkpoint(runner.root, runner.log_dir, leaf, base)
+    if not runner.dry_run:
+        update_policy(runner, leaf, base)
     single = getattr(args, "role", None) == "publish"
     if single and args.chapter != "ch05":
         # The preceding trusted job, never the session, supplies the exact published commit.
@@ -528,7 +546,7 @@ def deliver_chapters(
     labels = {f"risk:{leaf['risk']}"}
     factors = leaf.get("change_factors", [])
     mode = str(leaf.get("delivery_mode") or "leaf")
-    plan = delivery_chapters(labels, leaf["workflow_profile"], factors, mode)
+    plan = list(delivery_chapters(labels, leaf["workflow_profile"], factors, mode))
     for key in plan:
         if key in completed:
             runner.log.append(f"resumed: {key} already completed")
@@ -580,6 +598,12 @@ def deliver_chapters(
         if not (resumed or runner.dry_run):
             scope_error = check_session(runner, leaf, key, phase_start_head)
             if not scope_error:
+                factors = leaf.get("change_factors", [])
+                if key == "ch05":
+                    plan[:] = delivery_chapters(labels, leaf["workflow_profile"], factors, mode)
+                    runner.manifest.append(
+                        "effective-policy", {"profile": leaf["workflow_profile"], "factors": factors}
+                    )
                 record_observations(runner, leaf, key)
         if scope_error:
             verdict = scope_error
@@ -807,6 +831,7 @@ def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work
     key = args.chapter
     head = split_checkout(args, runner, leaf)
     base = runner.run(["git", "merge-base", "HEAD", args.base]).strip()
+    update_policy(runner, leaf, base)
     directory = runner.root / EVIDENCE_DIRECTORY
     stem = f"ISSUE-{leaf['issue']}"
     leaf["verification_receipt"] = str(directory / f"{stem}-ch06.json")

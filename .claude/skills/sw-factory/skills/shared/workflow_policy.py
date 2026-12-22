@@ -311,3 +311,52 @@ PROTECTED_FILES = frozenset(
     }
 )
 SESSION_PROFILES = {"ch05": "implementer", "ch06": "verification", "ch07": "documentation", "ch08": "reviewer"}
+
+
+# Module names are exact path components, never substring matches.
+SECURITY_MODULES = frozenset(
+    {"auth", "authn", "authz", "authentication", "authorization", "security", "permissions", "access_control"}
+)
+CHECKER_CONFIGS = frozenset(
+    {
+        "pyproject.toml",
+        "pytest.ini",
+        ".coveragerc",
+        "ruff.toml",
+        ".ruff.toml",
+        "tox.ini",
+        "conftest.py",
+        ".pre-commit-config.yaml",
+        "mypy.ini",
+        "eslint.config.js",
+        "eslint.config.mjs",
+        "vitest.config.ts",
+        "playwright.config.ts",
+        "mkdocs.yml",
+    }
+)
+
+
+def derived_factors(paths: list[str] | tuple[str, ...]) -> set[str]:
+    """Classify repository-relative paths, including both endpoints of a rename."""
+    factors = set()
+    for path in paths:
+        parts = path.casefold().split("/")
+        if path.startswith(("backend/alembic/", "backend/app/alembic/")):
+            factors.add("migration")
+        if parts[0] in {".claude", ".github"} or parts[-1] in CHECKER_CONFIGS:
+            factors.add("infrastructure")
+        if parts[0] == "frontend":
+            factors.add("user-interface")
+        if parts[0] in {"backend", "frontend"} and any(part.split(".")[0] in SECURITY_MODULES for part in parts[1:]):
+            factors.add("security")
+    return factors
+
+
+def effective_policy(profile: str, declared: list[str], paths: list[str]) -> tuple[str, list[str]]:
+    """Preserve the declared floor and strengthen it with the complete candidate diff."""
+    factors = sorted(set(declared) | derived_factors(paths))
+    selected = profile if profile in PROFILE_ORDER else "critical"
+    if factors:
+        selected = min(selected, recommend_profile(factors), key=PROFILE_ORDER.index)
+    return selected, factors

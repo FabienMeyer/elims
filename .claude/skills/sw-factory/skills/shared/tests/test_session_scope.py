@@ -109,3 +109,33 @@ def test_manifest_and_verdict(monkeypatch):
 def test_coverage_is_protected():
     assert scope_violations("implementer", ["pyproject.toml"], ["pyproject.toml"], False, False)
     assert not scope_violations("implementer", ["pyproject.toml"], ["pyproject.toml"], False, False, project_only=True)
+
+
+def test_migration_strengthens_delivery_and_feature(monkeypatch):
+    from types import SimpleNamespace
+
+    import afk_delivery as delivery
+    from workflow_policy import delivery_chapters, feature_acceptance_required
+
+    paths = ["backend/app/alembic/versions/new.py"]
+    monkeypatch.setattr(delivery, "session_changes", lambda *_: paths)
+    runner = SimpleNamespace(root=None, manifest=SimpleNamespace(append=lambda *_: None))
+    leaf = {"issue": 7, "change_factors": ["documentation-only"], "workflow_profile": "trivial", "ownership": paths}
+    assert delivery.check_session(runner, leaf, "ch05", "base") is None
+    assert leaf["workflow_profile"] == "critical"
+    assert leaf["change_factors"] == ["documentation-only", "migration"]
+    assert "ch08" in delivery_chapters({"risk:low"}, leaf["workflow_profile"], leaf["change_factors"])
+    assert feature_acceptance_required(
+        "trivial", [], [({"risk:low"}, leaf["workflow_profile"], leaf["change_factors"])]
+    )
+
+
+def test_late_frontend_change_cannot_reuse_trivial_evidence(monkeypatch):
+    from types import SimpleNamespace
+
+    import afk_delivery as delivery
+
+    monkeypatch.setattr(delivery, "session_changes", lambda *_: ["frontend/README.md"])
+    runner = SimpleNamespace(root=None, manifest=SimpleNamespace(append=lambda *_: None))
+    leaf = {"issue": 7, "change_factors": ["documentation-only"], "workflow_profile": "trivial"}
+    assert "fresh Chapter 6" in delivery.check_session(runner, leaf, "ch07", "base")

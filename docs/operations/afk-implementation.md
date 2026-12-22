@@ -709,3 +709,32 @@ The check includes committed, staged, working-tree and non-ignored new
 files. It blocks above 120 seconds. This interval excludes model time,
 artifact transfer and publication. Measure it again on the hosted runner
 before enabling unattended delivery.
+
+## Risk from candidate paths
+
+The effective factors are the union of the plan, issue and changed paths.
+The strictest declared or recommended profile wins. The risk label remains
+an independent acceptance constraint. Derivation never grants permission
+to edit a protected file.
+
+| Repository-relative change | Added factor | Minimum profile |
+| --- | --- | --- |
+| `backend/alembic/**` or `backend/app/alembic/**` | migration | critical |
+| `.claude/**`, `.github/**` or a checker configuration | infrastructure | critical |
+| `frontend/**` | user-interface | significant |
+| Authentication, authorization or security modules in backend or frontend | security | critical |
+
+See SECURITY_MODULES and CHECKER_CONFIGS in workflow_policy.py for the
+exact names. Matching uses whole module names. A frontend authentication
+change adds both factors. Path classification conservatively counts all
+pyproject.toml edits, including metadata, when choosing evidence. The
+protected-write rule separately distinguishes project-only edits.
+
+Pass each path to assess_change.py with a repeated `--changed-path`.
+Include deleted paths and both rename endpoints. The trusted runner
+recomputes the policy from Git, records the Chapter 5 decision in the
+manifest and checks the effective profile against subsequent evidence.
+If documentation introduces a new factor, move the change into the
+implementation and rerun verification. A migration keeps human acceptance
+even on a trivial low-risk leaf. In feature mode the runner also checks
+the full integration diff before deciding on feature acceptance.
