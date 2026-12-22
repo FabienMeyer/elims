@@ -83,6 +83,7 @@ def leaf() -> dict[str, object]:
     return {
         "issue": 7,
         "local_id": "ISSUE-007",
+        "ownership": ["sample.py"],
         "url": "https://github.com/o/r/issues/7",
         "title": "[backend] Add a sample",
         "state": "OPEN",
@@ -391,7 +392,8 @@ def test_an_agent_cannot_write_the_decision(origin: Path, tmp_path: Path, chapte
     agents.during = forge
     before = git(origin, "rev-parse", BRANCH)
     outcome, _ = run(clone(origin, tmp_path / "first", BRANCH), agents)
-    assert outcome == f"{chapter}: limitation-decision-written-by-agent"
+    assert outcome.startswith(f"{chapter}: write-scope-blocked")
+    assert "ISSUE-7-limitations.json" in outcome
     assert git(origin, "rev-parse", BRANCH) == before
 
 
@@ -470,3 +472,20 @@ def test_flow_cli_plans_by_default(
     monkeypatch.setattr(flow, "project_config", lambda _: CONFIG)
     assert flow.main(["--root", str(owner), "accept-limitations", "--issue", "7"]) == 2
     assert LIMITATION in capsys.readouterr().out
+
+
+def test_chapter_five_cannot_publish_guard_changes(origin, tmp_path):
+    agents = Agents([])
+    guard = ".claude/hooks/guard_gated_mutations.py"
+
+    def edit(_chapter, cwd):
+        target = cwd / guard
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("# modified")
+
+    agents.during = edit
+    before = git(origin, "rev-parse", BRANCH)
+    outcome, _ = run(clone(origin, tmp_path / "first", BRANCH), agents)
+    assert outcome.startswith("ch05: write-scope-blocked") and guard in outcome
+    assert agents.chapters == ["ch05"]
+    assert git(origin, "rev-parse", BRANCH) == before

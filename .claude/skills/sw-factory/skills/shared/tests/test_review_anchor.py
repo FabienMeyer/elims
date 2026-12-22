@@ -142,3 +142,14 @@ def test_unknown_base_is_rejected(repo: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(sys, "argv", ["review_anchor.py", "--base", "no-such-revision"])
     with pytest.raises(SystemExit):
         main()
+
+
+def test_read_only_review_checks_excluded_evidence(repo, monkeypatch):
+    start = git(repo, "rev-parse", "HEAD")
+    monkeypatch.setattr(sys, "argv", ["review_anchor.py", "--base", start, "--review-start", start])
+    assert main() == 0
+    evidence = repo / "docs/product/traceability/review.md"
+    evidence.parent.mkdir(parents=True, exist_ok=True)
+    evidence.write_text("edited")
+    with pytest.raises(SystemExit, match=r"review-invalid: .*review\.md"):
+        main()

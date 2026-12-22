@@ -40,6 +40,7 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
         pytest.fail("Redaction must not launch a process or contact the network")
 
     monkeypatch.setattr(subprocess, "Popen", forbidden)
+    monkeypatch.setattr(afk, "session_changes", lambda *_: [])
     monkeypatch.setattr(socket, "getaddrinfo", forbidden)
     monkeypatch.setattr(socket.socket, "connect", forbidden)
     monkeypatch.setenv("GH_TOKEN", OPAQUE)

@@ -669,3 +669,43 @@ effort, models, AI calls, attempts, and correction rounds of each chapter. See
 [Factory optimization](factory-optimization.md) for the fields, the check
 runner, delegation, and the benchmark. Use these values, not the requested
 chapter model, to decide a model or effort change.
+
+## Post-session write checks
+
+The trusted publisher checks the candidate before committing observations
+or advancing the chapter. It reads the leaf's Parallel ownership row from
+the trusted plan, preserving case and directory boundaries. Missing or
+ambiguous rows grant no ownership. The implementer can also write tests.
+The verification runner can write its assigned Chapter 6 receipt. The
+documentation writer can change docs and README.md files. Chapter 8 is
+read-only. An analyst is limited to product, specification and decision
+documents. Security and system validation use their assigned receipt,
+and electronics may also write under hardware.
+
+The protected roots and filenames live in workflow_policy.py. They cover
+factory controls, workflows, hooks and checker configuration. A change
+limited to the root pyproject.toml project table still needs ordinary
+write access. Changes to coverage settings require the protected grant.
+
+Only an explicit infrastructure factor in the matching plan section and
+an authenticated owner approval of that revision lift the protected-path
+restriction. A derived factor, an edited issue or warning mode grants
+nothing. Ownership and the separate handoff restrictions still apply.
+The factor retains human acceptance, at the feature gate in feature mode.
+A blocked verdict names the rejected files. Correct the scope or obtain
+approval for a revised plan before starting a fresh run.
+
+For an independent review, start with a clean isolated checkout. Save its
+commit outside the session and run the trusted review_anchor.py with
+`--base <base> --review-start <saved-commit>` at the end. Reject the
+review on failure. The comparison includes traceability files normally
+excluded from content anchors. A chapter diff alone cannot attribute an
+edit to a nested reviewer sharing the writer's worktree.
+
+The session-scope manifest event records the reference commit, changed
+path count, denied paths, profile and elapsed seconds from the start of
+Git comparison through the policy decision. Both sides of a rename count.
+The check includes committed, staged, working-tree and non-ignored new
+files. It blocks above 120 seconds. This interval excludes model time,
+artifact transfer and publication. Measure it again on the hosted runner
+before enabling unattended delivery.

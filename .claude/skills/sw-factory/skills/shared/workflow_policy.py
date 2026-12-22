@@ -287,3 +287,27 @@ def feature_acceptance_required(
     if evidence_contract(package_profile, selected).human_acceptance or selected & HUMAN_ACCEPTANCE_FACTORS:
         return True
     return any(human_acceptance_required(labels, profile, factors) for labels, profile, factors in leaves)
+
+
+# A profile grant and the protected-path exception are independent requirements.
+PROTECTED_ROOTS = (".claude", ".github", ".githooks", "scripts", "tools", ".gitlab")
+PROTECTED_FILES = frozenset(
+    {
+        ".mcp.json",
+        ".pre-commit-config.yaml",
+        ".coveragerc",
+        "pytest.ini",
+        "ruff.toml",
+        ".ruff.toml",
+        "tox.ini",
+        "Makefile",
+        "CLAUDE.md",
+        "AGENTS.md",
+        "conftest.py",
+        "workflow_policy.py",
+        "guard_gated_mutations.py",
+        ".gitattributes",
+        ".gitmodules",
+    }
+)
+SESSION_PROFILES = {"ch05": "implementer", "ch06": "verification", "ch07": "documentation", "ch08": "reviewer"}
