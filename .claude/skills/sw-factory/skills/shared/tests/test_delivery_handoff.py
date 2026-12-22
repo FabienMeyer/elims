@@ -1,0 +1,214 @@
+"""Offline Git fixtures for the delivery job boundary."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SHARED = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(SHARED / "scripts"), str(SHARED)]
+
+
+def git(root, *args):
+    return subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.strip()
+
+
+@pytest.fixture
+def pair(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    git(source, "init", "-q", "-b", "main")
+    git(source, "config", "user.name", "Fixture")
+    git(source, "config", "user.email", "fixture@example.invalid")
+    (source / "sample").write_text("before\n")
+    git(source, "add", ".")
+    git(source, "commit", "-qm", "base")
+    base = git(source, "rev-parse", "HEAD")
+    trusted = tmp_path / "trusted"
+    git(tmp_path, "clone", "-q", str(source), str(trusted))
+    (source / "sample").write_text("after\n")
+    (source / "receipt.json").write_text('{"result":"ok"}')
+    return source, trusted, tmp_path / "artifact", base
+
+
+def send(pair):
+    from runner_session import export_chapter
+
+    source, _, target, base = pair
+    export_chapter(
+        source,
+        target,
+        base,
+        42,
+        "ch05",
+        "implementation-complete",
+        '{"message":"ghp_fakeSecret123"}\n',
+        "VERDICT: implementation-complete\n",
+    )
+
+
+def receive(pair):
+    from runner_publication import inspect_chapter
+
+    _, trusted, target, base = pair
+    return inspect_chapter(trusted, target, base, 42, "ch05")
+
+
+def test_round_trip_preserves_trusted_checkout(pair):
+    source, trusted, _, base = pair
+    send(pair)
+    result = receive(pair)
+    assert result.verdict == "implementation-complete"
+    assert b"after" in result.patch and b"receipt.json" in result.patch
+    assert "fakeSecret" not in result.stream
+    assert git(trusted, "rev-parse", "HEAD") == base
+    assert git(trusted, "status", "--porcelain") == ""
+    assert git(source, "diff", "--cached", "--name-only") == ""
+    assert not (trusted / "receipt.json").exists()
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("issue", 43),
+        ("chapter", "ch06"),
+        ("base", "0" * 40),
+        ("head", "0" * 40),
+        ("verdict", "unknown"),
+        ("version", True),
+    ],
+)
+def test_wrong_identity(pair, field, value):
+    send(pair)
+    outcome = pair[2] / "outcome.json"
+    data = json.loads(outcome.read_text())
+    data[field] = value
+    outcome.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        receive(pair)
+
+
+@pytest.mark.parametrize("name", ["candidate.bundle", "session.jsonl", "report.md", "extra"])
+def test_artifact_change(pair, name):
+    send(pair)
+    path = pair[2] / name
+    with path.open("ab") as handle:
+        handle.write(b"altered")
+    with pytest.raises(ValueError):
+        receive(pair)
+
+
+def test_link_is_not_an_artifact(pair):
+    send(pair)
+    report = pair[2] / "report.md"
+    copy = report.rename(pair[2].parent / "outside")
+    report.symlink_to(copy)
+    with pytest.raises(ValueError):
+        receive(pair)
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("config", "ghp_fixtureKey"),
+        ("config", "fixture-private-value"),
+        (".github/workflows/test.yml", "name: forbidden"),
+        ("link", None),
+    ],
+)
+def test_unsafe_candidate_never_released(pair, monkeypatch, name, value):
+    monkeypatch.setenv("FAKE_API_KEY", "fixture-private-value")
+    path = pair[0] / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if value is None:
+        path.symlink_to("../outside")
+    else:
+        path.write_text(value)
+    with pytest.raises(ValueError):
+        send(pair)
+    assert not pair[2].exists()
+
+
+def test_second_scan_uses_publishers_own_values(pair, monkeypatch):
+    (pair[0] / "sample").write_text("fixture-private-value")
+    send(pair)
+    monkeypatch.setenv("FAKE_API_KEY", "fixture-private-value")
+    with pytest.raises(ValueError):
+        receive(pair)
+
+
+def test_no_intermediate_history_in_bundle(pair):
+    source, _, _, _ = pair
+    git(source, "add", ".")
+    git(source, "commit", "-qm", "ghp_notForPublication")
+    send(pair)
+    result = receive(pair)
+    assert b"ghp_notForPublication" not in result.patch
+
+
+def test_encoded_secret_in_receipt(pair):
+    (pair[0] / "receipt.json").write_text(r'{"key":"gh\u0070_fixtureKey"}')
+    with pytest.raises(ValueError):
+        send(pair)
+    assert not pair[2].exists()
+
+
+def test_duplicate_record_fields(pair):
+    send(pair)
+    path = pair[2] / "outcome.json"
+    path.write_text('{"issue":99,' + path.read_text()[1:])
+    with pytest.raises(ValueError):
+        receive(pair)
+
+
+def test_valid_digest_cannot_override_report(pair):
+    import hashlib
+
+    send(pair)
+    report = pair[2] / "report.md"
+    report.write_text("VERDICT: implementation-blocked")
+    path = pair[2] / "outcome.json"
+    data = json.loads(path.read_text())
+    data["sha256"]["report.md"] = hashlib.sha256(report.read_bytes()).hexdigest()
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        receive(pair)
+
+
+def test_publish_step_does_not_load_session_client(pair, monkeypatch):
+    send(pair)
+    monkeypatch.setitem(sys.modules, "runner_session", None)
+    monkeypatch.setitem(sys.modules, "session_stream", None)
+    assert receive(pair).verdict == "implementation-complete"
+
+
+def test_candidate_applies_to_separate_worktree(pair, tmp_path):
+    send(pair)
+    result = receive(pair)
+    candidate = tmp_path / "candidate"
+    git(pair[1], "worktree", "add", "-q", "--detach", str(candidate), pair[3])
+    subprocess.run(["git", "apply", "--index", "-"], cwd=candidate, input=result.patch, check=True)  # noqa: S607
+    assert (candidate / "sample").read_text() == "after\n"
+    assert json.loads((candidate / "receipt.json").read_text()) == {"result": "ok"}
+    assert (pair[1] / "sample").read_text() == "before\n"
+
+
+@pytest.mark.parametrize("verdict", ["session-transient", "session-error", "session-max-turns"])
+def test_session_failure_never_transfers_candidate(pair, verdict):
+    from runner_session import export_chapter
+
+    source, _, artifact, base = pair
+    export_chapter(source, artifact, base, 42, "ch05", verdict, "ghp_fakeSecret", "")
+    assert not (artifact / "candidate.bundle").exists()
+    result = receive(pair)
+    assert result.verdict == verdict
+    assert result.patch == b""
+    assert "fakeSecret" not in result.stream

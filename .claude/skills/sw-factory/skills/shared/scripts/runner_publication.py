@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +17,7 @@ from typing import Any, Protocol
 
 import redact
 from run_manifest import RunManifest
+from runner_gates import CHAPTERS, parse_verdict
 
 SCRIPTS = Path(__file__).resolve().parent
 SKILLS = SCRIPTS.parents[1]
@@ -169,3 +173,156 @@ class PublicationRunner:
             body.write_text(redact.text("\n".join(lines) + "\n"), encoding="utf-8")
         comment = ["gh", "issue", "comment", str(leaf["issue"]), "--repo", repo, "--body-file", str(body)]
         self.run(comment, mutation=True, check=False)
+
+
+# The artifact may be produced by untrusted code. Its checksums detect corruption,
+# not authorization. Expected identity must come from the trusted job.
+PAYLOAD = ("candidate.bundle", "session.jsonl", "report.md")
+SESSION_STOPS = ("session-error", "session-transient", "session-max-turns")
+MAX_HANDOFF = 32 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class ChapterOutput:
+    verdict: str
+    stream: str
+    report: str
+    patch: bytes
+
+
+def handoff_git(root: Path, *args: str, extra: dict[str, str] | None = None) -> bytes:
+    """Use a local Git process with no inherited credentials or user configuration."""
+    env = {
+        "PATH": os.environ["PATH"],
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/nonexistent/gitconfig",
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_ALLOW_PROTOCOL": "",
+        "GIT_TERMINAL_PROMPT": "0",
+        **(extra or {}),
+    }
+    result = subprocess.run(  # noqa: S603
+        ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args],  # noqa: S607
+        cwd=root,
+        env=env,
+        capture_output=True,
+        timeout=90,
+        check=False,
+    )
+    if result.returncode:
+        raise ValueError(f"delivery handoff Git operation failed: {args[0]}")
+    return result.stdout
+
+
+def quarantine(root: Path, directory: Path) -> dict[str, str]:
+    objects = handoff_git(root, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+    handoff_git(directory, "init", "--bare", "-q")
+    return {"GIT_ALTERNATE_OBJECT_DIRECTORIES": os.fsdecode(objects.rstrip(b"\n"))}
+
+
+def _safe_text(raw: bytes) -> str:
+    value = raw.decode("utf-8")
+    secrets = redact.known_values()
+    if "\0" in value or redact.text(value, secrets) != value or redact._mask_escaped_json(value, secrets) != value:
+        raise ValueError("unsafe delivery content")
+    return value
+
+
+def _candidate_patch(repo: Path, env: dict[str, str], base: str, head: str) -> bytes:
+    def git(*args: str) -> bytes:
+        return handoff_git(repo, *args, extra=env)
+
+    if git("rev-list", "--parents", "-1", head).strip() != f"{head} {base}".encode():
+        raise ValueError("unexpected candidate ancestry")
+    _safe_text(git("cat-file", "commit", head))
+    diff = git("diff-tree", "--no-commit-id", "-r", "--raw", "--no-renames", "-z", base, head)
+    records = diff.split(b"\0")[:-1]
+    size = 0
+    for metadata, path in zip(records[::2], records[1::2], strict=True):
+        name = _safe_text(path)
+        parts = name.casefold().split("/")
+        if any(part in {"", ".", "..", ".git"} for part in parts) or "\\" in name or not name.isprintable():
+            raise ValueError("invalid candidate path")
+        if (
+            parts[0] == ".github"
+            or parts[-1] in {".gitmodules", ".gitattributes", ".mcp.json"}
+            or name.endswith("-limitations.json")
+        ):
+            raise ValueError("protected delivery path")
+        old, new, _, blob, _ = metadata.split()
+        for mode in (old[1:], new):
+            if mode not in {b"000000", b"100644", b"100755"}:
+                raise ValueError("unsupported file mode")
+        if new != b"000000":
+            oid = blob.decode("ascii")
+            size += int(git("cat-file", "-s", oid))
+            if size > MAX_HANDOFF:
+                raise ValueError("candidate too large")
+            _safe_text(git("cat-file", "blob", oid))
+    return git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", base, head)
+
+
+def inspect_chapter(root: Path, artifact: Path, base: str, issue: int, chapter: str) -> ChapterOutput:
+    """Read only the declared files. Never check out, import or execute the candidate."""
+    if not artifact.is_dir() or artifact.is_symlink():
+        raise ValueError("missing or unsafe delivery directory")
+    files = {p.name for p in artifact.iterdir()}
+    if files == {"stop.json"}:
+        stop = artifact / "stop.json"
+        if stop.is_symlink() or not stop.is_file() or stop.stat().st_size > 256:
+            raise ValueError("invalid stop marker")
+        raw = _safe_text(stop.read_bytes())
+        for reason in SESSION_STOPS:
+            if raw == json.dumps([issue, chapter, base, reason]):
+                return ChapterOutput(reason, "", "", b"")
+        raise ValueError("unrecognized stop marker")
+    if files != {*PAYLOAD, "outcome.json"}:
+        raise ValueError("unexpected delivery files")
+    content = {}
+    for name in (*PAYLOAD, "outcome.json"):
+        path = artifact / name
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_HANDOFF:
+            raise ValueError("invalid delivery file")
+        content[name] = path.read_bytes()
+
+    def unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("duplicate delivery field")
+        return fields
+
+    record = json.loads(_safe_text(content["outcome.json"]), object_pairs_hook=unique_fields)
+    if not isinstance(record, dict):
+        raise ValueError("invalid outcome")
+    head = record.get("head")
+    verdict = record.get("verdict")
+    if not all(isinstance(oid, str) and re.fullmatch("[0-9a-f]{40}", oid) for oid in (base, head)):
+        raise ValueError("invalid commit ID")
+    expected = {
+        "version": 1,
+        "base": base,
+        "head": head,
+        "issue": issue,
+        "chapter": chapter,
+        "verdict": verdict,
+        "sha256": {name: hashlib.sha256(content[name]).hexdigest() for name in PAYLOAD},
+    }
+    if record != expected or type(record["version"]) is not int or type(record["issue"]) is not int:
+        raise ValueError("delivery identity or digest mismatch")
+    stream = _safe_text(content["session.jsonl"])
+    report = _safe_text(content["report.md"])
+    if chapter not in CHAPTERS or verdict not in CHAPTERS[chapter].verdicts:
+        raise ValueError("unknown chapter outcome")
+    if parse_verdict(report, CHAPTERS[chapter]) != verdict:
+        raise ValueError("inconsistent chapter report")
+    with tempfile.TemporaryDirectory() as work:
+        repo = Path(work)
+        env = quarantine(root, repo)
+        bundle = repo / "candidate.bundle"
+        bundle.write_bytes(content["candidate.bundle"])
+        refs = handoff_git(repo, "bundle", "list-heads", str(bundle), extra=env)
+        if refs != f"{head} refs/heads/candidate\n".encode():
+            raise ValueError("unexpected candidate reference")
+        handoff_git(repo, "-c", "transfer.fsckObjects=true", "bundle", "unbundle", str(bundle), extra=env)
+        patch = _candidate_patch(repo, env, base, head)
+    return ChapterOutput(verdict, stream, report, patch)

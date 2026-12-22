@@ -179,7 +179,7 @@ uv run python .claude/skills/sw-factory/skills/shared/scripts/afk_delivery.py --
 | --- | --- |
 | `--publish` | The runner commits, pushes, opens the draft pull request, marks it ready, and moves Project status between chapters. Without it, work stays local and the runner prints the planned operations. |
 | `--dry-run` | Print every step. Run neither Claude Code nor Git. |
-| `--in-place` | Use the current checkout instead of a worktree (CI). |
+| `--in-place` | Use the current checkout instead of a worktree for a local run. |
 | `--max-turns` | Maximum Claude Code turns for each chapter (default `200`). |
 | `--permission-mode` | Claude Code permission mode (default `auto`, or `ELIMS_AFK_PERMISSION_MODE`). |
 
@@ -221,7 +221,47 @@ The scripts under `skills/shared/scripts/` in the factory plugin separate four r
 
 Delivery coordinates the four modules. Planning and feature runs share the chapter definition and session runner.
 A trusted publisher can import `PublicationRunner` directly without loading the session client.
-This split leaves the existing job permissions and execution order unchanged.
+
+### Delivery jobs and handoff
+
+The hosted workflow requires a maintainer and a run on `main`. Each chapter has a
+session job and a publication job. Only the trusted job supplies the commit ID and
+the name of the next chapter. The feature path and approved waivers stop after
+Chapter 7. Other leaves proceed to the Chapter 8 human gate.
+
+1. The session checks out the event commit with credential persistence disabled.
+   The client uses the plugin from that base and works in a separate worktree.
+   It has the model credential and read-only access to contents, issues and pull
+   requests. It has no automation token.
+2. The producer builds a single-parent Git bundle from the final tree, including
+   receipts. The upload contains `candidate.bundle`, `outcome.json`, `report.md`
+   and `session.jsonl`. The directory is released only after a local scan.
+   The artifact name includes the run, attempt and chapter. Retention is seven days.
+3. Publication downloads the artifact outside the pinned checkout. It verifies the
+   expected issue, chapter, parent, reference, file list, digests and report.
+   It scans changed text and the reports again. Digests detect corruption. The
+   trusted job resolves the leaf and its policy independently from the base.
+4. The publisher inspects Git objects in a temporary bare repository and applies the
+   resulting diff to a separate worktree. It runs the base receipt assessors and
+   audit before pushing that chapter. Its GitHub credential is confined to the
+   trusted job. A new chapter must start from the preceding published head.
+
+The transport rejects links, non-UTF-8 or NUL-containing changes, changes to
+`.github/`, Git attributes, submodule configuration, MCP configuration and human
+limitation decisions. The current bound is 32 MiB per artifact file and 32 MiB
+for the combined changed blobs. Route unsupported changes through owner review.
+
+A failed job or missing download still schedules the publisher after authorization.
+It requests `Blocked` and attempts a leaf note even if the Project update fails.
+A classified client failure carries only `stop.json`. For a saved escalation,
+`resume.json` is a hint. The publisher rechecks the pushed receipt, the candidate
+and the human decision before continuing. The local CLI keeps its existing
+`--publish` and dry-run modes.
+
+Keep Actions disabled until the owner schedules hosted validation. Use synthetic
+markers and record only pass/fail results. Confirm issue and plan reads, rejected
+writes, failure notifications and the exact checked-out revisions on a test leaf.
+Never attach raw environments or credentials to the evidence.
 
 ### Accept limitations
 
@@ -502,7 +542,7 @@ uv run python .claude/skills/sw-factory/skills/shared/scripts/follow_ups.py --fr
 | Workflow | Trigger | Effect |
 | --- | --- | --- |
 | `ELIMS planning` | An approved PRD, specification, ADR, or assessment reaches `main`; manual run with a PRD | Runs `afk_planning.py --publish`. |
-| `ELIMS delivery` | `rdy-to-implement` added by a maintainer, manual run, or a transient-stop retry | Runs `afk_delivery.py --publish` for the leaf. |
+| `ELIMS delivery` | `rdy-to-implement` added by a maintainer, manual run, or a transient-stop retry | Pairs `afk_delivery.py --role session` with `--role publish` for each chapter. |
 | `ELIMS label waves` | An issue closes as completed, a published plan reaches `main`, hourly, or manual run | Labels dependency-ready leaves up to `ELIMS_MAX_PARALLEL` (default 1), restarts transient stops (`flow.py retry`), and restarts answered planning questions. |
 | `ELIMS merge` | `auto-merge` added to a ready leaf or feature pull request | Leaf: checks `Ready to merge`, waits for CI, squash-merges, and closes the leaf when the base is an integration branch. Feature: checks that every leaf is completed, waits for CI, and merges with a merge commit. |
 | `ELIMS feature` | A leaf closes as completed, or manual run | Runs `afk_feature.py --publish` when every leaf of a feature-mode plan is completed. |
@@ -524,8 +564,8 @@ The workflows need two repository secrets:
 - `ELIMS_AUTOMATION_TOKEN`: a maintainer's personal access token (classic)
   with the `repo` and `project` scopes. The workflows read and update the
   Project, and a fine-grained token cannot access a Project that a user
-  account owns. Add the `workflow` scope only if delivery runs must push
-  changes under `.github/workflows/`. The `repo` scope reaches every
+  account owns. Keep the `workflow` scope disabled and deliver workflow
+  changes through the owner. The `repo` scope reaches every
   repository of the maintainer, so give the token an expiration and renew the
   secret before it expires. Events made with this token start the next
   workflow; events made with the default workflow token do not.

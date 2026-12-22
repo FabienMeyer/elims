@@ -17,10 +17,8 @@ name: ELIMS delivery
 #                            usage limits with interactive sessions; no API billing.
 #   ELIMS_AUTOMATION_TOKEN  Personal access token (classic) of a maintainer with the
 #                           `repo` and `project` scopes. A fine-grained token cannot
-#                           access Project 14, which a user account owns. Add the
-#                           `workflow` scope only if runs must push changes under
-#                           `.github/workflows/`. Pushes made with it start CI on the
-#                           pull request.
+#                           access Project 14, which a user account owns.
+#                           Keep workflow modification permission disabled.
 # Optional variables: CLAUDE_CODE_VERSION (default: latest), ELIMS_AFK_PERMISSION_MODE (default: auto),
 #   ELIMS_AFK_MODEL (model of every chapter), and ELIMS_AFK_MODEL_CH05 to
 #   ELIMS_AFK_MODEL_CH08 (model of one chapter). The label-wave workflow limits the
@@ -38,6 +36,8 @@ on:
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 concurrency:
   group: elims-delivery-${{ github.event.issue.number || inputs.issue }}
@@ -50,15 +50,13 @@ jobs:
       (github.event.label.name == 'rdy-to-implement' && github.event.sender.type == 'User')
     uses: ./.github/workflows/elims-config.yml
 
-  deliver:
+
+  authorize:
     needs: config
-    if: needs.config.outputs.enabled == 'true'
+    if: needs.config.outputs.enabled == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 360
-    env:
-      ISSUE: ${{ github.event.issue.number || inputs.issue }}
     steps:
-      - name: Verify that a maintainer started the run
+      - name: Verify the initiating maintainer before scheduling either job
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -66,36 +64,45 @@ jobs:
         run: |
           permission="$(gh api "repos/$REPOSITORY/collaborators/$SENDER/permission" --jq .permission)"
           case "$permission" in
-            admin|maintain|write) echo "$SENDER has $permission permission." ;;
-            *) echo "$SENDER has '$permission' permission. Only maintainers can start a delivery run."; exit 1 ;;
+            admin|maintain|write) echo "Maintainer verified." ;;
+            *) exit 1 ;;
           esac
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+  session_ch05:
+    needs: [authorize]
+    if: needs.authorize.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      CHAPTER: ch05
+      EXPECTED_HEAD: ''
+      PREVIOUS: ''
+    steps: &session_steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
-          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with: { version: "0.13.7", enable-cache: false }
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: { node-version: "24", package-manager-cache: false }
-
-      - name: Install Claude Code
+      - name: Install the session client
         env:
           VERSION: ${{ vars.CLAUDE_CODE_VERSION || 'latest' }}
         run: npm install --global "@anthropic-ai/claude-code@$VERSION"
-
-      - name: Configure Git
-        run: |
-          git config user.name "ELIMS delivery runner"
-          git config user.email "elims-delivery@users.noreply.github.com"
-
-      - name: Deliver the leaf
-        id: deliver
+      - name: Read the previous chapter report
+        if: env.PREVIOUS != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: delivery-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.PREVIOUS }}
+          path: ${{ runner.temp }}/previous
+      - name: Run one chapter with read-only repository access
+        id: session
         env:
+          GH_TOKEN: ${{ github.token }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
           ELIMS_AFK_PERMISSION_MODE: ${{ vars.ELIMS_AFK_PERMISSION_MODE || 'auto' }}
           ELIMS_AFK_MODEL: ${{ vars.ELIMS_AFK_MODEL }}
           ELIMS_AFK_MODEL_CH05: ${{ vars.ELIMS_AFK_MODEL_CH05 }}
@@ -103,13 +110,138 @@ jobs:
           ELIMS_AFK_MODEL_CH07: ${{ vars.ELIMS_AFK_MODEL_CH07 }}
           ELIMS_AFK_MODEL_CH08: ${{ vars.ELIMS_AFK_MODEL_CH08 }}
           ELIMS_NOTIFY: "0"
-        run: uv run python .claude/skills/sw-factory/skills/shared/scripts/afk_delivery.py --issue "$ISSUE" --in-place --publish
-
-      - name: Keep the chapter logs and reports
-        if: always() && steps.deliver.outputs.artifacts_safe == 'true'
+        run: |
+          chmod -R a-w .claude
+          uv run --locked python -I .claude/skills/sw-factory/skills/shared/scripts/afk_delivery.py \
+            --role session --issue "$ISSUE" --chapter "$CHAPTER" --artifact "$GITHUB_WORKSPACE/artifacts/afk-delivery"
+      - name: Upload the validated snapshot only
+        if: success() && steps.session.outputs.artifacts_safe == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: elims-delivery-${{ env.ISSUE }}
+          name: delivery-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.CHAPTER }}
           path: artifacts/afk-delivery/
-          retention-days: 30
-          if-no-files-found: ignore
+          retention-days: 7
+          if-no-files-found: error
+
+  publish_ch05:
+    needs: [authorize, session_ch05]
+    if: always() && needs.authorize.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      head: ${{ steps.publish.outputs.head }}
+      next: ${{ steps.publish.outputs.next }}
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      CHAPTER: ch05
+      EXPECTED_HEAD: ''
+      SESSION_RESULT: ${{ needs.session_ch05.result }}
+    steps: &publish_steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with: { version: "0.13.7", enable-cache: false }
+      - name: Receive untrusted data outside the base checkout
+        if: env.SESSION_RESULT == 'success'
+        id: receive
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: delivery-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.CHAPTER }}
+          path: ${{ runner.temp }}/handoff
+      - name: Validate, publish or record a stop from the pinned base
+        id: publish
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          RECEIVED: ${{ steps.receive.outcome }}
+        run: |
+          git config user.name "ELIMS delivery runner"
+          git config user.email "elims-delivery@users.noreply.github.com"
+          if [[ "$RECEIVED" != success ]]; then SESSION_RESULT=failure; fi
+          uv run --locked python -I .claude/skills/sw-factory/skills/shared/scripts/afk_delivery.py \
+            --role publish --issue "$ISSUE" --chapter "$CHAPTER" --artifact "$RUNNER_TEMP/handoff" \
+            --session-result "$SESSION_RESULT"
+
+  session_ch06:
+    needs: [authorize, publish_ch05]
+    if: needs.authorize.result == 'success' && needs.publish_ch05.result == 'success' && needs.publish_ch05.outputs.next == 'ch06'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      CHAPTER: ch06
+      EXPECTED_HEAD: ${{ needs.publish_ch05.outputs.head }}
+      PREVIOUS: 'ch05'
+    steps: *session_steps
+
+  publish_ch06:
+    needs: [authorize, publish_ch05, session_ch06]
+    if: always() && needs.authorize.result == 'success' && needs.publish_ch05.result == 'success' && needs.publish_ch05.outputs.next == 'ch06'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      head: ${{ steps.publish.outputs.head }}
+      next: ${{ steps.publish.outputs.next }}
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      CHAPTER: ch06
+      EXPECTED_HEAD: ${{ needs.publish_ch05.outputs.head }}
+      SESSION_RESULT: ${{ needs.session_ch06.result }}
+    steps: *publish_steps
+
+  session_ch07:
+    needs: [authorize, publish_ch06]
+    if: needs.authorize.result == 'success' && needs.publish_ch06.result == 'success' && needs.publish_ch06.outputs.next == 'ch07'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      CHAPTER: ch07
+      EXPECTED_HEAD: ${{ needs.publish_ch06.outputs.head }}
+      PREVIOUS: 'ch06'
+    steps: *session_steps
+
+  publish_ch07:
+    needs: [authorize, publish_ch06, session_ch07]
+    if: always() && needs.authorize.result == 'success' && needs.publish_ch06.result == 'success' && needs.publish_ch06.outputs.next == 'ch07'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      head: ${{ steps.publish.outputs.head }}
+      next: ${{ steps.publish.outputs.next }}
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      CHAPTER: ch07
+      EXPECTED_HEAD: ${{ needs.publish_ch06.outputs.head }}
+      SESSION_RESULT: ${{ needs.session_ch07.result }}
+    steps: *publish_steps
+
+  session_ch08:
+    needs: [authorize, publish_ch07]
+    if: needs.authorize.result == 'success' && needs.publish_ch07.result == 'success' && needs.publish_ch07.outputs.next == 'ch08'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      CHAPTER: ch08
+      EXPECTED_HEAD: ${{ needs.publish_ch07.outputs.head }}
+      PREVIOUS: 'ch07'
+    steps: *session_steps
+
+  publish_ch08:
+    needs: [authorize, publish_ch07, session_ch08]
+    if: always() && needs.authorize.result == 'success' && needs.publish_ch07.result == 'success' && needs.publish_ch07.outputs.next == 'ch08'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      head: ${{ steps.publish.outputs.head }}
+      next: ${{ steps.publish.outputs.next }}
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      CHAPTER: ch08
+      EXPECTED_HEAD: ${{ needs.publish_ch07.outputs.head }}
+      SESSION_RESULT: ${{ needs.session_ch08.result }}
+    steps: *publish_steps

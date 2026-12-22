@@ -9,7 +9,7 @@ import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[6] / ".github/workflows"
 BASE = "${{ github.event.pull_request.base.sha }}"
-TOKEN = "ELIMS_AUTOMATION_TOKEN"
+AUTOMATION_NAME = "ELIMS_AUTOMATION_TOKEN"
 TRUSTED = {
     "elims-merge": "merge",
     "elims-status": "update",
@@ -30,9 +30,16 @@ REVIEWED = {
 }
 # Temporary mixed jobs only. Never exempt their cache settings or a new job.
 PENDING = {
-    ("elims-delivery", "deliver"): "ISSUE-304 must isolate the delivery session",
     ("elims-feature", "finish"): "ISSUE-305 must isolate the feature session",
     ("elims-planning", "plan"): "ISSUE-305 must isolate the planning session",
+}
+
+
+DELIVERY = {
+    "publish_ch05": "e8d53231d185ba315eda196f4e817cfe6a769988f34c5c66fd7d5bf22c39ece8",
+    "publish_ch06": "8c76e887e99aaf973083d9ad0f7017cef819a8e5991713baa920a6cbb1b18457",
+    "publish_ch07": "a51b2bcd2d4700d26700f28569b739b306de4fead70d813c9eb47c20a45ff2a2",
+    "publish_ch08": "849553d3a37bfa1d97e514c26c0da24d733d34613ad272488cbf06066ad68ab5",
 }
 
 
@@ -41,6 +48,7 @@ def lint(name: str, job_id: str, job: dict) -> set[str]:
     steps = job["steps"]
     checkouts = []
     setup = False
+    publication = name == "elims-delivery" and job_id in DELIVERY
     pending = (name, job_id) in PENDING
     for step in steps:
         action = step.get("uses", "").partition("@")[0].lower()
@@ -49,6 +57,8 @@ def lint(name: str, job_id: str, job: dict) -> set[str]:
             checkouts.append(step)
             if not pending:
                 expected = BASE if name == "elims-merge" else "main"
+                if publication:
+                    expected = "${{ github.sha }}"
                 if inputs.get("ref") != expected or "repository" in inputs or "path" in inputs:
                     errors.add("untrusted checkout")
         if action == "astral-sh/setup-uv":
@@ -60,6 +70,10 @@ def lint(name: str, job_id: str, job: dict) -> set[str]:
         if "cache" in action or inputs.get("cache"):
             errors.add("cache action")
         if pending:
+            continue
+        if publication and step.get("uses") == "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
+            if inputs.get("path") != "${{ runner.temp }}/handoff":
+                errors.add("artifact in trusted checkout")
             continue
         if action and action not in {"actions/checkout", "astral-sh/setup-uv"}:
             errors.add("unreviewed action")
@@ -89,11 +103,11 @@ def test_inventory() -> None:
     found = set()
     for path in sorted(WORKFLOWS.glob("*.y*ml")):
         workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-        assert TOKEN not in str(workflow.get("env", {})), path
+        assert AUTOMATION_NAME not in str(workflow.get("env", {})), path
         for key, job in workflow["jobs"].items():
-            if TOKEN in str(job):
+            if AUTOMATION_NAME in str(job):
                 found.add((path.stem, key))
-    assert found == set(TRUSTED.items()) | set(PENDING)
+    assert found == set(TRUSTED.items()) | set(PENDING) | {("elims-delivery", key) for key in DELIVERY}
 
 
 @pytest.mark.parametrize(("name", "key"), [*TRUSTED.items(), *PENDING])
@@ -164,8 +178,15 @@ def test_main_guard_keeps_the_original_tree() -> None:
     assert "project=(.claude/" in shell
 
 
+@pytest.mark.parametrize("key", DELIVERY)
+def test_trusted_delivery_job(key: str) -> None:
+    job = read("elims-delivery")["jobs"][key]
+    assert not lint("elims-delivery", key, job)
+    assert hashlib.sha256(json.dumps(job, sort_keys=True).encode()).hexdigest() == DELIVERY[key]
+
+
 def test_sessions_cannot_enable_package_cache() -> None:
-    job = read("elims-delivery")["jobs"]["deliver"]
+    job = read("elims-delivery")["jobs"]["session_ch05"]
     node = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/setup-node@"))
     node["with"]["package-manager-cache"] = True
-    assert "node cache" in lint("elims-delivery", "deliver", job)
+    assert "node cache" in lint("elims-delivery", "session_ch05", job)
