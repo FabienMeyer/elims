@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
+import os
+import re
+import subprocess
 import sys
 from collections.abc import Sequence
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +22,144 @@ if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
 
 from workflow_policy import POLICY_VERSION, human_acceptance_required  # noqa: E402
+
+GATE_OFFLINE: ContextVar[bool] = ContextVar("gate_offline", default=False)
+
+
+@dataclass(frozen=True)
+class GateRecord:
+    actor: str
+    action: str
+    pull_request: int
+    commit: str
+    sha256: str | None = None
+
+
+def strict_gates() -> bool:
+    return os.environ.get("ELIMS_AUTHENTICATED_GATES") == "1"
+
+
+def _logins(name: str) -> set[str]:
+    return {login.casefold() for login in re.split(r"[,\s]+", os.environ.get(name, "")) if login}
+
+
+def automation_identity(name: str) -> bool:
+    login = name.strip().casefold().removeprefix("@")
+    return (
+        login in {"elims autopilot", "github-actions", "dependabot", "renovate"}
+        or login.endswith("[bot]")
+        or login in _logins("ELIMS_AUTOMATION_LOGIN")
+    )
+
+
+def github_gate_data(endpoint: str) -> Any:
+    """Read only from the repository selected by the trusted environment."""
+    repo = os.environ.get("GITHUB_REPOSITORY") or os.environ.get("GH_REPO", "")
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or ".." in repo:
+        raise ValueError("missing trusted repository")
+    paged = endpoint.endswith(("/reviews", "/events", "/files"))
+    command = ["gh", "api", "--hostname", "github.com"]
+    if paged:
+        command.extend(["--paginate", "--slurp"])
+    command.append(f"repos/{repo}/{endpoint}")
+    response = subprocess.run(command, capture_output=True, check=True, timeout=30)  # noqa: S603
+    value = json.loads(response.stdout)
+    if paged:
+        if not isinstance(value, list) or not all(isinstance(page, list) for page in value):
+            raise ValueError("invalid GitHub pages")
+        return [item for page in value for item in page]
+    return value
+
+
+def _owner(user: dict[str, Any]) -> str:
+    login = user.get("login", "")
+    if (
+        user.get("type") == "User"
+        and login.casefold() in _logins("ELIMS_GATE_OWNERS")
+        and not automation_identity(login)
+    ):
+        return login
+    return ""
+
+
+def _action(pr: int, pull: dict[str, Any], commit: str, label: str) -> tuple[str, str] | None:
+    latest: dict[str, tuple[str, str]] = {}
+    for review in github_gate_data(f"pulls/{pr}/reviews"):
+        actor = _owner(review["user"])
+        if not actor or review["state"] not in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+            continue
+        if review["state"] == "APPROVED" and review.get("commit_id") == commit:
+            latest[actor.casefold()] = (actor, "review")
+        else:
+            latest.pop(actor.casefold(), None)
+    if latest:
+        return next(iter(latest.values()))
+    if label not in {item["name"] for item in pull["labels"]}:
+        return None
+    for event in reversed(github_gate_data(f"issues/{pr}/events")):
+        if event["event"] not in {"labeled", "unlabeled"} or event["label"]["name"] != label:
+            continue
+        actor = _owner(event["actor"])
+        # An ordinary label without a commit ID cannot prove which open PR head was seen.
+        if actor and event["event"] == "labeled":
+            if event.get("commit_id") == commit:
+                return actor, label
+            if (
+                event.get("commit_id") is None
+                and pull.get("merged") is True
+                and datetime.fromisoformat(event["created_at"]) > datetime.fromisoformat(pull["merged_at"])
+            ):
+                return actor, label
+        return None
+    return None
+
+
+def authenticated_gate(
+    pr: object, *, commit: str = "", issue: int | None = None, path: str = "", content: bytes = b""
+) -> GateRecord | None:
+    """The PR number is a locator only. Derive the proof from GitHub on each check."""
+    if GATE_OFFLINE.get() or not _logins("ELIMS_GATE_OWNERS") or not re.fullmatch("[1-9][0-9]{0,9}", str(pr)):
+        return None
+    number = int(str(pr))
+    try:
+        pull = github_gate_data(f"pulls/{number}")
+        head = pull["head"]["sha"]
+        if not re.fullmatch("[a-f0-9]{40}", head):
+            return None
+        if issue is not None and (
+            type(issue) is not int
+            or commit != head
+            or not re.fullmatch(rf"[a-z]+/{issue}-[a-z0-9-]+", pull["head"]["ref"])
+        ):
+            return None
+        action = _action(number, pull, head, "elims-accepted" if issue is not None else "elims-approved")
+        if not action:
+            return None
+        digest = None
+        if issue is None:
+            if not re.fullmatch(r"docs/[A-Za-z0-9_./-]+\.md", path) or ".." in path:
+                return None
+            files = github_gate_data(f"pulls/{number}/files")
+            if not any(item["filename"] == path and item["status"] != "removed" for item in files):
+                return None
+            blob = github_gate_data(f"contents/{path}?ref={head}")
+            if blob["encoding"] != "base64" or base64.b64decode(blob["content"]) != content:
+                return None
+            digest = hashlib.sha256(content).hexdigest()
+        if github_gate_data(f"pulls/{number}")["head"]["sha"] != head:
+            return None
+        return GateRecord(*action, number, head, digest)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def gate_allowed(record: GateRecord | None, subject: str) -> bool:
+    if record:
+        return True
+    if strict_gates():
+        return False
+    print(f"warning: {subject} lacks authenticated owner evidence", file=sys.stderr)
+    return True
 
 
 class MergeReadinessError(ValueError):
@@ -33,7 +177,7 @@ def _text(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def valid_human_acceptance(receipt: Any, issue: int, commit: str) -> tuple[bool, str]:
+def valid_human_acceptance(receipt: Any, issue: int, commit: str, *, pr: int | None = None) -> tuple[bool, str]:
     if not isinstance(receipt, dict):
         return False, "structured human acceptance receipt is missing"
     required = ("executor", "executed_at", "environment", "evidence")
@@ -52,6 +196,14 @@ def valid_human_acceptance(receipt: Any, issue: int, commit: str) -> tuple[bool,
         or any(not isinstance(item, dict) or item.get("result") != "pass" for item in scenarios)
     ):
         return False, "every required human scenario must have an explicit pass"
+    locator = receipt.get("gate_pr", pr)
+    record = None
+    if (pr is None or locator == pr) and not any(
+        automation_identity(str(receipt.get(key, ""))) for key in ("executor", "approved_by")
+    ):
+        record = authenticated_gate(locator, commit=commit, issue=issue)
+    if not gate_allowed(record, f"acceptance #{issue}"):
+        return False, "missing authenticated owner acceptance for this PR and commit"
     return True, ""
 
 
@@ -124,7 +276,7 @@ def assess(data: dict[str, Any]) -> MergeReadiness:
     if unresolved:
         blockers.append("unresolved blockers remain")
     if required:
-        valid, reason = valid_human_acceptance(data.get("human_acceptance"), issue, commit)
+        valid, reason = valid_human_acceptance(data.get("human_acceptance"), issue, commit, pr=data.get("gate_pr"))
         if not valid:
             blockers.append(reason)
     elif risk != "low" or profile not in {"trivial", "standard"}:

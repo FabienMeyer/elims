@@ -60,6 +60,8 @@ def load_flow() -> ModuleType:
 
 flow = load_flow()
 
+from merge_readiness import GATE_OFFLINE, strict_gates  # noqa: E402
+
 
 @dataclass
 class Item:
@@ -98,6 +100,14 @@ def open_questions(path: Path) -> list[str]:
 def product_status(root: Path, report: Report) -> None:
     artifacts = flow.discover(root)
     for artifact in artifacts:
+        if artifact.status in {"approved", "accepted", "frozen"} and not artifact.gate_record():
+            detail = f"{artifact.ident}: owner authentication missing or stale"
+            if strict_gates():
+                report.needs_you.append(
+                    Item(detail, "Verify the current revision on GitHub.", "", flow.rel(root, artifact))
+                )
+            else:
+                report.notes.append(f"Warning: {detail}")
         if artifact.approved:
             continue
         relative = flow.rel(root, artifact)
@@ -345,7 +355,11 @@ def render(report: Report, generated: str) -> str:
 
 def build(root: Path, offline: bool) -> Report:
     report = Report()
-    product_status(root, report)
+    token = GATE_OFFLINE.set(offline)
+    try:
+        product_status(root, report)
+    finally:
+        GATE_OFFLINE.reset(token)
     if not offline:
         try:
             delivery_status(root, report, fetch_github(root))

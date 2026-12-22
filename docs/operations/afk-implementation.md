@@ -599,6 +599,14 @@ prompts for the value and keeps it out of the shell history.
 
 ## Human gates
 
+Read the [authenticated gate procedure](authentication.md#factory-approval-and-acceptance)
+before changing gate settings. Warning mode preserves current decisions.
+Strict mode requires a GitHub owner action on the exact content. The planning
+runner cannot supply that action. New plans then need owner review instead of
+the default automated policy approval. The status report identifies missing
+or stale proof. Use `flow.py gate-record <path>` to inspect an approval.
+The owner decides when to enable enforcement after Wave A validation.
+
 | Gate | Command | Replaces |
 | --- | --- | --- |
 | PRD approval | `/approve <PRD>` | — |

@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import importlib.util
 import json
 import os
@@ -51,7 +52,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -63,9 +64,14 @@ for import_root in (SCRIPTS, SHARED):
         sys.path.insert(0, str(import_root))
 
 from merge_readiness import (  # noqa: E402
+    GateRecord,
+    authenticated_gate,
+    automation_identity,
+    gate_allowed,
     limitation_decision,
     limitation_decision_problem,
     receipt_digest,
+    strict_gates,
     valid_human_acceptance,
 )
 from workflow_policy import (  # noqa: E402
@@ -109,6 +115,29 @@ def load_validator() -> ModuleType:
     return module
 
 
+# Exact legacy content at the pre-migration main commit. Never trust a claimed approval date.
+# fmt: off
+LEGACY = {
+    "docs/decisions/accepted/ADR-002-async-record-operations.md":
+        "d5f450545ce8db7407b41893ef114b2d58e6ffc190dbcb182091979a919fbad3",
+    "docs/decisions/accepted/ADR-003-trusted-runner-and-credential-split.md":
+        "13508159a4484f86d1a7c50ce09129936931f36b175d803d392bb7fc8cf13235",
+    "docs/product/issues/approved/ISSUE-PLAN-002-async-record-operations.md":
+        "39f8ea8b0b4ae8b9d88f92784f613a67cc3849e55e77d9df35d55024e7d0393c",
+    "docs/product/issues/approved/ISSUE-PLAN-003-software-factory-v2.md":
+        "13133e95011bc1459bc3032b61a31f121e6ca061b51fa5caa87ee2478002010b",
+    "docs/product/requirements/approved/PRD-002-async-record-operations.md":
+        "2d304753b8f98d900f28be1c6dbedeaf710358c01224eb134695ee4d0922bd87",
+    "docs/product/requirements/approved/PRD-003-software-factory-v2.md":
+        "b183c79a3829ff020d809ecea27453d58548aa1fa8d8a34b98e83a4db944a7ea",
+    "docs/specifications/approved/SPEC-002-async-record-operations.md":
+        "efac3ef0196e5f0bc14ed288822676ece613f24431d7c57d82a1311e6841dd03",
+    "docs/specifications/approved/SPEC-003-software-factory-v2.md":
+        "40fbba7e7a55978e837a00aa1b2bdd6a2a8003eef95233555b869930a89d8e01",
+}
+# fmt: on
+
+
 @dataclass
 class Artifact:
     path: Path
@@ -126,7 +155,26 @@ class Artifact:
 
     @property
     def approved(self) -> bool:
-        return self.status in {"approved", "frozen", "accepted"}
+        if self.status not in {"approved", "frozen", "accepted"}:
+            return False
+        return gate_allowed(self.gate_record(), self.path.name)
+
+    def gate_record(self) -> GateRecord | None:
+        try:
+            content = self.path.read_bytes()
+            root = next(parent.parent for parent in self.path.parents if parent.name == "docs")
+            relative = self.path.relative_to(root).as_posix()
+            if self.path.resolve() != root.resolve() / relative:
+                return None
+        except (OSError, StopIteration, ValueError):
+            return None
+        digest = hashlib.sha256(content).hexdigest()
+        if LEGACY.get(relative) == digest:
+            return GateRecord("historical", "baseline", 0, "0f6a4a674ff810ce64723924f9cf928903cefa46", digest)
+        names = as_list(self.meta.get("approved_by")) + as_list(self.meta.get("decision_makers"))
+        if any(automation_identity(str(name)) for name in names):
+            return None
+        return authenticated_gate(self.meta.get("gate_pr"), path=relative, content=content)
 
 
 def read_meta(path: Path) -> dict[str, Any]:
@@ -244,6 +292,8 @@ def approved_destination(path: Path, kind: str) -> Path:
 
 
 def plan_approval(paths: list[Path], root: Path, by: str, today: str, move: bool = True) -> list[Change]:
+    if strict_gates() and automation_identity(by):
+        raise FlowError("automation cannot approve a human gate")
     targets = [load(path if path.is_absolute() else root / path) for path in paths]
     artifacts = discover(root)
     by_id = {a.ident: a for a in artifacts}
@@ -312,6 +362,8 @@ def plan_policy_approval(path: Path, root: Path, today: str) -> Change:
     reviews pass. The approval names that human decision as its basis.
     """
     plan = load(path if path.is_absolute() else root / path)
+    if strict_gates():
+        raise FlowError("automated policy approval cannot replace an authenticated owner gate")
     if plan.kind != "issue-plan":
         raise FlowError(f"{plan.ident} is not an issue plan")
     if plan.approved:
@@ -594,6 +646,8 @@ def resolve_leaf(root: Path, number: int, issue: dict[str, Any] | None = None) -
     scope = scope_match.group(1) if scope_match else "repository"
     branch_type = TYPE_TO_BRANCH.get(type_label, "feat")
     mode = plan_mode(graph.plan)
+    if strict_gates() and not all(a.approved for a in (prd, *specs, architecture)):
+        raise FlowError("authenticated approval missing for the delivery definition")
     return {
         "issue": number,
         "local_id": local_id,
@@ -858,14 +912,14 @@ def project_config(root: Path) -> tuple[str, int, str]:
     return config.owner, config.number, config.repository
 
 
-def recorded_acceptance(root: Path, issue: int, commit: str) -> Path | None:
+def recorded_acceptance(root: Path, issue: int, commit: str, *, pr: int | None = None) -> Path | None:
     directory = root / "docs" / "product" / "traceability"
     for path in sorted(directory.glob(f"ISSUE-{issue}-acceptance.json")):
         try:
             receipt = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             continue
-        valid, _ = valid_human_acceptance(receipt, issue, commit)
+        valid, _ = valid_human_acceptance(receipt, issue, commit, pr=pr)
         if valid:
             return path
     return None
@@ -896,7 +950,7 @@ def accept_feature(root: Path, pr: int, data: dict[str, Any], tracking: int, rep
     graph = plan_by_tracking(root, tracking)
     if graph is None:
         raise FlowError(f"#{tracking} is not the main tracking issue of a published plan")
-    evidence = recorded_acceptance(root, tracking, data["headRefOid"])
+    evidence = recorded_acceptance(root, tracking, data["headRefOid"], pr=pr)
     if evidence is None:
         raise FlowError(
             f"no recorded human-accepted result for feature #{tracking}. Run /acceptance-result-recorder first."
@@ -922,7 +976,7 @@ def accept(root: Path, pr: int, apply: bool) -> list[str]:
         return accept_feature(root, pr, data, int(match.group(1)), repo, apply)
     issue = int(match.group(1))
     url = gh_json("issue", "view", str(issue), "--repo", repo, "--json", "url")["url"]
-    evidence = recorded_acceptance(root, issue, data["headRefOid"])
+    evidence = recorded_acceptance(root, issue, data["headRefOid"], pr=pr)
     if evidence is None:
         raise FlowError(f"no recorded human-accepted result for #{issue}. Run /acceptance-result-recorder first.")
     passing_evidence(root / "docs" / "product" / "traceability", issue)
@@ -1069,6 +1123,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     sub = parser.add_subparsers(dest="command", required=True)
+    gate_p = sub.add_parser("gate-record", help="show verified approval evidence as JSON")
+    gate_p.add_argument("path", type=Path)
     approve_p = sub.add_parser("approve")
     approve_p.add_argument("paths", nargs="+", type=Path)
     approve_p.add_argument("--by")
@@ -1108,9 +1164,19 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
 
     try:
+        if args.command == "gate-record":
+            path = root / args.path
+            if not path.resolve().is_relative_to(root):
+                raise FlowError("artifact is outside the repository")
+            artifact = load(path)
+            record = artifact.gate_record()
+            if not record or artifact.status not in {"approved", "accepted", "frozen"}:
+                raise FlowError("no authenticated approval for this revision")
+            print(json.dumps(asdict(record), sort_keys=True))
+            return 0
         if args.command == "approve":
             by = args.by or git_user(root)
-            if not by:
+            if not by or (strict_gates() and automation_identity(by)):
                 raise FlowError("pass --by <human name>")
             changes = plan_approval(args.paths, root, by, args.date, move=not args.no_move)
             for change in changes:
