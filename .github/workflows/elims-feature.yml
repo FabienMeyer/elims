@@ -22,6 +22,8 @@ on:
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 concurrency:
   group: elims-feature
@@ -33,59 +35,102 @@ jobs:
       github.event_name == 'workflow_dispatch' || github.event.issue.state_reason == 'completed'
     uses: ./.github/workflows/elims-config.yml
 
-  finish:
+  authorize:
     needs: config
-    if: needs.config.outputs.enabled == 'true'
+    if: needs.config.outputs.enabled == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    steps:
+      - name: Allow completed leaf events
+        run: echo "The feature runner rechecks every leaf."
+      - name: Check manually dispatched runs
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SENDER: ${{ github.event.sender.login || github.actor }}
+        run: |
+          permission="$(gh api "repos/$REPOSITORY/collaborators/$SENDER/permission" --jq .permission)"
+          case "$permission" in
+            admin|maintain|write) echo "Maintainer verified." ;;
+            *) exit 1 ;;
+          esac
+
+  session:
+    needs: authorize
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
     env:
       ISSUE: ${{ github.event.issue.number || inputs.issue }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
-          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with: { version: "0.13.7", enable-cache: false }
-
-      - name: Check that every leaf of the plan is completed
-        id: check
-        env:
-          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
-        run: uv run --no-project --python 3.13 python .claude/skills/sw-factory/skills/shared/scripts/afk_feature.py --issue "$ISSUE" --check
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
-        if: steps.check.outputs.ready == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: { node-version: "24", package-manager-cache: false }
-
-      - name: Install Claude Code
-        if: steps.check.outputs.ready == 'true'
+      - name: Install the session client
         env:
           VERSION: ${{ vars.CLAUDE_CODE_VERSION || 'latest' }}
         run: npm install --global "@anthropic-ai/claude-code@$VERSION"
-
-      - name: Configure Git
-        if: steps.check.outputs.ready == 'true'
-        run: |
-          git config user.name "ELIMS feature runner"
-          git config user.email "elims-feature@users.noreply.github.com"
-
-      - name: Open the feature pull request
-        id: feature
-        if: steps.check.outputs.ready == 'true'
+      - name: Prepare feature documents
+        id: session
         env:
+          GH_TOKEN: ${{ github.token }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
           ELIMS_AFK_PERMISSION_MODE: ${{ vars.ELIMS_AFK_PERMISSION_MODE || 'auto' }}
+          ELIMS_AFK_MODEL: ${{ vars.ELIMS_AFK_MODEL }}
+          ELIMS_AFK_MODEL_PLANNING: ${{ vars.ELIMS_AFK_MODEL_PLANNING }}
           ELIMS_NOTIFY: "0"
-        run: uv run python .claude/skills/sw-factory/skills/shared/scripts/afk_feature.py --issue "$ISSUE" --publish
-
-      - name: Keep the session logs and reports
-        if: always() && steps.feature.outputs.artifacts_safe == 'true'
+        run: |
+          git config user.name "ELIMS delivery runner"
+          git config user.email "elims-delivery@users.noreply.github.com"
+          chmod -R a-w .claude
+          args=(--issue "$ISSUE")
+          uv run --locked python -I .claude/skills/sw-factory/skills/shared/scripts/afk_feature.py "${args[@]}" --role session --artifact "$GITHUB_WORKSPACE/artifacts/afk-feature"
+      - name: Upload the checked handoff
+        if: success() && steps.session.outputs.artifacts_safe == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: elims-feature-${{ github.run_id }}
+          name: afk-feature-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/afk-feature/
-          retention-days: 30
-          if-no-files-found: ignore
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: [authorize, session]
+    if: always() && needs.authorize.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      SESSION_RESULT: ${{ needs.session.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with: { version: "0.13.7", enable-cache: false }
+      - name: Receive untrusted data outside the base checkout
+        if: env.SESSION_RESULT == 'success'
+        id: receive
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: afk-feature-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/handoff
+      - name: Validate, publish or record a stop from the pinned base
+        id: publish
+        env:
+          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          RECEIVED: ${{ steps.receive.outcome }}
+        run: |
+          git config user.name "ELIMS delivery runner"
+          git config user.email "elims-delivery@users.noreply.github.com"
+          if [[ "$RECEIVED" != success ]]; then SESSION_RESULT=failure; fi
+          args=(--issue "$ISSUE")
+          uv run --locked python -I .claude/skills/sw-factory/skills/shared/scripts/afk_feature.py "${args[@]}" --role publish --artifact "$RUNNER_TEMP/handoff" --session-result "$SESSION_RESULT"

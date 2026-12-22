@@ -11,6 +11,8 @@ WORKFLOWS = Path(__file__).resolve().parents[6] / ".github/workflows"
 BASE = "${{ github.event.pull_request.base.sha }}"
 AUTOMATION_NAME = "ELIMS_AUTOMATION_TOKEN"
 TRUSTED = {
+    "elims-planning": "publish",
+    "elims-feature": "publish",
     "elims-merge": "merge",
     "elims-status": "update",
     "elims-label-waves": "label",
@@ -21,6 +23,8 @@ TRUSTED = {
 # Shell text cannot be proven safe by substring checks. Review changed jobs
 # against the trusted base before accepting a new digest, including env and actions.
 REVIEWED = {
+    "elims-planning": "99a579e144cce99863bc0e4f45e5778eb39c9dabc6f7869ff52d2cb1919b5f1d",
+    "elims-feature": "3575d72965e318c1f6346fd18e5bd80ab2d95d5c474c5f7c9791e14f2fadb292",
     "elims-label-waves": "d5508aa9338ce1ba07b1b2312061bf7f569afd2792719cd456e9ec11cc7393f5",
     "elims-learn": "a40d65940ad6eec8959b57ee4f11fe0844d0499aff411d8f09f7bb1f474c3596",
     "elims-main-guard": "2b53f27631c041570a5958227bb4715b83c3b611dafdef65a530ce73c54be9de",
@@ -28,13 +32,6 @@ REVIEWED = {
     "elims-report": "09f91a5d2276a38c7f2a543996c734de79a908ae8830bdaf284d3d2dfd89b71b",
     "elims-status": "fdf1b57d291f91de47e61fac80bd5993db9f741f0572702a30abdae6689b3fc8",
 }
-# Temporary mixed jobs only. Never exempt their cache settings or a new job.
-PENDING = {
-    ("elims-feature", "finish"): "ISSUE-305 must isolate the feature session",
-    ("elims-planning", "plan"): "ISSUE-305 must isolate the planning session",
-}
-
-
 DELIVERY = {
     "publish_ch05": "e8d53231d185ba315eda196f4e817cfe6a769988f34c5c66fd7d5bf22c39ece8",
     "publish_ch06": "8c76e887e99aaf973083d9ad0f7017cef819a8e5991713baa920a6cbb1b18457",
@@ -49,18 +46,17 @@ def lint(name: str, job_id: str, job: dict) -> set[str]:
     checkouts = []
     setup = False
     publication = name == "elims-delivery" and job_id in DELIVERY
-    pending = (name, job_id) in PENDING
+    publication |= name in {"elims-planning", "elims-feature"} and job_id == "publish"
     for step in steps:
         action = step.get("uses", "").partition("@")[0].lower()
         inputs = step.get("with", {})
         if action == "actions/checkout":
             checkouts.append(step)
-            if not pending:
-                expected = BASE if name == "elims-merge" else "main"
-                if publication:
-                    expected = "${{ github.sha }}"
-                if inputs.get("ref") != expected or "repository" in inputs or "path" in inputs:
-                    errors.add("untrusted checkout")
+            expected = BASE if name == "elims-merge" else "main"
+            if publication:
+                expected = "${{ github.sha }}"
+            if inputs.get("ref") != expected or "repository" in inputs or "path" in inputs:
+                errors.add("untrusted checkout")
         if action == "astral-sh/setup-uv":
             setup = True
             if inputs.get("enable-cache") is not False:
@@ -69,8 +65,6 @@ def lint(name: str, job_id: str, job: dict) -> set[str]:
             errors.add("node cache")
         if "cache" in action or inputs.get("cache"):
             errors.add("cache action")
-        if pending:
-            continue
         if publication and step.get("uses") == "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
             if inputs.get("path") != "${{ runner.temp }}/handoff":
                 errors.add("artifact in trusted checkout")
@@ -107,10 +101,10 @@ def test_inventory() -> None:
         for key, job in workflow["jobs"].items():
             if AUTOMATION_NAME in str(job):
                 found.add((path.stem, key))
-    assert found == set(TRUSTED.items()) | set(PENDING) | {("elims-delivery", key) for key in DELIVERY}
+    assert found == set(TRUSTED.items()) | {("elims-delivery", key) for key in DELIVERY}
 
 
-@pytest.mark.parametrize(("name", "key"), [*TRUSTED.items(), *PENDING])
+@pytest.mark.parametrize(("name", "key"), list(TRUSTED.items()))
 def test_credential_job(name: str, key: str) -> None:
     job = read(name)["jobs"][key]
     assert not lint(name, key, job)
@@ -158,7 +152,7 @@ def test_reject_wrong_merge_ref(ref: str | None) -> None:
     assert "untrusted checkout" in lint("elims-merge", "merge", job)
 
 
-def test_pending_does_not_exempt_new_job() -> None:
+def test_new_job_is_not_exempt() -> None:
     job = {"steps": [{"uses": "actions/checkout@v7"}, {"uses": "actions/cache@v4"}]}
     assert "cache action" in lint("elims-feature", "finish", job)
     assert "untrusted checkout" in lint("elims-feature", "trusted", job)

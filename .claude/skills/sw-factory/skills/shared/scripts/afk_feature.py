@@ -38,8 +38,9 @@ for import_root in (SCRIPTS, SHARED):
 
 import redact  # noqa: E402
 from afk_delivery import load_flow  # noqa: E402
+from afk_planning import document_job, job_checkout, job_runner  # noqa: E402
 from runner_gates import ChapterRun  # noqa: E402
-from runner_session import Runner  # noqa: E402
+from runner_publication import PublicationRunner  # noqa: E402
 from workflow_policy import FEATURE_MODE, MERGE_LABEL, feature_acceptance_required  # noqa: E402
 
 PR_SCOPES = frozenset(
@@ -103,7 +104,7 @@ pull requests, labels, and Project status: do not run them.
 End your final response with exactly one line: VERDICT: <verdict>"""
 
 
-def finish(args: argparse.Namespace, runner: Runner, flow: Any, graph: Any, repo: str) -> str:
+def finish(args: argparse.Namespace, runner: PublicationRunner, flow: Any, graph: Any, repo: str) -> str:
     tracking = flow.tracking_number(graph)
     branch = flow.integration_branch(graph)
     if args.dry_run:
@@ -116,26 +117,44 @@ def finish(args: argparse.Namespace, runner: Runner, flow: Any, graph: Any, repo
         if done:
             return f"feature pull request already {done['state'].lower()}: {done['url']}"
 
-    runner.run(["git", "fetch", "--quiet", "origin", branch, args.base.removeprefix("origin/")])
-    runner.run(["git", "checkout", "-B", branch, f"origin/{branch}"])
-    runner.run(["git", "merge-base", "--is-ancestor", args.base, "HEAD"], check=False)
-    if not runner.dry_run and runner.last_returncode != 0:
-        runner.run(["git", "merge", "--no-edit", args.base], check=False)
-        if runner.last_returncode != 0:
-            runner.run(["git", "merge", "--abort"], check=False)
-            return note(runner, repo, tracking, f"`{branch}` conflicts with `main`. Merge `main` into it, then re-run.")
-
     profile, factors = package_factors(runner.root, graph.plan)
+    role = getattr(args, "role", None)
+    if role == "publish" and args.session_result != "success":
+        return note(runner, repo, tracking, "Feature session failed. Review the run before retrying.")
+    if role:
+        job_checkout(runner, branch, planning=False)
+    else:
+        runner.run(["git", "fetch", "--quiet", "origin", branch, args.base.removeprefix("origin/")])
+        runner.run(["git", "checkout", "-B", branch, f"origin/{branch}"])
+        runner.run(["git", "merge-base", "--is-ancestor", args.base, "HEAD"], check=False)
+        if not runner.dry_run and runner.last_returncode != 0:
+            runner.run(["git", "merge", "--no-edit", args.base], check=False)
+            if runner.last_returncode != 0:
+                runner.run(["git", "merge", "--abort"], check=False)
+                return note(
+                    runner, repo, tracking, f"`{branch}` conflicts with `main`. Merge `main` into it, then re-run."
+                )
+
     leaf_policy = [({f"risk:{leaf['risk']}"}, str(leaf["workflow_profile"]), leaf["change_factors"]) for leaf in leaves]
     required = feature_acceptance_required(profile, factors, leaf_policy)
     tracking_url = f"https://github.com/{repo}/issues/{tracking}"
     if required:
-        verdict = runner.claude(ACCEPTANCE, acceptance_prompt(graph, leaves, tracking_url, branch), args)
+        prompt = acceptance_prompt(graph, leaves, tracking_url, branch)
+        if role:
+            verdict = document_job(args, runner, ACCEPTANCE, prompt, tracking, args.artifact)
+            if role == "session":
+                return "session complete"
+        else:
+            verdict = runner.claude(ACCEPTANCE, prompt, args)
         if verdict != ACCEPTANCE.success:
             return note(runner, repo, tracking, f"Feature acceptance preparation stopped: `{verdict}`.")
         if not runner.dry_run and runner.run(["git", "status", "--porcelain", "--", "docs"]).strip():
             runner.run(["git", "add", "-A", "--", "docs"])
             runner.run(["git", "commit", "-m", f"docs(repository): human acceptance plan for {graph.plan.ident}"])
+    if role == "session":
+        args.artifact.mkdir(parents=True)
+        (args.artifact / "waiver.txt").write_text("no acceptance session required\n", encoding="utf-8")
+        return "session complete"
     runner.run(["git", "push", "origin", f"HEAD:refs/heads/{branch}"], mutation=True)
 
     title = str(graph.plan.meta.get("title") or graph.plan.ident)
@@ -170,7 +189,7 @@ def finish(args: argparse.Namespace, runner: Runner, flow: Any, graph: Any, repo
     return f"ready-for-human-acceptance: {url}"
 
 
-def note(runner: Runner, repo: str, tracking: int, text: str) -> str:
+def note(runner: PublicationRunner, repo: str, tracking: int, text: str) -> str:
     path = runner.log_dir / "feature-note.md"
     if not runner.dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -201,7 +220,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-turns", type=int, default=200)
     parser.add_argument("--permission-mode", default=os.environ.get("ELIMS_AFK_PERMISSION_MODE", "auto"))
     parser.add_argument("--log-dir", type=Path, default=Path("artifacts/afk-feature"))
+    parser.add_argument("--role", choices=("session", "publish"))
+    parser.add_argument("--artifact", type=Path)
+    parser.add_argument("--session-result", default="failure")
     args = parser.parse_args(argv)
+    if args.role and (args.publish or args.dry_run or args.check or not args.artifact):
+        parser.error("incompatible split feature options")
     root = args.root.resolve()
     flow = load_flow()
     _, _, repo = flow.project_config(root)
@@ -234,11 +258,22 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     log_dir = root / args.log_dir / graph.plan.ident
-    runner = Runner(root=root, publish=args.publish, dry_run=args.dry_run, log_dir=log_dir)
+    if args.role:
+        log_dir = Path(os.environ["RUNNER_TEMP"]) / "feature-logs"
+    runner = job_runner(args, root, log_dir)
     try:
         outcome = finish(args, runner, flow, graph, repo)
-        runner.finish_uploads()
-    except (RuntimeError, flow.FlowError) as error:
+        if args.role == "session":
+            from afk_delivery import release_handoff
+
+            if outcome != "session complete":
+                return 1
+            return release_handoff()
+        if not args.role:
+            runner.finish_uploads()
+    except (RuntimeError, ValueError, OSError, flow.FlowError) as error:
+        if args.role == "publish":
+            note(runner, repo, flow.tracking_number(graph), "Feature handoff failed. Review the run before retrying.")
         outcome = f"error: {error}"
     summary = redact.data({"plan": graph.plan.ident, "outcome": outcome, "log": runner.log})
     print(json.dumps(summary, indent=2))

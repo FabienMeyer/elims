@@ -64,8 +64,11 @@ may select the next chapter and its starting head.
 
 Automation jobs disable the setup-uv cache. Jobs using setup-node also disable
 automatic package-manager caching. Do not add cache save or restore steps.
-Only the planning and feature sessions (ISSUE-305) still have temporary
-exceptions for the job split. Neither exception covers caching.
+Planning and feature use the same pinned checkout, read-only session and
+separate publisher. The workflow inventory allows no mixed credential job.
+The publisher prepares issues from the reviewed plan or opens the feature
+pull request after validating the acceptance handoff. See the
+[operations guide](afk-implementation.md#feature-mode).
 
 Run `test_workflow_lint.py` with the quality dependency group installed.
 Static checks cover the checked-in workflow definitions. Hosted evidence

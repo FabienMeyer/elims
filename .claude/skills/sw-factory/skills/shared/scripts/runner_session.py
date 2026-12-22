@@ -212,6 +212,8 @@ def export_chapter(
     verdict: str,
     stream: str,
     report: str,
+    *,
+    contract: ChapterRun | None = None,
 ) -> None:
     """Snapshot the final tree only. Never upload the session's intermediate commits or raw log directory."""
     if artifact.exists() or artifact.is_symlink() or not re.fullmatch("[0-9a-f]{40}", base):
@@ -271,5 +273,5 @@ def export_chapter(
             "sha256": {name: hashlib.sha256((output / name).read_bytes()).hexdigest() for name in PAYLOAD},
         }
         (output / "outcome.json").write_text(json.dumps(record), encoding="utf-8")
-        inspect_chapter(root, output, base, issue, chapter)
+        inspect_chapter(root, output, base, issue, chapter, contract=contract)
         output.rename(artifact)
