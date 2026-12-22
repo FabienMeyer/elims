@@ -16,8 +16,7 @@ reads the tool input from stdin and prints a permission decision:
 - no output: the command is not gated.
 
 The guard is a deterministic backstop for the skill instructions, not a
-sandbox. It inspects the command text, so a program that starts ``gh`` or
-``git`` itself (for example ``python -c "subprocess.run(...)"``) is not seen.
+sandbox. It inspects command text and cannot observe subprocesses inside arbitrary programs.
 """
 
 from __future__ import annotations
@@ -143,6 +142,11 @@ def strip_prefix(words: list[str]) -> list[str]:
     index = 0
     while index < len(words):
         word = words[index]
+        if program_name(word) == "env":
+            if index + 1 < len(words) and words[index + 1].startswith("-"):
+                break
+            index += 1
+            continue
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", word) or word.lower() in PREFIX_WORDS:
             index += 1
             continue
@@ -300,12 +304,33 @@ def check_segment(words: list[str], depth: int) -> Decision | None:
         return None
     program = program_name(words[0])
     args = words[1:]
+    if program in {"eval", "source", ".", "env"}:
+        return "deny", "Dynamic shell evaluation and env options are unavailable."
+    if program == "uv" and args[:1] == ["run"] and len(args) > 1 and depth < MAX_NESTING:
+        nested = args[1:]
+        while nested and nested[0] in {"--locked", "--frozen", "--no-sync", "--no-project", "--offline", "--"}:
+            nested = nested[1:]
+        return check_segment(nested, depth + 1)
+    if program == "git":
+        for index, arg in enumerate(args):
+            config = (
+                args[index + 1] if arg == "-c" and index + 1 < len(args) else arg[2:] if arg.startswith("-c") else ""
+            )
+            if config.lstrip("=").casefold().startswith("alias."):
+                return "deny", "Inline Git aliases are unavailable."
+    interpreter = program in SHELL_WRAPPERS | {"dash", "ksh", "fish", "node", "ruby", "perl"} or re.fullmatch(
+        r"(?:python|pypy)[0-9.]*", program
+    )
+    if interpreter:
+        for arg in args:
+            if arg in {"--", "-m"} or not arg.startswith("-"):
+                break
+            if re.fullmatch(r"-[a-zA-Z]*c.*", arg) or (program in {"pwsh", "powershell"} and arg.lower() == "-c"):
+                return "deny", "Inline interpreter commands are unavailable."
     if program in SHELL_WRAPPERS and depth < MAX_NESTING:
         for index, word in enumerate(args[:-1]):
             if word.lower() in SHELL_COMMAND_FLAGS:
                 return evaluate(args[index + 1], depth + 1)
-    if program == "uv" and args[:1] == ["run"] and args[1:2] and program_name(args[1]) == "rtk":
-        program, args = "rtk", args[2:]
     if program == "rtk" and depth < MAX_NESTING:
         return check_rtk(args, depth)
     if program == "git":
@@ -358,6 +383,8 @@ def fallback(command: str) -> Decision | None:
 
 def evaluate(command: str, depth: int = 0) -> Decision | None:
     """Return the strictest decision for any simple command in ``command``."""
+    if "$(" in command or "`" in command:
+        return "deny", "Command substitution is unavailable."
     tokens = tokenize(command)
     if tokens is None:
         return fallback(command)
