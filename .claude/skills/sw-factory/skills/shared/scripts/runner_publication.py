@@ -178,6 +178,7 @@ class PublicationRunner:
 # The artifact may be produced by untrusted code. Its checksums detect corruption,
 # not authorization. Expected identity must come from the trusted job.
 PAYLOAD = ("candidate.bundle", "session.jsonl", "report.md")
+SESSION_STOPS = ("session-error", "session-transient", "session-max-turns")
 MAX_HANDOFF = 32 * 1024 * 1024
 
 
@@ -202,7 +203,11 @@ def handoff_git(root: Path, *args: str, extra: dict[str, str] | None = None) -> 
     }
     result = subprocess.run(  # noqa: S603
         ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args],  # noqa: S607
-        cwd=root, env=env, capture_output=True, timeout=90, check=False,
+        cwd=root,
+        env=env,
+        capture_output=True,
+        timeout=90,
+        check=False,
     )
     if result.returncode:
         raise ValueError(f"delivery handoff Git operation failed: {args[0]}")
@@ -238,7 +243,11 @@ def _candidate_patch(repo: Path, env: dict[str, str], base: str, head: str) -> b
         parts = name.casefold().split("/")
         if any(part in {"", ".", "..", ".git"} for part in parts) or "\\" in name or not name.isprintable():
             raise ValueError("invalid candidate path")
-        if parts[0] == ".github" or name.endswith("-limitations.json"):
+        if (
+            parts[0] == ".github"
+            or parts[-1] in {".gitmodules", ".gitattributes", ".mcp.json"}
+            or name.endswith("-limitations.json")
+        ):
             raise ValueError("protected delivery path")
         old, new, _, blob, _ = metadata.split()
         for mode in (old[1:], new):
@@ -257,7 +266,17 @@ def inspect_chapter(root: Path, artifact: Path, base: str, issue: int, chapter: 
     """Read only the declared files. Never check out, import or execute the candidate."""
     if not artifact.is_dir() or artifact.is_symlink():
         raise ValueError("missing or unsafe delivery directory")
-    if {p.name for p in artifact.iterdir()} != {*PAYLOAD, "outcome.json"}:
+    files = {p.name for p in artifact.iterdir()}
+    if files == {"stop.json"}:
+        stop = artifact / "stop.json"
+        if stop.is_symlink() or not stop.is_file() or stop.stat().st_size > 256:
+            raise ValueError("invalid stop marker")
+        raw = _safe_text(stop.read_bytes())
+        for reason in SESSION_STOPS:
+            if raw == json.dumps([issue, chapter, base, reason]):
+                return ChapterOutput(reason, "", "", b"")
+        raise ValueError("unrecognized stop marker")
+    if files != {*PAYLOAD, "outcome.json"}:
         raise ValueError("unexpected delivery files")
     content = {}
     for name in (*PAYLOAD, "outcome.json"):
@@ -265,6 +284,7 @@ def inspect_chapter(root: Path, artifact: Path, base: str, issue: int, chapter: 
         if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_HANDOFF:
             raise ValueError("invalid delivery file")
         content[name] = path.read_bytes()
+
     def unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         fields = dict(pairs)
         if len(fields) != len(pairs):
@@ -279,7 +299,12 @@ def inspect_chapter(root: Path, artifact: Path, base: str, issue: int, chapter: 
     if not all(isinstance(oid, str) and re.fullmatch("[0-9a-f]{40}", oid) for oid in (base, head)):
         raise ValueError("invalid commit ID")
     expected = {
-        "version": 1, "base": base, "head": head, "issue": issue, "chapter": chapter, "verdict": verdict,
+        "version": 1,
+        "base": base,
+        "head": head,
+        "issue": issue,
+        "chapter": chapter,
+        "verdict": verdict,
         "sha256": {name: hashlib.sha256(content[name]).hexdigest() for name in PAYLOAD},
     }
     if record != expected or type(record["version"]) is not int or type(record["issue"]) is not int:

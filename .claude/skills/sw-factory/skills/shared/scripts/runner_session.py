@@ -26,7 +26,12 @@ import redact  # noqa: E402
 import usage_metrics  # noqa: E402
 from runner_gates import ChapterRun, parse_verdict  # noqa: E402
 from runner_publication import (  # noqa: E402
-    PAYLOAD, PublicationRunner, handoff_git, inspect_chapter, quarantine,
+    PAYLOAD,
+    SESSION_STOPS,
+    PublicationRunner,
+    handoff_git,
+    inspect_chapter,
+    quarantine,
 )
 from session_stream import redact_stream  # noqa: E402
 
@@ -157,7 +162,7 @@ class Runner(PublicationRunner):
         binary = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
         command = [binary, "-p", "--permission-mode", args.permission_mode, "--max-turns", str(args.max_turns)]
         # Headless sessions skip project-enabled plugins, so load the factory plugin explicitly.
-        command += ["--plugin-dir", str(self.root / PLUGIN_DIR)]
+        command += ["--plugin-dir", str(getattr(args, "plugin_dir", self.root / PLUGIN_DIR))]
         # MCP tool definitions cost context on every turn, so start no MCP server unless the chapter needs one.
         command += ["--strict-mcp-config"]
         if chapter.browser:
@@ -199,7 +204,14 @@ class Runner(PublicationRunner):
 
 
 def export_chapter(
-    root: Path, artifact: Path, base: str, issue: int, chapter: str, verdict: str, stream: str, report: str,
+    root: Path,
+    artifact: Path,
+    base: str,
+    issue: int,
+    chapter: str,
+    verdict: str,
+    stream: str,
+    report: str,
 ) -> None:
     """Snapshot the final tree only. Never upload the session's intermediate commits or raw log directory."""
     if artifact.exists() or artifact.is_symlink() or not re.fullmatch("[0-9a-f]{40}", base):
@@ -209,6 +221,13 @@ def export_chapter(
         raise ValueError("handoff must be outside the candidate workspace")
     with tempfile.TemporaryDirectory(dir=artifact.parent) as work:
         staging = Path(work)
+        if verdict in SESSION_STOPS:
+            # Never expose a partial tree, stderr or incomplete model output on a failed session.
+            marker = staging / "stop.json"
+            marker.write_text(json.dumps([issue, chapter, base, verdict]), encoding="utf-8")
+            inspect_chapter(root, staging, base, issue, chapter)
+            staging.rename(artifact)
+            return
         repo = staging / "objects.git"
         repo.mkdir()
         env = quarantine(root, repo)
@@ -221,9 +240,20 @@ def export_chapter(
             for role in ("AUTHOR", "COMMITTER")
             for field, value in (("NAME", "Delivery runner"), ("EMAIL", "delivery@example.invalid"))
         }
-        head = handoff_git(
-            repo, "commit-tree", tree, "-p", base, "-m", "Delivery snapshot", extra={**env, **identity},
-        ).decode().strip()
+        head = (
+            handoff_git(
+                repo,
+                "commit-tree",
+                tree,
+                "-p",
+                base,
+                "-m",
+                "Delivery snapshot",
+                extra={**env, **identity},
+            )
+            .decode()
+            .strip()
+        )
         ref = "refs/heads/candidate"
         handoff_git(repo, "update-ref", ref, head, extra=env)
         output = staging / "output"
@@ -232,7 +262,12 @@ def export_chapter(
         (output / "session.jsonl").write_bytes(redact_stream(stream).encode())
         (output / "report.md").write_bytes(redact.text(report).encode())
         record = {
-            "version": 1, "base": base, "head": head, "issue": issue, "chapter": chapter, "verdict": verdict,
+            "version": 1,
+            "base": base,
+            "head": head,
+            "issue": issue,
+            "chapter": chapter,
+            "verdict": verdict,
             "sha256": {name: hashlib.sha256((output / name).read_bytes()).hexdigest() for name in PAYLOAD},
         }
         (output / "outcome.json").write_text(json.dumps(record), encoding="utf-8")

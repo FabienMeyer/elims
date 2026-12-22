@@ -12,7 +12,13 @@ sys.path[:0] = [str(SHARED / "scripts"), str(SHARED)]
 
 
 def git(root, *args):
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True, text=True).stdout.strip()
+    return subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.strip()
 
 
 @pytest.fixture
@@ -37,8 +43,16 @@ def send(pair):
     from runner_session import export_chapter
 
     source, _, target, base = pair
-    export_chapter(source, target, base, 42, "ch05", "implementation-complete",
-                   '{"message":"ghp_fakeSecret123"}\n', "VERDICT: implementation-complete\n")
+    export_chapter(
+        source,
+        target,
+        base,
+        42,
+        "ch05",
+        "implementation-complete",
+        '{"message":"ghp_fakeSecret123"}\n',
+        "VERDICT: implementation-complete\n",
+    )
 
 
 def receive(pair):
@@ -49,7 +63,7 @@ def receive(pair):
 
 
 def test_round_trip_preserves_trusted_checkout(pair):
-    source, trusted, target, base = pair
+    source, trusted, _, base = pair
     send(pair)
     result = receive(pair)
     assert result.verdict == "implementation-complete"
@@ -61,10 +75,17 @@ def test_round_trip_preserves_trusted_checkout(pair):
     assert not (trusted / "receipt.json").exists()
 
 
-@pytest.mark.parametrize("field,value", [
-    ("issue", 43), ("chapter", "ch06"), ("base", "0" * 40),
-    ("head", "0" * 40), ("verdict", "unknown"), ("version", True),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("issue", 43),
+        ("chapter", "ch06"),
+        ("base", "0" * 40),
+        ("head", "0" * 40),
+        ("verdict", "unknown"),
+        ("version", True),
+    ],
+)
 def test_wrong_identity(pair, field, value):
     send(pair)
     outcome = pair[2] / "outcome.json"
@@ -94,10 +115,15 @@ def test_link_is_not_an_artifact(pair):
         receive(pair)
 
 
-@pytest.mark.parametrize("name,value", [
-    ("config", "ghp_fixtureKey"), ("config", "fixture-private-value"),
-    (".github/workflows/test.yml", "name: forbidden"), ("link", None),
-])
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("config", "ghp_fixtureKey"),
+        ("config", "fixture-private-value"),
+        (".github/workflows/test.yml", "name: forbidden"),
+        ("link", None),
+    ],
+)
 def test_unsafe_candidate_never_released(pair, monkeypatch, name, value):
     monkeypatch.setenv("FAKE_API_KEY", "fixture-private-value")
     path = pair[0] / name
@@ -169,7 +195,20 @@ def test_candidate_applies_to_separate_worktree(pair, tmp_path):
     result = receive(pair)
     candidate = tmp_path / "candidate"
     git(pair[1], "worktree", "add", "-q", "--detach", str(candidate), pair[3])
-    subprocess.run(["git", "apply", "--index", "-"], cwd=candidate, input=result.patch, check=True)
+    subprocess.run(["git", "apply", "--index", "-"], cwd=candidate, input=result.patch, check=True)  # noqa: S607
     assert (candidate / "sample").read_text() == "after\n"
     assert json.loads((candidate / "receipt.json").read_text()) == {"result": "ok"}
     assert (pair[1] / "sample").read_text() == "before\n"
+
+
+@pytest.mark.parametrize("verdict", ["session-transient", "session-error", "session-max-turns"])
+def test_session_failure_never_transfers_candidate(pair, verdict):
+    from runner_session import export_chapter
+
+    source, _, artifact, base = pair
+    export_chapter(source, artifact, base, 42, "ch05", verdict, "ghp_fakeSecret", "")
+    assert not (artifact / "candidate.bundle").exists()
+    result = receive(pair)
+    assert result.verdict == verdict
+    assert result.patch == b""
+    assert "fakeSecret" not in result.stream

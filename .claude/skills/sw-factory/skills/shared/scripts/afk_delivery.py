@@ -39,12 +39,14 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 SCRIPTS = Path(__file__).resolve().parent
 SHARED = SCRIPTS.parent
@@ -64,7 +66,6 @@ import usage_metrics  # noqa: E402
 from merge_readiness import limitation_decision_problem  # noqa: E402
 from review_anchor import anchored_tree_id  # noqa: E402
 from run_manifest import RunManifest as RunManifest  # noqa: E402
-from session_stream import redact_stream as redact_stream  # noqa: E402
 from runner_checkpoint import open_checkpoint  # noqa: E402
 from runner_gates import (  # noqa: E402
     CHAPTERS,
@@ -72,18 +73,23 @@ from runner_gates import (  # noqa: E402
     ESCALATION_STOP,
     ChapterRun,
     changed_paths,
-    parse_verdict as parse_verdict,
     verification_verdict,
 )
-from runner_publication import GITHUB_PR, TRANSITIONS, resume_status  # noqa: E402
-from runner_session import (  # noqa: E402
-    Runner,
-    SessionOutcome as SessionOutcome,
-    chapter_model as chapter_model,
-    result_text as result_text,
-    session_metrics as session_metrics,
-    session_outcome as session_outcome,
+from runner_gates import (  # noqa: E402
+    parse_verdict as parse_verdict,
 )
+from runner_publication import (  # noqa: E402
+    GITHUB_PR,
+    TRANSITIONS,
+    PublicationRunner,
+    inspect_chapter,
+    resume_status,
+)
+from session_stream import redact_stream as redact_stream  # noqa: E402
+
+if TYPE_CHECKING:
+    from runner_session import Runner
+
 from workflow_policy import (  # noqa: E402
     CONVENTIONAL_TYPE,
     FEATURE_MODE,
@@ -121,6 +127,15 @@ End your final response with exactly one line: VERDICT: <verdict>
 
 EVIDENCE_DIRECTORY = "docs/product/traceability"
 METRICS_MARKER = "<!-- elims-metrics -->"
+
+
+def __getattr__(name: str) -> Any:
+    """Keep the original Python API without importing a model client in publication jobs."""
+    if name in {"Runner", "SessionOutcome", "chapter_model", "result_text", "session_metrics", "session_outcome"}:
+        import runner_session
+
+        return getattr(runner_session, name)
+    raise AttributeError(name)
 
 
 def load_flow() -> ModuleType:
@@ -357,6 +372,15 @@ def deliver_chapters(
     base = runner.run(["git", "merge-base", "HEAD", args.base]).strip() or args.base
     head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
     runner.manifest = open_checkpoint(runner.root, runner.log_dir, leaf, base)
+    single = getattr(args, "role", None) == "publish"
+    if single and args.chapter != "ch05":
+        # The preceding trusted job, never the session, supplies the exact published commit.
+        if head != os.environ.get("EXPECTED_HEAD"):
+            raise ValueError("previous publication head changed")
+        for earlier in CHAPTERS:
+            if earlier == args.chapter:
+                break
+            runner.manifest.complete_chapter(earlier, head, str(runner.log_dir / f"{earlier}-report.md"))
     evidence_directory = runner.root / "docs" / "product" / "traceability"
     evidence_stem = f"ISSUE-{leaf['issue']}"
     leaf["verification_receipt"] = str(evidence_directory / f"{evidence_stem}-ch06.json")
@@ -374,6 +398,19 @@ def deliver_chapters(
         runner.note(leaf, repo, outcome, "escalated", saved.escalations)
         return outcome
     saved_report = evidence_directory / f"{evidence_stem}-ch06-report.txt"
+    if single and args.chapter in {"ch05", "ch06"} and (args.artifact / "resume.json").exists():
+        marker = args.artifact / "resume.json"
+        if (
+            not saved
+            or marker.is_symlink()
+            or not marker.is_file()
+            or marker.stat().st_size > 256
+            or json.loads(marker.read_text(encoding="utf-8")) != {"chapter": args.chapter, "head": head}
+        ):
+            raise ValueError("unverified resume marker")
+    if single and saved and args.chapter == "ch05":
+        # The trusted job independently verified the pushed decision. Chapter 6 will reopen the draft.
+        return "chapter-complete"
     if saved and saved.decision:
         # The recorded decision is the human resolution of the stop, and it moved the head by one commit.
         if runner.manifest.snapshot()["blocker"]:
@@ -416,6 +453,8 @@ def deliver_chapters(
         if key in completed:
             runner.log.append(f"resumed: {key} already completed")
             continue
+        if single and key != args.chapter:
+            raise ValueError("unexpected delivery chapter")
         chapter = CHAPTERS[key]
         resumed = key == "ch06" and saved is not None
         runner.manifest.start_chapter(key, int(leaf.get("retry_budget", 3)))
@@ -431,6 +470,25 @@ def deliver_chapters(
         if resumed:
             verdict = chapter.success
             reports[key] = saved_report
+        elif single:
+            result = inspect_chapter(runner.root, args.artifact, phase_start_head, leaf["issue"], key)
+            if result.patch:
+                patch = runner.log_dir / "approved-input.patch"
+                patch.write_bytes(result.patch)
+                runner.run(["git", "apply", "--index", "--", str(patch)])
+            reports[key] = runner.log_dir / f"{key}-report.md"
+            reports[key].write_text(result.report, encoding="utf-8")
+            (runner.log_dir / f"{key}.jsonl").write_text(result.stream, encoding="utf-8")
+            rounds = re.findall(r"^\s*ROUNDS:\s*(\d+)\s*$", result.report, re.MULTILINE)
+            runner.metrics.append(
+                {
+                    "chapter": key,
+                    "rounds": int(rounds[-1]) if rounds else None,
+                    **usage_metrics.session_usage(result.stream),
+                }
+            )
+            verdict = result.verdict
+            record_observations(runner, leaf, key)
         else:
             try:
                 verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)
@@ -507,6 +565,8 @@ def deliver_chapters(
             return outcome
         runner.commit(f"{title} ({key} evidence, #{leaf['issue']})")
         if key == "ch05":
+            if single:
+                runner.run(["git", "push", "-u", "origin", leaf["branch"]], mutation=True, mutation_key="push:ch05")
             move(TRANSITIONS["ch05"][0])
         elif key == "ch06":
             runner.run(
@@ -572,6 +632,8 @@ def deliver_chapters(
             return outcome
         final_head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
         runner.manifest.complete_chapter(key, final_head, str(reports[key]))
+        if single:
+            return "chapter-complete"
     return "unknown"
 
 
@@ -614,6 +676,140 @@ def ensure_integration_branch(runner: Runner, branch: str, base: str) -> str:
     return base if not runner.dry_run else f"origin/{branch}"
 
 
+def split_checkout(args: argparse.Namespace, runner: PublicationRunner, leaf: dict[str, Any]) -> str:
+    """Resolve local remote-tracking refs from the full, pinned checkout. No session fetch or push."""
+    if leaf["state"] != "OPEN" or not leaf["ready"]:
+        raise ValueError("delivery requires a ready, open leaf")
+    refs = runner.run(["git", "for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin/"]).splitlines()
+    pattern = re.compile(rf"[a-z]+/{leaf['issue']}-[a-z0-9-]+")
+    branches = [ref for ref in refs if pattern.fullmatch(ref)]
+    if len(branches) > 1:
+        raise ValueError("ambiguous leaf branch")
+    if branches:
+        leaf["branch"] = branches[0]
+    if not pattern.fullmatch(leaf["branch"]):
+        raise ValueError("invalid leaf branch")
+    base = runner.run(["git", "rev-parse", "HEAD"]).strip()
+    args.base = "origin/main"
+    if runner.run(["git", "rev-parse", args.base]).strip() != base:
+        raise ValueError("main moved since the event")
+    if leaf.get("delivery_mode") == FEATURE_MODE:
+        integration = leaf["integration_branch"]
+        if not re.fullmatch(r"integration/[0-9]+-[a-z0-9-]+", integration):
+            raise ValueError("invalid integration branch")
+        if integration not in refs and runner.publish:
+            runner.run(["git", "push", "origin", f"{base}:refs/heads/{integration}"], mutation=True)
+        if integration in refs or runner.publish:
+            args.base = f"origin/{integration}"
+    source = f"origin/{leaf['branch']}" if branches else args.base
+    head = runner.run(["git", "rev-parse", source]).strip()
+    if args.chapter != "ch05" and (not branches or head != os.environ.get("EXPECTED_HEAD")):
+        raise ValueError("publication head mismatch")
+    # A candidate must never replace plugin or project hooks used by the next session.
+    controls = [".claude/settings.json", ".claude/settings.local.json", ".claude/hooks", ".mcp.json"]
+    if runner.run(["git", "diff", "--name-only", base, head, "--", *controls]).strip():
+        raise ValueError("candidate changes session control files")
+    candidate = runner.log_dir.parent / "candidate"
+    runner.run(["git", "worktree", "add", "-b", leaf["branch"], str(candidate), head])
+    runner.root = candidate
+    return head
+
+
+def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work: Path) -> int:
+    from runner_session import Runner, export_chapter
+
+    runner = Runner(root, False, False, work / "logs")
+    key = args.chapter
+    head = split_checkout(args, runner, leaf)
+    base = runner.run(["git", "merge-base", "HEAD", args.base]).strip()
+    directory = runner.root / EVIDENCE_DIRECTORY
+    stem = f"ISSUE-{leaf['issue']}"
+    leaf["verification_receipt"] = str(directory / f"{stem}-ch06.json")
+    leaf["documentation_receipt"] = str(directory / f"{stem}-ch07.json")
+    args.artifact.parent.mkdir(parents=True, exist_ok=True)
+    if args.artifact.parent.is_symlink():
+        raise ValueError("unsafe handoff directory")
+    saved = saved_escalation(runner, leaf, head, directory) if key != "ch08" else None
+    if saved and key in {"ch05", "ch06"}:
+        # A marker is only a hint. Publication checks the receipt, decision and remote commit again.
+        args.artifact.mkdir()
+        marker = args.artifact / "resume.json"
+        marker.write_text(json.dumps({"head": head, "chapter": key}), encoding="utf-8")
+        return release_handoff()
+    previous = {"ch06": "ch05", "ch07": "ch06", "ch08": "ch07"}.get(key)
+    reports = {}
+    if saved and saved.decision and key == "ch07":
+        reports["ch06"] = directory / f"{stem}-ch06-report.txt"
+        leaf["limitation_decision"] = f"{EVIDENCE_DIRECTORY}/{stem}-limitations.json"
+    elif previous:
+        report = Path(os.environ.get("RUNNER_TEMP", args.artifact.parent)) / "previous" / "report.md"
+        if report.is_symlink() or not report.is_file():
+            raise ValueError("previous report missing")
+        reports[previous] = report
+    if key == "ch07":
+        leaf["implementation_anchor"] = anchored_tree_id(runner.root, head, include_working_tree=False)
+        leaf["implementation_files"] = sorted(runner.run(["git", "diff", "--name-only", base, head]).splitlines())
+    args.plugin_dir = root / ".claude" / "skills" / "sw-factory"
+    chapter = CHAPTERS[key]
+    verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)
+    redact.receipts(directory, stem, leaf["local_id"])
+    export_chapter(
+        runner.root,
+        args.artifact,
+        head,
+        leaf["issue"],
+        key,
+        verdict,
+        (runner.log_dir / f"{key}.jsonl").read_text(encoding="utf-8"),
+        (runner.log_dir / f"{key}-report.md").read_text(encoding="utf-8"),
+    )
+    return release_handoff()
+
+
+def release_handoff() -> int:
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with Path(output).open("a", encoding="utf-8") as handle:
+            handle.write("artifacts_safe=true\n")
+    return 0
+
+
+def publish_one(
+    args: argparse.Namespace,
+    runner: PublicationRunner,
+    leaf: dict[str, Any],
+    config: tuple[str, int, str],
+) -> int:
+    """Only the publication job can mutate GitHub. Missing or failed handoffs fail closed."""
+    owner, project, repo = config
+    key = args.chapter
+    started = time.monotonic()
+    try:
+        if args.session_result != "success" or args.artifact.is_symlink() or not args.artifact.is_dir():
+            raise ValueError("no successful session")
+        split_checkout(args, runner, leaf)
+        outcome = deliver_chapters(args, runner, leaf, config)
+        if not outcome.startswith(("chapter-complete", "ready-to-merge", "ready-for-human-acceptance")):
+            return 1
+        if outcome == "chapter-complete":
+            head = runner.run(["git", "rev-parse", "HEAD"]).strip()
+            next_key = {"ch05": "ch06", "ch06": "ch07", "ch07": "ch08"}[key]
+            if not re.fullmatch("[0-9a-f]{40}", head):
+                raise ValueError("invalid published head")
+            with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+                output.write(f"head={head}\nnext={next_key}\n")
+        urls = file_follow_ups(runner, leaf, repo)
+        report_metrics(runner, leaf, repo, outcome, round(time.monotonic() - started), len(urls))
+        return 0
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        try:
+            current = runner.project_status(leaf, owner, project)
+            if current and current != "Blocked":
+                runner.status(leaf, owner, project, current, "Blocked")
+        finally:
+            runner.note(leaf, repo, f"{key}: session or publication failed", "blocked")
+        return 1
+
+
 @redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
     parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -633,6 +829,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--log-dir", type=Path, default=Path("artifacts/afk-delivery"))
     parser.add_argument("--skip-sync", action="store_true")
     parser.add_argument("--dry-run", action="store_true", help="print every step without running Claude or git")
+    parser.add_argument("--role", choices=("session", "publish"))
+    parser.add_argument("--chapter", choices=tuple(CHAPTERS))
+    parser.add_argument("--artifact", type=Path)
+    parser.add_argument("--session-result", default="failure")
     args = parser.parse_args(argv)
     root = args.root.resolve()
 
@@ -640,6 +840,18 @@ def main(argv: list[str] | None = None) -> int:
     leaf = flow.resolve_leaf(root, args.issue)
     config = flow.project_config(root)
     log_dir = root / args.log_dir / str(args.issue)
+    if args.role:
+        if not args.chapter or not args.artifact or args.dry_run or args.publish or args.in_place:
+            parser.error("split jobs require --chapter and --artifact and cannot use local execution flags")
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            if args.role == "publish":
+                publisher = PublicationRunner(root, True, False, work / "logs")
+                return publish_one(args, publisher, leaf, config)
+            return session_one(args, root, leaf, work)
+
+    from runner_session import Runner
+
     runner = Runner(root=root, publish=args.publish, dry_run=args.dry_run, log_dir=log_dir)
     if not args.dry_run:
         runner.run(["git", "fetch", "--quiet", "origin", args.base.removeprefix("origin/")])

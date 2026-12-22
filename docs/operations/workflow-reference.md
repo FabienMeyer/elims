@@ -55,12 +55,17 @@ runs `status.py` from `main`. Learn, report, label waves and main guard also
 check out `main`. Main guard builds a revert in a separate worktree so the
 project helper continues to execute from the original checkout.
 
-All nine automation jobs disable the setup-uv cache. Jobs using setup-node
-also disable automatic package-manager caching. Do not add cache save or
-restore steps. The delivery session (ISSUE-304) and the planning and feature
-sessions (ISSUE-305) still require isolation from publication. These three
-temporary exceptions apply only to the job split. Remove each exception
-when the trusted and session jobs separate.
+Delivery pins both jobs to the event SHA on `main`. Each session has read-only
+GitHub permissions and no persisted checkout credential. A separate publication
+job receives the [chapter handoff](afk-implementation.md#delivery-jobs-and-handoff),
+validates it outside the base checkout and owns remote writes. A failed session
+still schedules its publisher after maintainer authorization. Only the publisher
+may select the next chapter and its starting head.
+
+Automation jobs disable the setup-uv cache. Jobs using setup-node also disable
+automatic package-manager caching. Do not add cache save or restore steps.
+Only the planning and feature sessions (ISSUE-305) still have temporary
+exceptions for the job split. Neither exception covers caching.
 
 Run `test_workflow_lint.py` with the quality dependency group installed.
 Static checks cover the checked-in workflow definitions. Hosted evidence
