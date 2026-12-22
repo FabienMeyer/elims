@@ -100,3 +100,10 @@ def test_ci_head_evidence_and_project_gates_all_fail_closed() -> None:
     result = readiness.assess(value)
     assert result.ready is False
     assert len(result.blockers) == 5
+
+
+def test_migration_path_keeps_acceptance_despite_trivial_label():
+    value = base()
+    value.update(workflow_profile="trivial", factors=["documentation-only"], changed_paths=["backend/alembic/x.py"])
+    result = readiness.assess(value)
+    assert result.acceptance_required and not result.ready

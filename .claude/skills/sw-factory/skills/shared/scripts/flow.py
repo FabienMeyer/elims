@@ -84,6 +84,7 @@ from workflow_policy import (  # noqa: E402
     READY_LABEL,
     TYPE_TO_BRANCH,
     delivery_mode,
+    effective_policy,
     profile_name,
     risk_label,
 )
@@ -640,6 +641,15 @@ def resolve_leaf(root: Path, number: int, issue: dict[str, Any] | None = None) -
     change_factors = (
         [item.strip().strip("`") for item in factors_match.group(1).split(",") if item.strip()] if factors_match else []
     )
+    # Issue metadata can add requirements, but cannot lower the trusted plan.
+    body = graph.plan.path.read_text(encoding="utf-8")
+    sections = re.findall(rf"^### {re.escape(local_id)}:[^\n]*\n(.*?)(?=^#|\Z)", body, re.M | re.S)
+    for section in sections:
+        for entry in re.findall(r"^- \*\*Change factors:\*\*[ \t]*(.+)$", section, re.M):
+            change_factors.extend(item.strip().strip("`") for item in entry.split(","))
+        for entry in re.findall(r"^- \*\*Workflow profile:\*\*[ \t]*(.+)$", section, re.M):
+            profile = profile_name([f"workflow:{profile}", "workflow:" + entry.strip().strip("`")])
+    profile, change_factors = effective_policy(profile, change_factors, [])
     if retry_budget < 1:
         raise FlowError(f"#{number}: retry budget must be at least 1")
     scope_match = re.match(r"\[([a-z]+)\]", issue["title"])
@@ -1046,6 +1056,11 @@ def accept_limitations(
     branch = branches[0]
     git(root, "fetch", "--quiet", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
     tip = git(root, "rev-parse", f"refs/remotes/origin/{branch}")
+    base_ref = "origin/" + str(leaf.get("integration_branch") or "main")
+    paths = git(root, "diff", "--name-only", "--no-renames", "-z", f"{base_ref}...{tip}", "--").split("\0")
+    leaf["workflow_profile"], leaf["change_factors"] = effective_policy(
+        leaf["workflow_profile"], leaf["change_factors"], paths
+    )
     directory = "docs/product/traceability"
     try:
         receipt = json.loads(git(root, "show", f"{tip}:{directory}/ISSUE-{issue}-ch06.json"))

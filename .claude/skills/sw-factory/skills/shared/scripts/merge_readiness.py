@@ -21,7 +21,7 @@ SHARED = Path(__file__).resolve().parents[1]
 if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
 
-from workflow_policy import POLICY_VERSION, human_acceptance_required  # noqa: E402
+from workflow_policy import POLICY_VERSION, effective_policy, human_acceptance_required  # noqa: E402
 
 GATE_OFFLINE: ContextVar[bool] = ContextVar("gate_offline", default=False)
 
@@ -251,6 +251,10 @@ def assess(data: dict[str, Any]) -> MergeReadiness:
         raise MergeReadinessError("factors must be a list of non-empty strings")
     risk = str(data.get("risk", ""))
     profile = str(data.get("workflow_profile", ""))
+    paths = data.get("changed_paths", [])
+    if not isinstance(paths, list) or not all(_text(path) for path in paths):
+        raise MergeReadinessError("changed_paths must be a list of non-empty strings")
+    profile, factors = effective_policy(profile, factors, paths)
     required = human_acceptance_required({f"risk:{risk}"}, profile, factors)
     commit = str(data.get("candidate_commit", ""))
     issue = data.get("issue")

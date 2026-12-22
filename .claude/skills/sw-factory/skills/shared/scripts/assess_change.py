@@ -17,6 +17,7 @@ from workflow_policy import (  # noqa: E402
     POLICY_VERSION,
     PROFILE_ORDER,
     WORKFLOW_PROFILES,
+    derived_factors,
     evidence_contract,
     recommend_profile,
 )
@@ -41,17 +42,20 @@ class ChangeAssessment:
 def assess_change(
     factors: list[str] | tuple[str, ...] | set[str],
     *,
+    changed_paths: list[str] | None = None,
     selected_profile: str | None = None,
     override_by: str | None = None,
     override_reason: str | None = None,
 ) -> ChangeAssessment:
     """Assess factors and require human attribution for a profile reduction."""
-    normalized = tuple(sorted(set(factors)))
+    normalized = tuple(sorted(set(factors) | derived_factors(changed_paths or [])))
     recommended = recommend_profile(normalized)
     selected = selected_profile or recommended
     if selected not in WORKFLOW_PROFILES:
         raise AssessmentError(f"unknown workflow profile: {selected}")
 
+    if changed_paths:
+        selected = min(selected, recommended, key=PROFILE_ORDER.index)
     reduction = PROFILE_ORDER.index(selected) > PROFILE_ORDER.index(recommended)
     if reduction and (not override_by or not override_reason):
         raise AssessmentError(f"reducing {recommended} to {selected} requires --override-by and --override-reason")
@@ -74,6 +78,7 @@ def assess_change(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--factor", action="append", default=[], help="Change factor; repeat as needed.")
+    parser.add_argument("--changed-path", action="append", help="Repository-relative path; repeat for each change.")
     parser.add_argument("--profile", choices=tuple(WORKFLOW_PROFILES))
     parser.add_argument("--override-by")
     parser.add_argument("--override-reason")
@@ -81,6 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         assessment = assess_change(
             args.factor,
+            changed_paths=args.changed_path,
             selected_profile=args.profile,
             override_by=args.override_by,
             override_reason=args.override_reason,

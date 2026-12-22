@@ -41,7 +41,7 @@ from afk_delivery import load_flow  # noqa: E402
 from afk_planning import document_job, job_checkout, job_runner  # noqa: E402
 from runner_gates import ChapterRun  # noqa: E402
 from runner_publication import PublicationRunner  # noqa: E402
-from workflow_policy import FEATURE_MODE, MERGE_LABEL, feature_acceptance_required  # noqa: E402
+from workflow_policy import FEATURE_MODE, MERGE_LABEL, effective_policy, feature_acceptance_required  # noqa: E402
 
 PR_SCOPES = frozenset(
     {"frontend", "backend", "database", "cli", "com", "instruments", "utils", "docs", "infra", "ci", "security"}
@@ -135,6 +135,9 @@ def finish(args: argparse.Namespace, runner: PublicationRunner, flow: Any, graph
                     runner, repo, tracking, f"`{branch}` conflicts with `main`. Merge `main` into it, then re-run."
                 )
 
+    if not args.dry_run:
+        paths = runner.run(["git", "diff", "--no-renames", "--name-only", "-z", args.base, "HEAD", "--"]).split("\0")
+        profile, factors = effective_policy(profile, factors, paths)
     leaf_policy = [({f"risk:{leaf['risk']}"}, str(leaf["workflow_profile"]), leaf["change_factors"]) for leaf in leaves]
     required = feature_acceptance_required(profile, factors, leaf_policy)
     tracking_url = f"https://github.com/{repo}/issues/{tracking}"
