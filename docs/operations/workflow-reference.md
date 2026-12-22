@@ -23,13 +23,35 @@ independently checks datasheets, ERC/DRC, simulations, BOM, and fabrication
 outputs in Chapter 6. Hardware evidence cannot waive physical human acceptance.
 
 Both passes use kicad-happy (`aklofas/kicad-happy` `v3.0.2`), enabled as a
-project Claude Code plugin, for schematic, PCB, SPICE, EMC, and thermal
+project Claude Code plugin pinned to commit
+`6b9767e19979cdef91631573753b1547efdbeab9`, for schematic, PCB, SPICE, EMC, and thermal
 analysis. The `KiCad design review` workflow runs the same analysis on every
 pull request that changes KiCad files, comments the report, keeps the JSON as
 evidence, and fails on a critical finding. For dense or BGA boards, the
 optional `pcb-router` MCP server runs a route-and-DRC loop of at most five
 rounds; pin swaps and part moves always go to the human. See
 `.claude/skills/sw-factory/skills/shared/rules/electronics-evidence.md`.
+
+## Tool guards
+
+The MCP hook checks exact server and tool names. Unknown pairs are
+denied in local and unattended sessions. The reviewed pairs are:
+
+- `playwright` with the browser operations in `PLAYWRIGHT_TOOLS` in
+  `guard_mcp.py`. Navigation is limited to loopback HTTP and HTTPS.
+  Browser evaluation and code execution are excluded in every environment.
+- `context-mode` and `plugin_context-mode_context-mode` with `ctx_index`,
+  `ctx_search`, `ctx_resume` and `ctx_stats`. Indexing remains limited to
+  local text or individual non-secret files.
+- `kicad` with `get_board_info` and `list_nets`. Optional router operations
+  require a separate local process outside the guarded session.
+
+The shell hook denies command substitution markers, eval, source, dot
+sourcing, inline interpreter -c commands, env options and inline Git
+aliases. Literal substitution markers can also trigger a refusal. Use
+reviewed script files and direct commands. The hooks inspect tool requests
+and cannot observe every action inside another process. Separating the
+model session from trusted publication provides the credential boundary.
 
 ## Automation boundary
 

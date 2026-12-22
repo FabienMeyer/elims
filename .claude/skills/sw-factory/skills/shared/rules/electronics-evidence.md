@@ -71,7 +71,8 @@ visually inspected, and checked by KiCad.
 
 ## Automated design review
 
-Use kicad-happy (`aklofas/kicad-happy`, pinned to `v3.0.2`) for a deterministic
+Use kicad-happy (`aklofas/kicad-happy`, release `v3.0.2`, pinned to
+`6b9767e19979cdef91631573753b1547efdbeab9`) for a deterministic
 first review of every schematic and PCB change. The project enables its Claude
 Code plugin (skills `kicad`, `spice`, `emc`, `datasheets`, `bom`, and the
 distributor and fabrication skills), and the `KiCad design review` workflow runs

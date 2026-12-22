@@ -157,3 +157,33 @@ def test_hook_is_silent_for_ungated_commands() -> None:
     result = run_hook({"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem"}})
     assert result.returncode == 0
     assert result.stdout == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo $(date)",
+        "echo `date`",
+        "git status && eval true",
+        "X=1 source config.sh",
+        ". config.sh",
+        "python3.13 -c 'pass'",
+        "uv run python -I -c 'pass'",
+        "uv run --locked python -c pass",
+        "bash -lc true",
+        "env -i true",
+        "/usr/bin/env --ignore-environment true",
+        "git -c alias.s=status s",
+        "git -calias.s=status s",
+        "rtk git -c alias.s=status s",
+    ],
+)
+def test_opaque_shell_segments_are_denied(command):
+    assert verdict(command) == "deny"
+
+
+@pytest.mark.parametrize(
+    "command", ["git -c color.ui=false status", "env LANG=C git status", "python -m pytest", "git status"]
+)
+def test_plain_commands_still_work(command):
+    assert verdict(command) is None

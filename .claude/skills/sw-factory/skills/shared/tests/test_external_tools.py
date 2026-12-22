@@ -393,7 +393,7 @@ def test_project_settings_keep_the_guards() -> None:
         ("mcp__context-mode__ctx_purge", {"project": True}, "deny"),
         ("mcp__plugin_context-mode_context-mode__ctx_execute", {"code": "x"}, "deny"),
         ("mcp__playwright__browser_navigate", {"url": "https://example.com"}, "deny"),
-        ("mcp__kicad__route_board", {}, "ask"),
+        ("mcp__kicad__route_board", {}, "deny"),
     ],
 )
 def test_mcp_guard_limits_context_mode(tool: str, tool_input: dict[str, object], expected: str | None) -> None:
@@ -607,7 +607,7 @@ def test_real_rtk_keeps_exit_codes_and_the_first_error(tmp_path: Path) -> None:
     (tmp_path / "bad.py").write_text("x: int = 'a'\n", encoding="utf-8")
     env = {**os.environ, **external_tools.rtk_environment(tmp_path)}
     options = {"cwd": tmp_path, "capture_output": True, "text": True, "env": env, "check": False}
-    raw = subprocess.run([sys.executable, "-m", "mypy", "bad.py"], **options)  # type: ignore[call-overload]
+    raw = subprocess.run([sys.executable, "-m", "mypy", "bad.py"], **options)  # type: ignore[call-overload]  # noqa: S603
     compact = subprocess.run([REAL_RTK, "mypy", "bad.py"], **options)  # type: ignore[call-overload]  # noqa: S603
     assert compact.returncode == raw.returncode != 0
     assert "Incompatible types in assignment" in compact.stdout + compact.stderr
