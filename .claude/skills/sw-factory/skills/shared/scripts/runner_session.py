@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import shutil
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,7 +25,9 @@ import external_tools  # noqa: E402
 import redact  # noqa: E402
 import usage_metrics  # noqa: E402
 from runner_gates import ChapterRun, parse_verdict  # noqa: E402
-from runner_publication import PublicationRunner  # noqa: E402
+from runner_publication import (  # noqa: E402
+    PAYLOAD, PublicationRunner, handoff_git, inspect_chapter, quarantine,
+)
 from session_stream import redact_stream  # noqa: E402
 
 SKILLS = SCRIPTS.parents[1]
@@ -192,3 +196,45 @@ class Runner(PublicationRunner):
         if kind == "verdict" and verdict is not None:
             return verdict
         return verdict if verdict and kind != "transient" else f"session-{kind}"
+
+
+def export_chapter(
+    root: Path, artifact: Path, base: str, issue: int, chapter: str, verdict: str, stream: str, report: str,
+) -> None:
+    """Snapshot the final tree only. Never upload the session's intermediate commits or raw log directory."""
+    if artifact.exists() or artifact.is_symlink() or not re.fullmatch("[0-9a-f]{40}", base):
+        raise ValueError("invalid delivery destination or base")
+    artifact = artifact.absolute()
+    if artifact.resolve().is_relative_to(root.resolve()):
+        raise ValueError("handoff must be outside the candidate workspace")
+    with tempfile.TemporaryDirectory(dir=artifact.parent) as work:
+        staging = Path(work)
+        repo = staging / "objects.git"
+        repo.mkdir()
+        env = quarantine(root, repo)
+        index = {"GIT_INDEX_FILE": str(staging / "index"), "GIT_OBJECT_DIRECTORY": str(repo / "objects"), **env}
+        handoff_git(root, "read-tree", "HEAD", extra=index)
+        handoff_git(root, "add", "-A", extra=index)
+        tree = handoff_git(root, "write-tree", extra=index).decode().strip()
+        identity = {
+            f"GIT_{role}_{field}": value
+            for role in ("AUTHOR", "COMMITTER")
+            for field, value in (("NAME", "Delivery runner"), ("EMAIL", "delivery@example.invalid"))
+        }
+        head = handoff_git(
+            repo, "commit-tree", tree, "-p", base, "-m", "Delivery snapshot", extra={**env, **identity},
+        ).decode().strip()
+        ref = "refs/heads/candidate"
+        handoff_git(repo, "update-ref", ref, head, extra=env)
+        output = staging / "output"
+        output.mkdir()
+        handoff_git(repo, "bundle", "create", str(output / PAYLOAD[0]), ref, f"^{base}", extra=env)
+        (output / "session.jsonl").write_bytes(redact_stream(stream).encode())
+        (output / "report.md").write_bytes(redact.text(report).encode())
+        record = {
+            "version": 1, "base": base, "head": head, "issue": issue, "chapter": chapter, "verdict": verdict,
+            "sha256": {name: hashlib.sha256((output / name).read_bytes()).hexdigest() for name in PAYLOAD},
+        }
+        (output / "outcome.json").write_text(json.dumps(record), encoding="utf-8")
+        inspect_chapter(root, output, base, issue, chapter)
+        output.rename(artifact)
