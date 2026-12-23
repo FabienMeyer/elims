@@ -91,6 +91,8 @@ def test_chapter_model_and_session_metrics(monkeypatch: object) -> None:
         }
     )
     metrics = afk.session_metrics(stream, "ch05", "opus")
+    assert metrics.pop("api_retries") == metrics.pop("permission_denials") == 0
+    assert metrics.pop("agents")[0]["status"] == "completed"
     assert metrics == {
         "chapter": "ch05",
         "model": "opus",
@@ -216,3 +218,66 @@ def test_only_browser_chapters_load_the_project_mcp_servers(tmp_path: Path) -> N
     # Chapters 6 and 8 never reuse earlier check results.
     assert reuse == [None, "off", None, "off"]
     assert "ELIMS_CHECK_REUSE" not in os.environ
+
+
+def test_agent_tree_survives_manifest_replay(tmp_path):
+    import hashlib
+    import json
+
+    def message(kind, time, parent, model, *blocks):
+        return {
+            "type": kind,
+            "timestamp": time,
+            "parent_tool_use_id": parent,
+            "message": {"model": model, "content": list(blocks)},
+        }
+
+    result = {"type": "tool_result", "tool_use_id": "b", "content": "private evidence", "is_error": True}
+    events = [
+        message(
+            "assistant",
+            10,
+            None,
+            "opus",
+            {"type": "tool_use", "name": "Agent", "id": "a", "input": {"subagent_type": "reviewer"}},
+        ),
+        message(
+            "assistant",
+            11,
+            "a",
+            "sonnet",
+            {"type": "tool_use", "name": "Task", "id": "b", "input": {"subagent_type": "checker"}},
+        ),
+        message("assistant", 12, "b", "haiku", {"type": "text", "text": "private response"}),
+        {"type": "system", "subtype": "api_retry"},
+        message("user", 13, "a", None, result),
+        message("user", 14, None, None, {"type": "tool_result", "tool_use_id": "a", "content": "review"}),
+        {
+            "type": "result",
+            "timestamp": 15,
+            "permission_denials": [{"input": "private denial"}],
+            "usage": {"output_tokens": 42},
+        },
+    ]
+    metrics = afk.session_metrics(
+        "\n".join(map(json.dumps, events)), "ch05", "default", command="/implementation-orchestrator"
+    )
+    assert metrics["output_tokens"] == 42
+    assert metrics["permission_denials"] == metrics["api_retries"] == 1
+    run = afk.RunManifest.open(tmp_path, {"issue": 7})
+    assert run.snapshot()["sessions"] == []
+    run.start_chapter("ch05", 3)
+    run.record_usage(metrics)
+    run.finish("ready-to-merge")
+    session = afk.RunManifest.load(tmp_path).snapshot()["sessions"][0]
+    root, a, b = session["agents"]
+    assert root["parent"] is None and root["skill"] == "implementation-orchestrator" and root["model"] == "opus"
+    assert a["parent"] == root["id"] and a["model"] == "sonnet" and a["status"] == "completed"
+    assert b["parent"] == "a" and b["skill"] == "checker" and b["model"] == "haiku"
+    assert (b["start"], b["end"], b["status"]) == (11, 13, "failed")
+    assert (
+        hashlib.sha256(json.dumps(result, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        in b["evidence_hashes"]
+    )
+    assert all(agent["evidence_hashes"] for agent in session["agents"])
+    assert "private" not in run.event_path.read_text()

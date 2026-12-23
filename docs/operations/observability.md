@@ -24,3 +24,28 @@ With the Traefik overlay, Grafana is available through the host configured by `G
 - Do not expose Prometheus publicly unless access is authenticated and restricted.
 - Protect Grafana with TLS and an identity provider or another suitable authentication layer.
 - Adjust `PROMETHEUS_RETENTION` according to available storage and operational requirements.
+
+## Delivery agent records
+
+Read `sessions` in the derived run manifest or the chapter metrics in the
+delivery comment. Each session with a final result reports the number of
+`permission_denials` and the number of `system/api_retry` events as
+`api_retries`. These are additive schema 2 fields. Older manifests replay
+with an empty session list. Missing historical counts mean unknown.
+
+Within each session, follow `parent` to an agent's `id`. The orchestrator
+uses `root` and a null parent. Agent and Task calls use their tool IDs and
+subagent type as the skill. A missing ID falls back to the event and block
+positions. The last observed assistant model takes precedence over a requested
+model. Missing models are `unknown`.
+
+- `start` and `end` use stream timestamps. An `event:N` value gives the
+  one-based order among parsed events when timing is unavailable. Do not
+  calculate elapsed time from these positions.
+- `status` is `completed`, `failed`, or `incomplete`. An unmatched call has
+  a null end. The session result describes the root only.
+- `evidence_hashes` contains SHA-256 digests of the redacted tool call and
+  matching result blocks, or the final result event for the root. Recompute
+  each from UTF-8 encoded Python JSON with sorted keys, ASCII escaping and
+  compact separators. The records omit prompts and response bodies.
+  These hashes support comparison and do not grant approval.

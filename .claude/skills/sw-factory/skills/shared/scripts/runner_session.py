@@ -65,7 +65,7 @@ def session_metrics(
         metrics["effort"] = usage_metrics.effective_effort(declared["effort"])
     if attempt is not None:
         metrics["attempt"] = attempt
-    metrics |= usage_metrics.session_usage(stream)
+    metrics |= usage_metrics.session_usage(stream, command=command)
     rounds = re.findall(r"^\s*ROUNDS:\s*(\d+)\s*$", result_text(stream), re.MULTILINE)
     if rounds:
         metrics["rounds"] = int(rounds[-1])
@@ -353,6 +353,7 @@ class Runner(PublicationRunner):
         (self.log_dir / f"{chapter.key}-report.md").write_text(text, encoding="utf-8")
         attempt = self.manifest.snapshot()["attempts"].get(chapter.key) if self.manifest else None
         metrics = session_metrics(stream, chapter.key, model, command=chapter.command, attempt=attempt)
+        record.record_usage(metrics)
         self.metrics.append(metrics)
         verdict = parse_verdict(text, chapter)
         required = {"playwright"} if chapter.browser else set()
