@@ -870,7 +870,7 @@ def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work
         leaf["issue"],
         key,
         verdict,
-        (runner.log_dir / f"{key}.jsonl").read_text(encoding="utf-8"),
+        runner.handoff_stream(key),
         (runner.log_dir / f"{key}-report.md").read_text(encoding="utf-8"),
     )
     return release_handoff()

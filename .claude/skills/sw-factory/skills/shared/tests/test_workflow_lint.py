@@ -42,7 +42,7 @@ DELIVERY = {
 
 def lint(name: str, job_id: str, job: dict) -> set[str]:
     errors = set()
-    steps = job["steps"]
+    steps = job.get("steps", [])
     checkouts = []
     setup = False
     publication = name == "elims-delivery" and job_id in DELIVERY
@@ -79,6 +79,8 @@ def lint(name: str, job_id: str, job: dict) -> set[str]:
         if action and action not in {"actions/checkout", "astral-sh/setup-uv"}:
             errors.add("unreviewed action")
         script = step.get("run", "")
+        if "@anthropic-ai/claude-code" in str(step):
+            errors.add("uncontrolled Claude install")
         if "working-directory" in step or "git checkout" in script or "git reset" in script:
             errors.add("working tree replacement")
         if "git switch" in script and not (name == "elims-learn" and 'git switch -C "$branch"' in script):
@@ -106,6 +108,7 @@ def test_inventory() -> None:
         workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert all(name not in str(workflow.get("env", {})) for name in CREDENTIALS), path
         for key, job in workflow["jobs"].items():
+            assert "uncontrolled Claude install" not in lint(path.stem, key, job)
             if any(name in str(job) for name in CREDENTIALS):
                 found.add((path.stem, key))
     assert found == set(TRUSTED.items()) | {("elims-delivery", key) for key in DELIVERY}
@@ -191,3 +194,15 @@ def test_sessions_cannot_enable_package_cache() -> None:
     node = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/setup-node@"))
     node["with"]["package-manager-cache"] = True
     assert "node cache" in lint("elims-delivery", "session_ch05", job)
+
+
+@pytest.mark.parametrize("name", ["elims-planning", "elims-feature", "elims-delivery"])
+def test_session_client_policy(name):
+    jobs = read(name)["jobs"]
+    sessions = [job for key, job in jobs.items() if key.startswith("session")]
+    assert sessions
+    for job in sessions:
+        assert "claude_runtime.py install" in str(job)
+        assert "CLAUDE_CODE_VERSION" not in str(job)
+        job["steps"].append({"run": "npm install -g @anthropic-ai/claude-code@latest"})
+        assert "uncontrolled Claude install" in lint(name, "session", job)

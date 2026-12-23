@@ -187,6 +187,13 @@ class RunManifest:
 
 
 @redact.safe_cli
+def session_manifest(root: Path, identity: dict[str, Any]) -> RunManifest:
+    """Allocate a fresh immutable session record without replacing recovery history."""
+    import uuid
+
+    return RunManifest.open(root / "sessions" / uuid.uuid4().hex, identity)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = redact.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)

@@ -176,3 +176,16 @@ def normalized(chapter: Mapping[str, Any]) -> dict[str, Any]:
 def weighted_tokens(chapter: Mapping[str, Any]) -> float:
     record = normalized(chapter)
     return sum(_int(record.get(key)) * weight for key, weight in WEIGHTS.items())
+
+
+def observed_models(stream: str) -> list[str]:
+    """Keep observed assistant and usage model IDs separate from requested aliases."""
+    names = set()
+    for event in _events(stream):
+        message = event.get("message")
+        if event.get("type") == "assistant" and isinstance(message, dict):
+            names.add(message.get("model") if isinstance(message.get("model"), str) else "")
+        usage = event.get("modelUsage")
+        if event.get("type") == "result" and isinstance(usage, dict):
+            names.update(usage)
+    return sorted(name for name in names if re.fullmatch(r"[a-zA-Z0-9._:/-]{1,160}", name))
