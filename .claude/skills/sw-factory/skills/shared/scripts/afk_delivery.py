@@ -458,6 +458,9 @@ def update_policy(runner: Runner, leaf: dict[str, Any], base: str) -> None:
     )
 
 
+RETRYABLE_STOPS = {"session-transient", "session-timeout", "session-cancelled", "session-max-turns"}
+
+
 def deliver_chapters(
     args: argparse.Namespace, runner: Runner, leaf: dict[str, Any], config: tuple[str, int, str]
 ) -> str:
@@ -471,6 +474,7 @@ def deliver_chapters(
     durable = single and runner_checkpoint.enabled()
     runner.manifest = runner_checkpoint.open_checkpoint(runner.root, runner.log_dir, leaf, base, durable=durable)
     checkpoint = runner.manifest.snapshot()
+    retry_id = ""
     retry = False
     if durable and checkpoint["last_head"] == head and args.chapter in checkpoint["completed_chapters"]:
         runner.manifest.remote_tip = None
@@ -479,8 +483,13 @@ def deliver_chapters(
         durable
         and (blocker := checkpoint["blocker"])
         and blocker["chapter"] == args.chapter
-        and blocker["verdict"] == "session-transient"
+        and blocker["verdict"] in RETRYABLE_STOPS
     ):
+        if retry_id := os.environ.get("ELIMS_RETRY_ID", ""):
+            flow = load_flow()
+            notes = flow.delivery_notes(flow.issue_comments(repo, leaf["issue"]))
+            if not notes or notes[-1].get("class") != "retrying" or notes[-1].get("retry_id") != retry_id:
+                raise ValueError("retry dispatch does not match the latest delivery note")
         runner.manifest.append("chapter-retry", {"chapter": args.chapter})
         retry = True
     if not runner.dry_run:
@@ -534,6 +543,17 @@ def deliver_chapters(
         return str(state["outcome"])
     completed = set(state["completed_chapters"])
     reports = {key: Path(path) for key, path in state["evidence"].items()}
+    policy = risk_policy({f"risk:{leaf['risk']}"})
+    labels = {f"risk:{leaf['risk']}"}
+    factors = leaf.get("change_factors", [])
+    mode = str(leaf.get("delivery_mode") or "leaf")
+    plan = list(delivery_chapters(labels, leaf["workflow_profile"], factors, mode))
+    pending = next((key for key in plan if key not in completed), None)
+    budget = int(leaf.get("retry_budget", 3))
+    if pending:
+        if single and pending != args.chapter:
+            raise ValueError("unexpected delivery chapter")
+        runner.manifest.start_chapter(pending, budget, retry_id=retry_id)
     current = resume_status(completed)
 
     def move(to: str) -> None:
@@ -555,11 +575,6 @@ def deliver_chapters(
             move("Implementation")
         if saved:
             move("Technical verification")
-    policy = risk_policy({f"risk:{leaf['risk']}"})
-    labels = {f"risk:{leaf['risk']}"}
-    factors = leaf.get("change_factors", [])
-    mode = str(leaf.get("delivery_mode") or "leaf")
-    plan = list(delivery_chapters(labels, leaf["workflow_profile"], factors, mode))
     for key in plan:
         if key in completed:
             runner.log.append(f"resumed: {key} already completed")
@@ -568,7 +583,8 @@ def deliver_chapters(
             raise ValueError("unexpected delivery chapter")
         chapter = CHAPTERS[key]
         resumed = key == "ch06" and saved is not None
-        runner.manifest.start_chapter(key, int(leaf.get("retry_budget", 3)))
+        if key != pending:
+            runner.manifest.start_chapter(key, budget)
         phase_start_head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
         if key == "ch07" and not runner.dry_run:
             leaf["implementation_anchor"] = anchored_tree_id(runner.root, phase_start_head, include_working_tree=False)
@@ -864,7 +880,7 @@ def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work
                 f"Previously verified {key} at {head}. Review committed evidence.\n", encoding="utf-8"
             )
             return release_handoff()
-        if not state["blocker"] or state["blocker"]["verdict"] == "session-transient":
+        if not state["blocker"] or state["blocker"]["verdict"] in RETRYABLE_STOPS:
             if state["last_head"] and state["last_head"] != head:
                 raise ValueError("checkpoint head changed")
         elif key == "ch08" or not saved_escalation(runner, leaf, head, directory):

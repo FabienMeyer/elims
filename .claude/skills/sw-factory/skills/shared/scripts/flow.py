@@ -52,6 +52,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -1239,13 +1240,14 @@ def main(argv: list[str] | None = None) -> int:
                     decision = retry_decision(notes, now, args.wait_minutes, args.budget)
                     print(f"#{number}: {decision}")
                     if decision == "retry" and args.apply:
-                        marker = {"class": "retrying", "at": now.isoformat(timespec="seconds")}
+                        retry_id = uuid.uuid4().hex
+                        marker = {"class": "retrying", "retry_id": retry_id, "at": now.isoformat(timespec="seconds")}
                         text = "Restarting the delivery after a transient stop.\n\n"
                         text += f"<!-- elims-delivery: {json.dumps(marker)} -->"
                         comment = [GH, "issue", "comment", str(number), "--repo", repo, "--body", text]
                         subprocess.run(comment, check=True, capture_output=True)  # noqa: S603
                         dispatch = [GH, "workflow", "run", "elims-delivery.yml", "--repo", repo]
-                        dispatch += ["-f", f"issue={number}"]
+                        dispatch += ["-f", f"issue={number}", "-f", f"retry_id={retry_id}"]
                         subprocess.run(dispatch, check=True, capture_output=True)  # noqa: S603
                         started += 1
             print(f"started {started} delivery run(s)")

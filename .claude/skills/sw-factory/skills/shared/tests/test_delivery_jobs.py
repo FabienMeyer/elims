@@ -309,8 +309,8 @@ def test_early_lookup_failure_only_reports_published_leaves(tmp_path, monkeypatc
     assert actions == ([(7, "harness-error"), "Blocked"] if verified else [])
 
 
-@pytest.mark.parametrize("enabled", [True, False])
-def test_transient_restart_in_fresh_checkouts(tmp_path, monkeypatch, enabled):
+@pytest.mark.parametrize(("enabled", "explicit"), [(True, False), (True, True), (False, False)])
+def test_transient_restart_in_fresh_checkouts(tmp_path, monkeypatch, enabled, explicit):
     import afk_delivery as delivery
     import runner_session
 
@@ -336,6 +336,8 @@ def test_transient_restart_in_fresh_checkouts(tmp_path, monkeypatch, enabled):
     monkeypatch.setattr(runner_session, "Runner", lambda *args: original(*args, execute=agents))
     previous = None
     for index, key in enumerate(["ch05", "ch06", "ch05", "ch06"]):
+        if explicit and index == 2:
+            schedule_retry(delivery, monkeypatch)
         stage = tmp_path / f"job-{index}"
         stage.mkdir()
         monkeypatch.setenv("RUNNER_TEMP", str(stage))
@@ -368,6 +370,32 @@ def test_transient_restart_in_fresh_checkouts(tmp_path, monkeypatch, enabled):
         assert "report.md" not in fixtures.git(bare, "ls-tree", "--name-only", "refs/elims/runs/7")
     if enabled:
         assert agents.chapters == ["ch05", "ch06", "ch06"]
+        starts = [
+            json.loads(line)["data"]["attempt"]
+            for line in events.splitlines()
+            if json.loads(line)["kind"] == "chapter-started"
+        ]
+        assert starts == ([1, 1, 2] if explicit else [1, 1])
+
+
+def schedule_retry(delivery, monkeypatch):
+    flow = delivery.load_flow()
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", "owner")
+    comments = [{"user": {"login": "owner"}, "body": '<!-- elims-delivery: {"class":"transient"} -->'}]
+    monkeypatch.setattr(delivery, "load_flow", lambda: flow)
+    monkeypatch.setattr(flow, "issue_comments", lambda *args: comments)
+    commands = []
+    with monkeypatch.context() as local:
+        local.setattr(flow, "project_config", lambda root: ("owner", 1, "owner/repo"))
+        local.setattr(flow, "published_plans", lambda root: [1])
+        local.setattr(flow, "leaf_numbers", lambda graph: [7])
+        local.setattr(flow, "issue_states", lambda numbers: {7: {"state": "OPEN", "labels": [flow.READY_LABEL]}})
+        local.setattr(flow.subprocess, "run", lambda command, **kw: commands.append(command))
+        assert flow.main(["retry", "--apply"]) == 0
+    note, dispatch = commands
+    comments.append({"user": {"login": "owner"}, "body": note[-1]})
+    assert dispatch[-1].startswith("retry_id=")
+    monkeypatch.setenv("ELIMS_RETRY_ID", dispatch[-1].split("=")[1])
 
 
 def test_checkpoint_redaction_and_concurrent_writer(tmp_path, monkeypatch):
