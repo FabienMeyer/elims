@@ -33,6 +33,7 @@ together.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -98,9 +99,84 @@ def skill_calls(stream: str) -> Counter[str]:
     return calls
 
 
-def session_usage(stream: str) -> dict[str, Any]:
+def _label(value: Any, fallback: str = "unknown") -> str:
+    return value if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.:/-]{1,128}", value) else fallback
+
+
+def _stamp(event: dict[str, Any], index: int) -> Any:
+    stamp = event.get("timestamp")
+    if type(stamp) in (int, float) or (isinstance(stamp, str) and re.fullmatch(r"[0-9T:.+Z-]{1,40}", stamp)):
+        return stamp
+    return f"event:{index}"
+
+
+def _digest(block: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(block, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _agents(events: list[dict[str, Any]], command: str) -> list[dict[str, Any]]:
+    """Join Agent/Task tool calls to their nested assistant messages and results."""
+    root = {
+        "id": "root",
+        "parent": None,
+        "skill": _label(command.lstrip("/"), "session"),
+        "model": "unknown",
+        "start": _stamp(events[0], 1),
+        "end": None,
+        "status": "incomplete",
+        "evidence_hashes": [],
+    }
+    agents = {"root": root}
+    for index, event in enumerate(events, 1):
+        kind = event.get("type")
+        stamp = _stamp(event, index)
+        if kind == "result":
+            failed = event.get("is_error") or str(event.get("subtype", "")).startswith("error")
+            root.update(end=stamp, status="failed" if failed else "completed", evidence_hashes=[_digest(event)])
+            continue
+        message = event.get("message")
+        if not isinstance(message, dict):
+            continue
+        parent = _label(event.get("parent_tool_use_id"), "root")
+        if kind == "assistant" and parent in agents and message.get("model"):
+            agents[parent]["model"] = _label(message["model"])
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for offset, item in enumerate(content):
+            if not isinstance(item, dict):
+                continue
+            if kind == "assistant" and item.get("type") == "tool_use" and str(item.get("name")) in AGENT_TOOLS:
+                key = _label(item.get("id"), f"call:{index}:{offset}")
+                data = item.get("input")
+                if not isinstance(data, dict):
+                    data = {}
+                agents.setdefault(
+                    key,
+                    {
+                        "id": key,
+                        "parent": parent,
+                        "skill": _label(data.get("subagent_type"), "general-purpose"),
+                        "model": _label(data.get("model")),
+                        "start": stamp,
+                        "end": None,
+                        "status": "incomplete",
+                        "evidence_hashes": [_digest(item)],
+                    },
+                )
+            elif kind == "user" and item.get("type") == "tool_result":
+                key = _label(item.get("tool_use_id"), "")
+                if key in agents and key != "root":
+                    agent = agents[key]
+                    agent.update(end=stamp, status="failed" if item.get("is_error") else "completed")
+                    agent["evidence_hashes"].append(_digest(item))
+    return list(agents.values())
+
+
+def session_usage(stream: str, *, command: str = "") -> dict[str, Any]:
     """Return the usage fields of the session's ``result`` event, or an empty dict without one."""
-    result = next((e for e in reversed(_events(stream)) if e.get("type") == "result"), None)
+    events = _events(stream)
+    result = next((e for e in reversed(events) if e.get("type") == "result"), None)
     if result is None:
         return {}
     usage = result.get("usage") or {}
@@ -131,6 +207,10 @@ def session_usage(stream: str) -> dict[str, Any]:
             for name, entry in sorted(models.items())
             if isinstance(entry, dict)
         }
+    denials = result.get("permission_denials")
+    metrics["permission_denials"] = len(denials) if isinstance(denials, list) else _int(denials)
+    metrics["api_retries"] = sum(e.get("type") == "system" and e.get("subtype") == "api_retry" for e in events)
+    metrics["agents"] = _agents(events, command)
     calls = skill_calls(stream)
     if calls:
         metrics["ai_calls"] = dict(sorted(calls.items()))

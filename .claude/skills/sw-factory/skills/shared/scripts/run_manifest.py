@@ -114,6 +114,7 @@ class RunManifest:
         self._write_snapshot()
 
     def snapshot(self) -> dict[str, Any]:
+        sessions = []
         completed: list[str] = []
         attempts: dict[str, int] = {}
         evidence: dict[str, str] = {}
@@ -143,10 +144,13 @@ class RunManifest:
                 blocker = None
             elif kind == "operation-completed":
                 operations.add(data["key"])
+            elif kind == "session-usage":
+                sessions.append(data)
             elif kind == "run-finished":
                 outcome = data["outcome"]
         return {
             "identity": self.identity,
+            "sessions": sessions,
             "completed_chapters": completed,
             "attempts": attempts,
             "evidence": evidence,
@@ -217,6 +221,20 @@ class RunManifest:
     def complete_operation(self, key: str) -> None:
         if not self.operation_completed(key):
             self.append("operation-completed", {"key": self.operation_key(key)})
+
+    def record_usage(self, metrics: dict[str, Any]) -> None:
+        if metrics.get("agents"):
+            chapter = metrics["chapter"]
+            self.append(
+                "session-usage",
+                {
+                    "chapter": chapter,
+                    "attempt": self.snapshot()["attempts"].get(chapter, metrics.get("attempt", 1)),
+                    "agents": metrics["agents"],
+                    "permission_denials": metrics["permission_denials"],
+                    "api_retries": metrics["api_retries"],
+                },
+            )
 
     def finish(self, outcome: str) -> None:
         if not self.snapshot()["outcome"]:

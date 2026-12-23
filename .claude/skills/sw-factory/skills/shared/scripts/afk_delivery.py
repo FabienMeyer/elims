@@ -611,7 +611,7 @@ def deliver_chapters(
                 {
                     "chapter": key,
                     "rounds": int(rounds[-1]) if rounds else None,
-                    **usage_metrics.session_usage(result.stream),
+                    **usage_metrics.session_usage(result.stream, command=chapter.command),
                 }
             )
             verdict = result.verdict
@@ -623,6 +623,8 @@ def deliver_chapters(
                 if not runner.dry_run:
                     redact.receipts(evidence_directory, evidence_stem, leaf["local_id"])
             reports[key] = runner.log_dir / f"{key}-report.md"
+        if not resumed and runner.metrics and runner.metrics[-1].get("chapter") == key:
+            runner.manifest.record_usage(runner.metrics[-1])
         scope_error = None
         if not (resumed or runner.dry_run):
             scope_error = check_session(runner, leaf, key, phase_start_head)
