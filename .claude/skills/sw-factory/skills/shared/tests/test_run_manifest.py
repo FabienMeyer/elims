@@ -35,7 +35,7 @@ def test_manifest_records_events_and_derives_snapshot(tmp_path: Path) -> None:
     assert state["completed_chapters"] == ["ch05"]
     assert state["attempts"] == {"ch05": 1}
     assert state["last_head"] == "head-1"
-    assert state["completed_operations"] == ["status:implementation"]
+    assert state["completed_operations"] == ["ch05:1:status:implementation"]
     assert len((tmp_path / "events.jsonl").read_text().splitlines()) == 4
     assert json.loads((tmp_path / "run-manifest.json").read_text())["event_count"] == 4
 
@@ -56,7 +56,7 @@ def test_retry_budget_is_enforced(tmp_path: Path) -> None:
     run = manifest.RunManifest.open(tmp_path, IDENTITY)
     run.start_chapter("ch05", 1)
     with pytest.raises(manifest.ManifestError, match="retry budget"):
-        run.start_chapter("ch05", 1)
+        run.start_chapter("ch05", 1, retry_id="new")
 
 
 def test_blocked_run_needs_human_resolution(tmp_path: Path) -> None:
@@ -117,3 +117,25 @@ def test_torn_tail_is_repaired_once(tmp_path):
         out.write(b"invalid\n")
     with pytest.raises(manifest.ManifestError):
         manifest.RunManifest.load(tmp_path, repair_tail=True)
+
+
+def test_attempt_scoped_status_after_restart(tmp_path):
+    import subprocess
+
+    from runner_publication import PublicationRunner
+
+    calls = []
+
+    def execute(command, cwd):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    for retry_id, attempt, count in [("", 1, 1), ("", 1, 1), ("dispatch", 2, 2), ("dispatch", 2, 2), ("", 2, 2)]:
+        run = manifest.RunManifest.open(tmp_path, IDENTITY)
+        run.start_chapter("ch05", 2, retry_id=retry_id)
+        runner = PublicationRunner(tmp_path, True, False, tmp_path, execute=execute)
+        runner.manifest = run
+        runner.status({"url": "https://example.org/7"}, "owner", 1, "Blocked", "Implementation")
+        assert len(calls) == count
+        assert run.snapshot()["attempts"] == {"ch05": attempt}
+    assert len(run.snapshot()["completed_operations"]) == 2

@@ -30,9 +30,14 @@ on:
         description: Leaf issue number that carries rdy-to-implement
         required: true
         type: number
+      retry_id:
+        description: Correlation ID from the retry scheduler
+        required: false
+        type: string
 
 env:
   ELIMS_DURABLE_RESUME: ${{ vars.ELIMS_DURABLE_RESUME }}
+  ELIMS_RETRY_ID: ${{ inputs.retry_id }}
 
 permissions:
   contents: read

@@ -337,8 +337,12 @@ On restart, the runner skips only completed chapters whose identity and head
 still match. It also skips remote mutations with completed idempotency keys.
 Changed artifacts, branch, base, policy, profile, risk, or candidate head stop
 recovery. A blocked run requires a recorded human resolution; do not delete or
-edit manifest events to make it resumable. Each leaf's retry budget limits
-interrupted attempts before the runner blocks further execution.
+edit manifest events to make it resumable. A restart reuses the current chapter
+attempt and skips mutations recorded for that attempt. Only a fresh
+`flow.py retry --apply` dispatch matching the latest trusted retry note advances
+the attempt on a stored retryable stop. Replaying the same dispatch consumes
+no additional attempt. The leaf budget includes the first attempt. Without
+durable recovery, separate jobs do not share attempt history.
 
 After resolving the reported cause, a human records that decision explicitly:
 

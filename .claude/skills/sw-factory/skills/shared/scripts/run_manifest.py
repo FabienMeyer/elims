@@ -172,11 +172,19 @@ class RunManifest:
         if state["outcome"]:
             return
 
-    def start_chapter(self, chapter: str, retry_budget: int) -> None:
+    def start_chapter(self, chapter: str, retry_budget: int, *, retry_id: str = "") -> None:
         attempts = self.snapshot()["attempts"].get(chapter, 0)
+        if attempts and (
+            not retry_id
+            or any(
+                event["kind"] == "chapter-started" and event["data"].get("retry_id") == retry_id
+                for event in self.events
+            )
+        ):
+            return
         if attempts >= retry_budget:
             raise ManifestError(f"{chapter} exhausted its retry budget of {retry_budget}")
-        self.append("chapter-started", {"chapter": chapter, "attempt": attempts + 1})
+        self.append("chapter-started", {"chapter": chapter, "attempt": attempts + 1, "retry_id": retry_id})
 
     def complete_chapter(self, chapter: str, head: str, report: str) -> None:
         self.append("chapter-completed", {"chapter": chapter, "head": head, "report": report})
@@ -191,12 +199,24 @@ class RunManifest:
             raise ManifestError("blocker resolution requires a human identity and reason")
         self.append("blocker-resolved", {"by": by.strip(), "reason": reason.strip()})
 
+    def operation_key(self, key: str) -> str:
+        state = self.snapshot()
+        chapter = state["next_chapter"]
+        if not chapter:
+            return key
+        return f"{chapter}:{state['attempts'].get(chapter, 1)}:{key}"
+
     def operation_completed(self, key: str) -> bool:
-        return redact.text(key) in self.snapshot()["completed_operations"]
+        state = self.snapshot()
+        done = state["completed_operations"]
+        # Before attempt scoping, a recorded key belonged to the original attempt.
+        return redact.text(self.operation_key(key)) in done or (
+            state["attempts"].get(state["next_chapter"], 1) == 1 and redact.text(key) in done
+        )
 
     def complete_operation(self, key: str) -> None:
         if not self.operation_completed(key):
-            self.append("operation-completed", {"key": key})
+            self.append("operation-completed", {"key": self.operation_key(key)})
 
     def finish(self, outcome: str) -> None:
         if not self.snapshot()["outcome"]:
