@@ -16,7 +16,7 @@ name: ELIMS delivery
 #                            Create it with `claude setup-token`. Runs share the plan's
 #                            usage limits with interactive sessions; no API billing.
 #   See docs/operations/authentication.md for the separate publisher identity.
-# Optional variables: CLAUDE_CODE_VERSION (default: latest), ELIMS_AFK_PERMISSION_MODE (default: auto),
+# Optional variables: ELIMS_AFK_PERMISSION_MODE (default: auto),
 #   ELIMS_AFK_MODEL (model of every chapter), and ELIMS_AFK_MODEL_CH05 to
 #   ELIMS_AFK_MODEL_CH08 (model of one chapter). The label-wave workflow limits the
 #   leaves in delivery with ELIMS_MAX_PARALLEL.
@@ -86,9 +86,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: { node-version: "24", package-manager-cache: false }
       - name: Install the session client
-        env:
-          VERSION: ${{ vars.CLAUDE_CODE_VERSION || 'latest' }}
-        run: npm install --global "@anthropic-ai/claude-code@$VERSION"
+        run: python3 -I .claude/skills/sw-factory/skills/shared/scripts/claude_runtime.py install
       - name: Read the previous chapter report
         if: env.PREVIOUS != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

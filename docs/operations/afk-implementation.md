@@ -597,7 +597,7 @@ secret for the remaining consumers. Model access is configured separately.
 
 Optional repository variables: `ELIMS_MAX_PARALLEL` (leaves in delivery at the
 same time, default 1), `ELIMS_RETRY_AFTER_MINUTES` (wait before a transient
-retry, default 60), `CLAUDE_CODE_VERSION`, `ELIMS_AFK_PERMISSION_MODE`, and the
+retry, default 60), `ELIMS_AFK_PERMISSION_MODE`, and the
 model variables in Budget control.
 
 Set each secret with `gh secret set <name> --repo <owner>/<repository>`, which
@@ -750,3 +750,55 @@ If documentation introduces a new factor, move the change into the
 implementation and rerun verification. A migration keeps human acceptance
 even on a trivial low-risk leaf. In feature mode the runner also checks
 the full integration diff before deciding on feature acceptance.
+
+## Claude Code compatibility and rollback
+
+The shared policy lives in
+`.claude/skills/sw-factory/skills/shared/scripts/claude_runtime.json`.
+The provisional local minimum is 2.1.100. There is no upper limit for
+stable local releases. The initial candidate is 2.1.355. Neither release
+has been qualified on this project yet. A null reference blocks autonomous
+installation before npm runs. Keep workflows disabled during bootstrap.
+
+Run these commands from the repository root. The check inspects the
+installed client's version and required CLI options without a model call.
+
+```sh
+runtime=.claude/skills/sw-factory/skills/shared/scripts/claude_runtime.py
+python3 -I "$runtime" check
+```
+
+On a qualification machine, install the intended stable candidate and
+verify its hooks, permission behavior, skill invocation, streaming output
+and model attribution on a controlled test leaf. After these checks pass,
+run `python3 -I "$runtime" promote`. This repeats the CLI probe and writes
+the installed version as the exact reference, retaining the old reference
+for rollback. The command does not perform live qualification or publish
+changes. Review and commit the policy with the evidence. There is no
+scheduled release lookup. The next autonomous jobs automatically use the
+committed reference. The legacy version variable is no longer read.
+
+The install step tries the previous reference if installation or the CLI
+probe fails. Both versions must satisfy the minimum. A session checks the
+selected version again and disables automatic self-updates. No model call
+is retried by this mechanism. To revert the policy explicitly, run
+`python3 -I "$runtime" rollback` and commit the updated policy. Only one
+previous version is retained. Before the first promotion there is no
+fallback. Never lower the minimum as part of automatic recovery.
+
+### Session evidence
+
+Each invocation gets a separate session manifest under
+`sessions/<id>/events.jsonl` in the run logs. The first event records the
+client version, requested model, skill model, observed model IDs, effort,
+plugin tree digest, policy version, permission mode, turn limit, prompt
+digest and external tool settings. It is finalized after collecting the
+client stream. An empty observed list means no model was reported.
+A different invocation never reuses the prior session record. Delivery
+checkpoint recovery remains separate and retains its existing checks.
+
+Dry runs log a preview marked `dry-run`. Simulated clients use
+`simulated`. Successful split jobs include the event at the start of
+`session.jsonl`. A failed job still exports only its safe stop marker.
+Session evidence does not authorize a gate or establish that a skill
+overrode a requested model.

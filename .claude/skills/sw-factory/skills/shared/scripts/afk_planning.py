@@ -366,7 +366,7 @@ def document_job(
             number,
             chapter.key,
             verdict,
-            (runner.log_dir / f"{chapter.key}.jsonl").read_text(encoding="utf-8"),
+            runner.handoff_stream(chapter.key),
             report.read_text(encoding="utf-8"),
             contract=chapter,
         )

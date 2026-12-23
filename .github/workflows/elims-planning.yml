@@ -13,7 +13,7 @@ name: ELIMS planning
 # runner gives every maintainer comment of the issue to the next session.
 #
 # Publisher identity and token migration: docs/operations/authentication.md
-# elims-delivery.yml). Optional variables: CLAUDE_CODE_VERSION, ELIMS_AFK_PERMISSION_MODE,
+# elims-delivery.yml). Optional variables: ELIMS_AFK_PERMISSION_MODE,
 # ELIMS_AFK_MODEL, and ELIMS_AFK_MODEL_PLANNING (model of the planning sessions).
 
 on:
@@ -78,9 +78,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: { node-version: "24", package-manager-cache: false }
       - name: Install the session client
-        env:
-          VERSION: ${{ vars.CLAUDE_CODE_VERSION || 'latest' }}
-        run: npm install --global "@anthropic-ai/claude-code@$VERSION"
+        run: python3 -I .claude/skills/sw-factory/skills/shared/scripts/claude_runtime.py install
       - name: Prepare planning documents
         id: session
         env:

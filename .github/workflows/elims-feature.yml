@@ -72,9 +72,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: { node-version: "24", package-manager-cache: false }
       - name: Install the session client
-        env:
-          VERSION: ${{ vars.CLAUDE_CODE_VERSION || 'latest' }}
-        run: npm install --global "@anthropic-ai/claude-code@$VERSION"
+        run: python3 -I .claude/skills/sw-factory/skills/shared/scripts/claude_runtime.py install
       - name: Prepare feature documents
         id: session
         env:
