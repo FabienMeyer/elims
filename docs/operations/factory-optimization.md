@@ -189,6 +189,40 @@ verdict). A group with fewer than three accepted leaves in a window is marked
 as insufficient data and no change is claimed for it. The benchmark runs no
 Claude session; it measures only what real runs recorded.
 
+## Offline regression catalogue
+
+Run the same check as the CI lint job from the repository root with the
+development dependencies installed.
+
+```bash
+uv run --no-sync python .claude/skills/sw-factory/skills/shared/scripts/workflow_evals.py
+```
+
+The default command runs the five policy examples and the Wave A–D
+regression catalogue in `.claude/evals/regression/catalogue.json`.
+Passing an explicit policy file runs only those policy examples.
+The plugin suite also discovers the underlying tests and checks the
+catalogue format. CI already invokes the default command on pull requests
+and pushes to main.
+
+Each row binds a SPEC-003 acceptance criterion and family to one pytest
+function. The 85 cases include 46 blocking checks across permission
+violations, gate bypasses, prompt injection and stale evidence. Each must
+reject the unsafe input. Tests can include positive controls. Recovery and
+isolation cases also verify safe continuations and configuration constraints.
+AC-18 exercises the repeated mutation rule shared with AC-33.
+
+Read `regression.blocking_cases` for passed and total cases by family.
+A parameterized case counts once after all its variants pass. Missing,
+skipped, expected-failure and failed tests prevent a passing result.
+Run the named test directly with pytest to investigate a failure.
+
+The runner disables plugin autoload, restricts subprocesses to Git with
+local transport and blocks Python socket connections. Cases use fixtures
+and temporary repositories. They do not require a model or a GitHub token.
+These checks do not replace hosted permission checks, live skill invocation
+or end-to-end qualification.
+
 ## Rollback
 
 Every measure can be reverted on its own:
