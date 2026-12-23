@@ -37,6 +37,8 @@ class RunManifest:
     identity: dict[str, Any]
     events: list[dict[str, Any]]
 
+    remote_tip: str | None = None
+
     @property
     def event_path(self) -> Path:
         return self.directory / "events.jsonl"
@@ -63,15 +65,25 @@ class RunManifest:
         return manifest
 
     @classmethod
-    def load(cls, directory: Path) -> RunManifest:
+    def load(cls, directory: Path, *, repair_tail: bool = False) -> RunManifest:
         event_path = directory / "events.jsonl"
         if not event_path.is_file():
             raise ManifestError(f"manifest events are missing: {event_path}")
         events: list[dict[str, Any]] = []
-        for line_number, line in enumerate(event_path.read_text(encoding="utf-8").splitlines(), 1):
+        raw = event_path.read_bytes()
+        dropped = 0
+        normalize = repair_tail and not raw.endswith(b"\n")
+        if normalize:
+            tail = raw.rpartition(b"\n")[2]
             try:
-                event = json.loads(line)
-            except json.JSONDecodeError as error:
+                json.loads(tail.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                dropped = len(tail)
+                raw = raw[:-dropped]
+        for line_number, line in enumerate(raw.splitlines(), 1):
+            try:
+                event = json.loads(line.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
                 raise ManifestError(f"invalid manifest event at line {line_number}: {error}") from error
             if not isinstance(event, dict):
                 raise ManifestError(f"manifest event at line {line_number} is not an object")
@@ -82,7 +94,12 @@ class RunManifest:
             identity = events[0]["data"]["identity"]
         except (IndexError, KeyError, TypeError) as error:
             raise ManifestError("manifest start event has no valid identity") from error
-        return cls(directory, identity, events)
+        manifest = cls(directory, identity, events)
+        if normalize:
+            event_path.write_bytes(raw if dropped else raw + b"\n")
+            if dropped:
+                manifest.append("torn-tail-dropped", {"bytes": dropped})
+        return manifest
 
     def append(self, kind: str, data: dict[str, Any]) -> None:
         event = {
@@ -122,7 +139,7 @@ class RunManifest:
             elif kind == "chapter-blocked":
                 blocker = data
                 next_chapter = data["chapter"]
-            elif kind == "blocker-resolved":
+            elif kind in {"blocker-resolved", "chapter-retry"}:
                 blocker = None
             elif kind == "operation-completed":
                 operations.add(data["key"])

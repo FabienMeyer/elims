@@ -102,3 +102,18 @@ def test_artifact_hashes_are_stable_and_require_files(tmp_path: Path) -> None:
     assert first != manifest.artifact_hashes(tmp_path, ["artifact.md"])
     with pytest.raises(manifest.ManifestError, match="missing"):
         manifest.artifact_hashes(tmp_path, ["absent.md"])
+
+
+def test_torn_tail_is_repaired_once(tmp_path):
+    run = manifest.RunManifest.open(tmp_path, IDENTITY)
+    run.start_chapter("ch05", 3)
+    with run.event_path.open("ab") as out:
+        out.write(b'{"partial":"\xe2')
+    recovered = manifest.RunManifest.load(tmp_path, repair_tail=True)
+    assert recovered.events[-1]["kind"] == "torn-tail-dropped"
+    assert recovered.snapshot()["attempts"] == {"ch05": 1}
+    assert manifest.RunManifest.load(tmp_path).events == recovered.events
+    with run.event_path.open("ab") as out:
+        out.write(b"invalid\n")
+    with pytest.raises(manifest.ManifestError):
+        manifest.RunManifest.load(tmp_path, repair_tail=True)

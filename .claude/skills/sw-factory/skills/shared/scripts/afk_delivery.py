@@ -62,11 +62,11 @@ import external_tools  # noqa: E402
 import follow_ups  # noqa: E402
 import learn  # noqa: E402
 import redact  # noqa: E402
+import runner_checkpoint  # noqa: E402
 import usage_metrics  # noqa: E402
 from merge_readiness import limitation_decision_problem  # noqa: E402
 from review_anchor import anchored_tree_id, session_changes  # noqa: E402
 from run_manifest import RunManifest as RunManifest  # noqa: E402
-from runner_checkpoint import open_checkpoint  # noqa: E402
 from runner_gates import (  # noqa: E402
     CHAPTERS,
     ESCALATED,
@@ -467,15 +467,29 @@ def deliver_chapters(
     title = redact.text(pr_title(leaf))
     base = runner.run(["git", "merge-base", "HEAD", args.base]).strip() or args.base
     head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
-    runner.manifest = open_checkpoint(runner.root, runner.log_dir, leaf, base)
+    single = getattr(args, "role", None) == "publish"
+    durable = single and runner_checkpoint.enabled()
+    runner.manifest = runner_checkpoint.open_checkpoint(runner.root, runner.log_dir, leaf, base, durable=durable)
+    checkpoint = runner.manifest.snapshot()
+    retry = False
+    if durable and checkpoint["last_head"] == head and args.chapter in checkpoint["completed_chapters"]:
+        runner.manifest.remote_tip = None
+        return checkpoint["outcome"] or "chapter-complete"
+    if (
+        durable
+        and (blocker := checkpoint["blocker"])
+        and blocker["chapter"] == args.chapter
+        and blocker["verdict"] == "session-transient"
+    ):
+        runner.manifest.append("chapter-retry", {"chapter": args.chapter})
+        retry = True
     if not runner.dry_run:
         update_policy(runner, leaf, base)
-    single = getattr(args, "role", None) == "publish"
     if single and args.chapter != "ch05":
         # The preceding trusted job, never the session, supplies the exact published commit.
         if head != os.environ.get("EXPECTED_HEAD"):
             raise ValueError("previous publication head changed")
-        for earlier in CHAPTERS:
+        for earlier in () if durable else CHAPTERS:
             if earlier == args.chapter:
                 break
             runner.manifest.complete_chapter(earlier, head, str(runner.log_dir / f"{earlier}-report.md"))
@@ -527,6 +541,8 @@ def deliver_chapters(
         runner.status(leaf, owner, project, current, to)
         current = to
 
+    if retry and completed and runner.project_status(leaf, owner, project) == "Blocked":
+        runner.status(leaf, owner, project, "Blocked", current)
     if not completed or saved:
         # A re-run after a stop starts from the real Project status (Blocked, or a later chapter).
         actual = runner.project_status(leaf, owner, project)
@@ -835,6 +851,24 @@ def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work
     args.artifact.parent.mkdir(parents=True, exist_ok=True)
     if args.artifact.parent.is_symlink():
         raise ValueError("unsafe handoff directory")
+    if runner_checkpoint.enabled() and runner_checkpoint.restore(root, runner.log_dir, leaf["issue"]):
+        prior = RunManifest.load(runner.log_dir)
+        state = prior.snapshot()
+        if any(
+            prior.identity[k] != v for k, v in {"issue": leaf["issue"], "branch": leaf["branch"], "base": base}.items()
+        ):
+            raise ValueError("checkpoint identity changed")
+        if state["last_head"] == head and key in state["completed_chapters"]:
+            args.artifact.mkdir()
+            (args.artifact / "report.md").write_text(
+                f"Previously verified {key} at {head}. Review committed evidence.\n", encoding="utf-8"
+            )
+            return release_handoff()
+        if not state["blocker"] or state["blocker"]["verdict"] == "session-transient":
+            if state["last_head"] and state["last_head"] != head:
+                raise ValueError("checkpoint head changed")
+        elif key == "ch08" or not saved_escalation(runner, leaf, head, directory):
+            raise ValueError("checkpoint requires human resolution")
     saved = saved_escalation(runner, leaf, head, directory) if key != "ch08" else None
     if saved and key in {"ch05", "ch06"}:
         # A marker is only a hint. Publication checks the receipt, decision and remote commit again.
@@ -897,6 +931,8 @@ def publish_one(
         split_checkout(args, runner, leaf)
         stage = "chapter validation or publication failed"
         outcome = deliver_chapters(args, runner, leaf, config)
+        if runner.manifest is not None:
+            runner_checkpoint.save_checkpoint(runner.root, runner.manifest)
         if not outcome.startswith(("chapter-complete", "ready-to-merge", "ready-for-human-acceptance")):
             if not runner.stop_attempted:
                 runner.failure(leaf, config, key, "unexpected chapter outcome")
