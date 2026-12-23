@@ -112,7 +112,16 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           REPOSITORY: ${{ needs.config.outputs.repository }}
           METHOD: ${{ steps.check.outputs.method }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          ISSUE: ${{ steps.check.outputs.issue }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
+          if [[ "$BASE" == integration/* ]]; then
+            uv run --no-project --python 3.13 python .claude/skills/sw-factory/skills/shared/scripts/flow.py integration-merge \
+              --issue "$ISSUE" --pr "$PR" --head "$HEAD_SHA" --base "$BASE" --base-sha "$BASE_SHA" --apply
+            exit 0
+          fi
           for attempt in {1..70}; do
             conclusion="$(
               gh api --method GET "repos/$REPOSITORY/actions/workflows/ci.yml/runs" \

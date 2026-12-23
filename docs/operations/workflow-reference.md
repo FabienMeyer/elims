@@ -161,3 +161,25 @@ and the required human acceptance is recorded for the tracking issue and that
 head. In leaf mode the required acceptance is recorded for the leaf and its
 commit. The merge workflow uses a matching-head
 merge to prevent a later push from inheriting an earlier authorization.
+
+### Integration merge failures
+
+For a leaf targeting an integration branch, ELIMS merge checks the current
+pull request, the exact head's CI result and the Project status before a
+squash merge. If the integration tip moves, it requests one branch update
+against the expected leaf head. The replacement commit must have the original
+leaf and the observed integration tip as its two parents, in that order.
+The workflow waits for CI on that commit before retrying. A second tip change
+stops the merge. The workflow never checks out the pull request head.
+
+A conflicting pull request produces a `merge-conflict` delivery note.
+Other failures such as failed CI, unexpected head changes or an exhausted
+retry produce `integration-failure`. The job requests a transition from
+`Ready to merge` to `Blocked` even if commenting fails. The issue stays open.
+
+The scheduler releases the slot only when the latest trusted delivery note
+has one of those classes and the Project confirms `Blocked`. The ready label
+keeps the failed leaf out of the next wave. The default parallel limit stays
+at one. If either write failed, reconcile the note and Project status before
+resuming. Resolve the failure, recheck the candidate and restore readiness
+before requesting another merge.
