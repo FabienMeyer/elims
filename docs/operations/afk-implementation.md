@@ -445,10 +445,24 @@ two leaves of one feature.
 
 ### Stops and retries
 
-When a chapter stops, the runner moves the leaf to `Blocked` and comments the
-outcome, the session result (exit code, result type, turns, reason), the run
-link, and a machine-readable note. The next run of the same leaf starts from
-the real Project status, so you do not move the card back by hand.
+When a chapter stops, the trusted publisher first posts a classified
+issue comment, then moves the leaf to `Blocked`. The note includes the
+run link when available and a machine-readable delivery marker. A runner
+failure outside the session uses `harness-error` and a short description
+of the failed operation. For a failure after a successful push, check
+the remote branch before retrying. The runner does not undo that push.
+
+A cancelled upstream job keeps the `cancelled` classification even when
+it produced no artifact. A missing artifact after a successful session
+is a harness failure. The publisher can report an early lookup failure
+only when the repository and published leaf can be verified.
+
+If the comment fails, the runner reports that failure in the job log
+and still attempts the Project transition. If the Project is unavailable,
+the comment remains on the issue. A failed reporting step does not start
+a second reporting cycle. Check both destinations after a service outage.
+A stopped host or a job killed before the publisher runs cannot guarantee
+either write. The next run reads the actual Project status.
 
 The session runner uses the process exit, structured result and API retry
 events. A number or phrase in the report or stderr never triggers a retry.

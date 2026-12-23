@@ -33,10 +33,10 @@ REVIEWED = {
     "elims-status": "fa532a005b09595f89cb113053d54a53d307d5127551874175afdebb964037a6",
 }
 DELIVERY = {
-    "publish_ch05": "b8daa8c196721d7c0bfd2a96c1dc447874b6a2a0594f887ce0d5337ac064d082",
-    "publish_ch06": "85878f08577f59a41c2a8b62ad014527cd64e301ffb93ea05b7e5ea95d1d1a75",
-    "publish_ch07": "4eaa878bfb6ba3ad666e0b77691fc197758ecb37dfda635b0011d2883096ae50",
-    "publish_ch08": "15042fe8d59d4c45113a12dd9f571dc6c8eabc81419b173a3bcd201d1450a47b",
+    "publish_ch05": "1412fd830519ae0b2a87923d3166844ecd1a4a18b67f77a5d1ea7f045555bfa1",
+    "publish_ch06": "446c7e17fc14fe80e4e314abe8535e8ecaacb3be40c20d1df644b2ebbb9643f1",
+    "publish_ch07": "27cab74e85907fed0fbe8e55d0c06d462d4aa60642fb04a3f9f1d197e1af3623",
+    "publish_ch08": "55821d7f8c49a85010ed57ed8d973563ee42d0da4d34e062acfc38d7177e20f1",
 }
 
 

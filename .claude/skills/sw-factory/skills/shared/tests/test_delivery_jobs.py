@@ -63,7 +63,7 @@ def test_failed_session_blocks_without_artifact(tmp_path):
     runner.note = lambda *_: events.append("note")
     args = argparse.Namespace(chapter="ch05", session_result="failure")
     assert delivery.publish_one(args, runner, {"issue": 7}, ("owner", 1, "owner/repo")) == 1
-    assert events == ["Blocked", "note"]
+    assert events == ["note", "Blocked"]
 
 
 def test_missing_artifact_blocks(tmp_path):
@@ -77,7 +77,7 @@ def test_missing_artifact_blocks(tmp_path):
     runner.note = lambda *_: events.append("note")
     args = argparse.Namespace(chapter="ch06", session_result="success", artifact=tmp_path / "absent")
     assert delivery.publish_one(args, runner, {"issue": 7}, ("owner", 1, "owner/repo")) == 1
-    assert events == ["Blocked", "note"]
+    assert events == ["note", "Blocked"]
 
 
 @pytest.mark.parametrize("resume", [False, True])
@@ -205,3 +205,105 @@ def test_job_failure_does_not_skip_note_on_project_error(tmp_path):
     with pytest.raises(RuntimeError, match="Project offline"):
         delivery.publish_one(args, runner, {"issue": 7}, ("owner", 1, "owner/repo"))
     assert events == ["note"]
+
+
+@pytest.mark.parametrize("comment_fails", [False, True])
+def test_gh_failure_after_push(tmp_path, monkeypatch, comment_fails):
+    import subprocess
+
+    import afk_delivery as delivery
+    from runner_publication import PublicationRunner
+
+    actions = []
+
+    def execute(command, cwd):
+        if command[:2] == ["git", "push"]:
+            actions.append("push")
+        elif command[:3] == ["gh", "pr", "ready"]:
+            actions.append("gh failure")
+            return subprocess.CompletedProcess(command, 1, "", "private diagnostic")
+        elif command[:3] == ["gh", "issue", "comment"]:
+            actions.append("note")
+            return subprocess.CompletedProcess(command, int(comment_fails), "", "")
+        else:
+            pytest.fail("unexpected command")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    runner = PublicationRunner(tmp_path, True, False, tmp_path / "logs", execute=execute)
+    runner.project_status = lambda *_: "Implementation"
+    runner.status = lambda *args: actions.append(args[-1])
+
+    def publish(*_):
+        runner.run(["git", "push", "origin", "test"], mutation=True)
+        runner.run(["gh", "pr", "ready", "7"], mutation=True)
+
+    monkeypatch.setattr(delivery, "split_checkout", lambda *_: None)
+    monkeypatch.setattr(delivery, "deliver_chapters", publish)
+    args = argparse.Namespace(chapter="ch07", session_result="success", artifact=tmp_path)
+    assert delivery.publish_one(args, runner, {"issue": 7}, ("owner", 1, "owner/repo")) == 1
+    assert actions == ["push", "gh failure", "note", "Blocked"]
+    text = (runner.log_dir / "stop-note.md").read_text()
+    assert '"class": "harness-error"' in text and "gh" in text and "after push" in text
+    assert "private diagnostic" not in text
+    if comment_fails:
+        assert any("note failed" in line for line in runner.log)
+
+
+def test_cancelled_job_preserves_reason(tmp_path):
+    import afk_delivery as delivery
+    from runner_publication import PublicationRunner
+
+    runner = PublicationRunner(tmp_path, True, False, tmp_path / "logs")
+    actions = []
+    runner.note = lambda *args: actions.append(args[3])
+    runner.project_status = lambda *_: "Technical verification"
+    runner.status = lambda *args: actions.append(args[-1])
+    args = argparse.Namespace(chapter="ch06", session_result="cancelled")
+    assert delivery.publish_one(args, runner, {"issue": 7}, ("owner", 1, "owner/repo")) == 1
+    assert actions == ["cancelled", "Blocked"]
+    for key in CHAPTERS:
+        job = yaml.safe_load(WORKFLOW.read_text())["jobs"]["publish_" + key]
+        assert 'if [[ "$SESSION_RESULT" == success && "$RECEIVED" != success ]]' in str(job)
+
+
+@pytest.mark.parametrize("verified", [True, False])
+def test_early_lookup_failure_only_reports_published_leaves(tmp_path, monkeypatch, verified):
+    from types import SimpleNamespace
+
+    import afk_delivery as delivery
+    from runner_publication import PublicationRunner
+
+    def unavailable(*args):
+        raise RuntimeError("private lookup diagnostic")
+
+    flow = SimpleNamespace(
+        project_config=lambda _: ("owner", 1, "owner/repo"),
+        resolve_leaf=unavailable,
+        published_plans=lambda _: [object()],
+        leaf_numbers=lambda _: [7] if verified else [],
+    )
+    monkeypatch.setattr(delivery, "load_flow", lambda: flow)
+    actions = []
+    monkeypatch.setattr(
+        PublicationRunner, "note", lambda self, leaf, repo, outcome, kind, *args: actions.append((leaf["issue"], kind))
+    )
+    monkeypatch.setattr(PublicationRunner, "project_status", lambda *_: "Implementation")
+    monkeypatch.setattr(PublicationRunner, "status", lambda *args: actions.append(args[-1]))
+    assert (
+        delivery.main(
+            [
+                "--issue",
+                "7",
+                "--root",
+                str(tmp_path),
+                "--role",
+                "publish",
+                "--chapter",
+                "ch05",
+                "--artifact",
+                str(tmp_path),
+            ]
+        )
+        == 1
+    )
+    assert actions == ([(7, "harness-error"), "Blocked"] if verified else [])

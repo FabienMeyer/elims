@@ -179,7 +179,7 @@ jobs:
         run: |
           git config user.name "ELIMS delivery runner"
           git config user.email "elims-delivery@users.noreply.github.com"
-          if [[ "$RECEIVED" != success ]]; then SESSION_RESULT=failure; fi
+          if [[ "$SESSION_RESULT" == success && "$RECEIVED" != success ]]; then SESSION_RESULT=failure; fi
           uv run --locked python -I .claude/skills/sw-factory/skills/shared/scripts/afk_delivery.py \
             --role publish --issue "$ISSUE" --chapter "$CHAPTER" --artifact "$RUNNER_TEMP/handoff" \
             --session-result "$SESSION_RESULT"

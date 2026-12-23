@@ -243,7 +243,7 @@ def report_metrics(
         encoding="utf-8",
     )
     command = ["gh", "issue", "comment", str(leaf["issue"]), "--repo", repo, "--body-file", str(path)]
-    runner.run(command, mutation=True, check=False)
+    runner.run(command, mutation=True)
     return record
 
 
@@ -363,7 +363,7 @@ def file_follow_ups(runner: Runner, leaf: dict[str, Any], repo: str) -> list[str
         comment = runner.log_dir / "follow-ups.md"
         comment.write_text(redact.text(follow_ups.summary(filed)), encoding="utf-8")
         command = ["gh", "issue", "comment", str(leaf["issue"]), "--repo", repo, "--body-file", str(comment)]
-        runner.run(command, mutation=True, check=False)
+        runner.run(command, mutation=True)
     return filed.created
 
 
@@ -489,11 +489,8 @@ def deliver_chapters(
         else saved_escalation(runner, leaf, head, evidence_directory)
     )
     if saved and saved.decision is None:
-        actual = runner.project_status(leaf, owner, project)
-        if actual and actual != "Blocked":
-            runner.status(leaf, owner, project, actual, "Blocked")
         outcome = f"ch06: {ESCALATION_STOP}"
-        runner.note(leaf, repo, outcome, "escalated", saved.escalations)
+        runner.stop(leaf, config, outcome, "escalated", saved.escalations)
         return outcome
     saved_report = evidence_directory / f"{evidence_stem}-ch06-report.txt"
     if single and args.chapter in {"ch05", "ch06"} and (args.artifact / "resume.json").exists():
@@ -667,10 +664,9 @@ def deliver_chapters(
             runner.run(["git", "push", "-u", "origin", leaf["branch"]], mutation=True)
         if verdict != chapter.success:
             runner.manifest.block_chapter(key, verdict)
-            runner.status(leaf, owner, project, current, "Blocked")
             outcome = f"{key}: {verdict}"
             kind = verdict.removeprefix("session-") if verdict.startswith("session-") else "blocked"
-            runner.note(leaf, repo, outcome, "escalated" if escalations else kind, escalations)
+            runner.stop(leaf, config, outcome, "escalated" if escalations else kind, escalations, current=current)
             return outcome
         runner.commit(f"{title} ({key} evidence, #{leaf['issue']})")
         if key == "ch05":
@@ -890,16 +886,22 @@ def publish_one(
     config: tuple[str, int, str],
 ) -> int:
     """Only the publication job can mutate GitHub. Missing or failed handoffs fail closed."""
-    owner, project, repo = config
+    repo = config[2]
+    stage = "session failed or handoff missing"
     key = args.chapter
     started = time.monotonic()
     try:
         if args.session_result != "success" or args.artifact.is_symlink() or not args.artifact.is_dir():
             raise ValueError("no successful session")
+        stage = "candidate checkout failed"
         split_checkout(args, runner, leaf)
+        stage = "chapter validation or publication failed"
         outcome = deliver_chapters(args, runner, leaf, config)
         if not outcome.startswith(("chapter-complete", "ready-to-merge", "ready-for-human-acceptance")):
+            if not runner.stop_attempted:
+                runner.failure(leaf, config, key, "unexpected chapter outcome")
             return 1
+        stage = "publication output failed"
         if outcome == "chapter-complete":
             head = runner.run(["git", "rev-parse", "HEAD"]).strip()
             next_key = {"ch05": "ch06", "ch06": "ch07", "ch07": "ch08"}[key]
@@ -907,16 +909,20 @@ def publish_one(
                 raise ValueError("invalid published head")
             with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
                 output.write(f"head={head}\nnext={next_key}\n")
+        stage = "follow-up or metrics publication failed"
         urls = file_follow_ups(runner, leaf, repo)
         report_metrics(runner, leaf, repo, outcome, round(time.monotonic() - started), len(urls))
         return 0
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-        try:
-            current = runner.project_status(leaf, owner, project)
-            if current and current != "Blocked":
-                runner.status(leaf, owner, project, current, "Blocked")
-        finally:
-            runner.note(leaf, repo, f"{key}: session or publication failed", "blocked")
+    except (Exception, KeyboardInterrupt) as error:
+        if runner.stop_attempted:
+            raise
+        runner.failure(
+            leaf,
+            config,
+            key,
+            stage,
+            cancelled=args.session_result == "cancelled" or isinstance(error, KeyboardInterrupt),
+        )
         return 1
 
 
@@ -947,9 +953,8 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
 
     flow = load_flow()
-    leaf = flow.resolve_leaf(root, args.issue)
-    if args.role != "session" and not args.dry_run:
-        bind_scope(flow, root, leaf)
+    if args.role != "publish":
+        leaf = flow.resolve_leaf(root, args.issue)
     config = flow.project_config(root)
     log_dir = root / args.log_dir / str(args.issue)
     if args.role:
@@ -959,25 +964,48 @@ def main(argv: list[str] | None = None) -> int:
             work = Path(directory)
             if args.role == "publish":
                 publisher = PublicationRunner(root, True, False, work / "logs")
+                try:
+                    leaf = flow.resolve_leaf(root, args.issue)
+                    if args.session_result == "success":
+                        bind_scope(flow, root, leaf)
+                except (Exception, KeyboardInterrupt) as error:
+                    # Never write to an unverified issue number, even during recovery.
+                    if not any(args.issue in flow.leaf_numbers(graph) for graph in flow.published_plans(root)):
+                        raise
+                    target = {"issue": args.issue, "url": f"https://github.com/{config[2]}/issues/{args.issue}"}
+                    publisher.failure(
+                        target,
+                        config,
+                        args.chapter,
+                        "trusted leaf or scope lookup failed",
+                        cancelled=args.session_result == "cancelled" or isinstance(error, KeyboardInterrupt),
+                    )
+                    return 1
                 return publish_one(args, publisher, leaf, config)
             return session_one(args, root, leaf, work)
 
     from runner_session import Runner
 
     runner = Runner(root=root, publish=args.publish, dry_run=args.dry_run, log_dir=log_dir)
-    if not args.dry_run:
-        runner.run(["git", "fetch", "--quiet", "origin", args.base.removeprefix("origin/")])
-    if leaf.get("delivery_mode") == FEATURE_MODE and leaf.get("integration_branch"):
-        args.base = ensure_integration_branch(runner, str(leaf["integration_branch"]), args.base)
-    runner.root = prepare_checkout(args, runner, leaf)
-    if not (args.skip_sync or args.dry_run):
-        sync = ["uv", "sync", "--locked", "--all-packages", "--all-extras", "--group", "dev", "--group", "quality"]
-        runner.run(sync)
-
     try:
+        if not args.dry_run:
+            bind_scope(flow, root, leaf)
+            runner.run(["git", "fetch", "--quiet", "origin", args.base.removeprefix("origin/")])
+        if leaf.get("delivery_mode") == FEATURE_MODE and leaf.get("integration_branch"):
+            args.base = ensure_integration_branch(runner, str(leaf["integration_branch"]), args.base)
+        runner.root = prepare_checkout(args, runner, leaf)
+        if not (args.skip_sync or args.dry_run):
+            sync = ["uv", "sync", "--locked", "--all-packages", "--all-extras", "--group", "dev", "--group", "quality"]
+            runner.run(sync)
+
         outcome = deliver(args, runner, leaf, config)
-    except RuntimeError as error:
-        outcome = f"error: {error}"
+    except (Exception, KeyboardInterrupt) as error:
+        if runner.stop_attempted:
+            raise
+        cancelled = isinstance(error, KeyboardInterrupt)
+        if args.publish:
+            runner.failure(leaf, config, "delivery", "local delivery failed", cancelled=cancelled)
+        outcome = "cancelled" if cancelled else f"error: {error}"
     summary = {
         "issue": leaf["issue"],
         "branch": leaf["branch"],
