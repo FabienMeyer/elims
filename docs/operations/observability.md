@@ -49,3 +49,26 @@ model. Missing models are `unknown`.
   each from UTF-8 encoded Python JSON with sorted keys, ASCII escaping and
   compact separators. The records omit prompts and response bodies.
   These hashes support comparison and do not grant approval.
+
+## Weekly delivery paths
+
+In the weekly factory report, read **Recorded delivery paths** for each
+issue and GitHub run. The report joins publication comments in finish order
+within the reporting window. Local records and records without numeric IDs
+stay separate. Repeated chapter sessions remain visible.
+
+- **Critical path** lists the sequential chapters observed in that run.
+  Session time sums their recorded seconds. It excludes queue time, gaps
+  between jobs and human waiting time. Parallel agents run inside a chapter
+  and their durations are not added again.
+- **Time per chapter** shows each session separately. **Correction loops**
+  uses the observed reviewer count after the initial review when available,
+  including zero, then falls back to the declared rounds.
+- **Human interventions** lists explicit human acceptance, rejection or
+  blocking outcomes by chapter. A requested decision or pending acceptance
+  is a handoff. Neither confirms that a person acted. Decisions made outside
+  the metrics stream can be absent.
+
+Unknown values are missing observations. Partial totals cover only the
+reported sessions with a value. The report never reconstructs work outside
+the selected window.

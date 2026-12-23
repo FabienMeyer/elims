@@ -1,6 +1,6 @@
 """Summarize how the ELIMS workflow itself performed over the last days.
 
-The AFK delivery runner posts one ``elims-metrics`` comment per run on the leaf
+The AFK delivery runner posts an ``elims-metrics`` comment per publication on the leaf
 issue (outcome, duration, follow-ups, and per chapter: model, verdict, duration,
 turns, correction rounds, and tokens). This script reads those comments and the
 workflow labels, and renders one Markdown report: outcomes, the chapters that
@@ -85,7 +85,18 @@ def collect(gh: Gh, repo: str, since: dt.date) -> list[dict[str, Any]]:
     records = []
     for number in numbers:
         bodies = json.loads(
-            gh(["gh", "api", f"repos/{repo}/issues/{number}/comments", "--paginate", "--jq", "[.[].body]"]) or "[]"
+            gh(
+                [
+                    "gh",
+                    "api",
+                    f"repos/{repo}/issues/{number}/comments",
+                    "--paginate",
+                    "--slurp",
+                    "--jq",
+                    "[.[][] | .body]",
+                ]
+            )
+            or "[]"
         )
         for body in bodies:
             record = parse_comment(str(body))
@@ -100,6 +111,10 @@ def accepted(outcome: str) -> bool:
 
 
 def category(outcome: str) -> str:
+    if (decision := _intervention(outcome)).startswith("human-"):
+        return decision
+    if outcome == "chapter-complete":
+        return "chapter complete"
     if outcome.startswith("ready-to-merge"):
         return "merged automatically"
     if outcome.startswith("ready-for-human-acceptance"):
@@ -122,7 +137,90 @@ def _cost(runs: list[dict[str, Any]]) -> tuple[float | None, int]:
     return (round(sum(costs), 2) if costs else None), len(costs)
 
 
+def _number(value: Any) -> str:
+    return str(value) if re.fullmatch(r"[0-9]{1,20}", str(value)) else "unknown"
+
+
+def _chapter_name(value: Any) -> str:
+    return str(value) if re.fullmatch(r"ch[0-9]{2}", str(value)) else "unknown"
+
+
+def _intervention(outcome: str) -> str:
+    decision = re.search(r"\bhuman-(?:accepted|blocked|rejected)\b", outcome)
+    if decision:
+        return decision.group()
+    if outcome.startswith("ready-for-human-acceptance"):
+        return "acceptance pending"
+    if "verification-confidence-escalate" in outcome:
+        return "decision requested"
+    return ""
+
+
+def _runs(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Join sequential publication jobs only when both GitHub identifiers are known."""
+    grouped: dict[tuple[str, str, int], list[dict[str, Any]]] = defaultdict(list)
+    for index, record in enumerate(sorted(records, key=lambda r: str(r.get("finished", ""))), 1):
+        issue = _number(record.get("issue"))
+        run = _number(record.get("run"))
+        grouped[issue, run, index if "unknown" in (issue, run) else 0].append(record)
+    runs = []
+    for (issue, run, index), parts in grouped.items():
+        chapters = []
+        interventions = []
+        for part in parts:
+            steps = part.get("chapters") or []
+            chapters.extend(steps)
+            for step in steps:
+                action = _intervention(str(step.get("verdict", "")))
+                if action:
+                    interventions.append(f"{_chapter_name(step.get('chapter'))} {action}")
+            action = _intervention(str(part.get("outcome", "")))
+            if action:
+                where = _chapter_name(steps[-1].get("chapter")) if steps else "run"
+                interventions.append(f"{where} {action}")
+        runs.append(
+            {
+                **parts[-1],
+                "chapters": chapters,
+                "label": f"#{issue} / {run}" if not index else f"#{issue} / record {index}",
+                "interventions": list(dict.fromkeys(interventions)),
+                "duration_s": sum(int(p.get("duration_s") or 0) for p in parts),
+                "follow_ups": sum(int(p.get("follow_ups") or 0) for p in parts),
+            }
+        )
+    return runs
+
+
+def _path(record: dict[str, Any]) -> dict[str, str]:
+    steps = record["chapters"]
+    names = [_chapter_name(step.get("chapter")) for step in steps]
+    times = [_number(step.get("duration_s")) for step in steps]
+    loops = [
+        _number(step.get("rounds_observed") if step.get("rounds_observed") is not None else step.get("rounds"))
+        for step in steps
+    ]
+
+    def total(values: list[str], unit: str = "") -> str:
+        known = [int(value) for value in values if value != "unknown"]
+        if not known:
+            return "unknown"
+        return f"{sum(known)}{unit}" + (" (partial)" if len(known) != len(values) else "")
+
+    return {
+        "run": record["label"],
+        "path": " → ".join(names) or "unknown",
+        "time": total(times, "s"),
+        "chapters": ", ".join(
+            f"{key} {value}" + ("s" if value != "unknown" else "") for key, value in zip(names, times, strict=True)
+        )
+        or "unknown",
+        "loops": total(loops),
+        "human": ", ".join(record["interventions"]) or "none recorded",
+    }
+
+
 def aggregate(records: list[dict[str, Any]]) -> dict[str, Any]:
+    records = _runs(records)
     outcomes = Counter(category(str(r.get("outcome", ""))) for r in records)
     blocked = Counter(str(r.get("outcome")) for r in records if category(str(r.get("outcome", ""))) == "blocked")
     chapters: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -132,12 +230,12 @@ def aggregate(records: list[dict[str, Any]]) -> dict[str, Any]:
     per_chapter = {}
     for key in sorted(chapters):
         runs = chapters[key]
-        rounds = [int(c["rounds"]) for c in runs if "rounds" in c]
-        observed = [int(c["rounds_observed"]) for c in runs if "rounds_observed" in c]
+        rounds = [int(c["rounds"]) for c in runs if c.get("rounds") is not None]
+        observed = [int(c["rounds_observed"]) for c in runs if c.get("rounds_observed") is not None]
         cost, priced = _cost(runs)
         per_chapter[key] = {
             "sessions": len(runs),
-            "median_minutes": round(median(c.get("duration_s", 0) for c in runs) / 60, 1),
+            "median_minutes": round(median(c["duration_s"] for c in runs if c.get("duration_s") is not None) / 60, 1),
             "median_turns": median(c.get("turns", 0) for c in runs),
             "mean_rounds": round(statistics.mean(rounds), 1) if rounds else None,
             "mean_rounds_observed": round(statistics.mean(observed), 1) if observed else None,
@@ -174,6 +272,7 @@ def aggregate(records: list[dict[str, Any]]) -> dict[str, Any]:
     total_cost, priced = _cost(all_chapters)
     return {
         "runs": len(records),
+        "paths": [_path(r) for r in records],
         "leaves": len(leaves),
         "outcomes": dict(outcomes),
         "blocked": dict(blocked.most_common(5)),
@@ -222,6 +321,22 @@ def render(summary: dict[str, Any], since: dt.date, extra: dict[str, int]) -> st
     if summary["blocked"]:
         lines += ["", "Most frequent blocking verdicts:", ""]
         lines += [f"- `{verdict}`: {count}" for verdict, count in summary["blocked"].items()]
+    if summary.get("paths"):
+        lines += [
+            "",
+            "## Recorded delivery paths",
+            "",
+            "The critical path follows sequential chapter sessions. Partial totals exclude missing values.",
+            "",
+            "| Issue / run | Critical path | Session time | Time per chapter | "
+            "Correction loops | Human interventions |",
+            "| --- | --- | ---: | --- | ---: | --- |",
+        ]
+        for row in summary["paths"]:
+            lines.append(
+                f"| {row['run']} | {row['path']} | {row['time']} | "
+                f"{row['chapters']} | {row['loops']} | {row['human']} |"
+            )
     if summary["chapters"]:
         lines += [
             "",
