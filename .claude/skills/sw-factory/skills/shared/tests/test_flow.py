@@ -367,7 +367,7 @@ def test_unlabelled_leaf_is_refused(repo: Path) -> None:
     ("text", "verdict"),
     [
         ("All done.\nVERDICT: implementation-complete", "implementation-complete"),
-        ("Result: `implementation-blocked` because ...", "implementation-blocked"),
+        ("Result: `implementation-blocked` because ...", None),
         ("Mentions implementation-complete and implementation-blocked", None),
     ],
 )

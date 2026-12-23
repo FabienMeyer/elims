@@ -189,10 +189,10 @@ def result(**fields: object) -> str:
             result(subtype="success", is_error=True, result="Claude AI usage limit reached|1765400000"),
             1,
             False,
-            "transient",
+            "error",
         ),
         (result(subtype="error_during_execution", is_error=True, api_error_status=529), 1, False, "transient"),
-        ('{"type": "system"}', 1, False, "transient"),
+        ('{"type": "system"}', 1, False, "error"),
         (result(subtype="error_max_turns", is_error=True, num_turns=200), 1, False, "max-turns"),
         (result(subtype="error_during_execution", is_error=True, result="hook refused"), 1, False, "error"),
     ],
@@ -212,7 +212,9 @@ def test_transient_stop_comments_a_retry_note(tmp_path: Path, monkeypatch) -> No
     def execute(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         calls.append(command)
         if "-p" in command:
-            return completed(result(subtype="success", is_error=True, result="usage limit reached"), 1)
+            return completed(
+                result(subtype="success", is_error=True, api_error_status=429, result="usage limit reached"), 1
+            )
         return completed()
 
     runner = afk.Runner(root=tmp_path, publish=True, dry_run=False, log_dir=tmp_path / "logs", execute=execute)
@@ -515,3 +517,107 @@ def test_planning_ignores_later_outsider_and_honors_runner_marker(monkeypatch):
     assert planning.dispatch_answered(runner, "owner/repo") == []
     assert "Proceed" in planner.answers(7)
     assert len(mutations) == 2
+
+
+@pytest.mark.parametrize(
+    ("stream", "code", "found", "kind"),
+    [
+        (result(subtype="success", result="500 ms"), 0, False, "error"),
+        (result(subtype="success", result="429", is_error=True), 1, False, "error"),
+        (result(subtype="error_during_execution", api_error_status=503), 1, True, "transient"),
+        (result(subtype="error_during_execution", api_error_status=403), 1, True, "error"),
+        (result(subtype="success"), -15, True, "cancelled"),
+        ("", -2, False, "cancelled"),
+        ("", 1, False, "error"),
+    ],
+)
+def test_structured_stop(stream, code, found, kind):
+    assert afk.session_outcome(stream, code, "network error 500").classify(found) == kind
+
+
+def test_retry_event_does_not_override_recovery():
+    retry = json.dumps({"type": "system", "subtype": "api_retry", "error_status": 429, "attempt": 2, "max_retries": 2})
+    assert afk.session_outcome(retry, 1).classify(False) == "transient"
+    assert afk.session_outcome(retry + "\n" + result(subtype="success"), 0).classify(True) == "verdict"
+    assert afk.session_outcome(retry + "\n" + result(subtype="success"), 0).classify(False) == "error"
+    assert afk.session_outcome(retry.replace("429", "403"), 1).classify(False) == "error"
+
+
+@pytest.mark.parametrize(
+    ("plugins", "status", "expected"),
+    [
+        ([], "connected", "error"),
+        ([{"name": "sw-factory", "error": "failed"}], "connected", "error"),
+        ([{"name": "sw-factory"}], "failed", "error"),
+        ([{"name": "sw-factory"}], "connected", "verdict"),
+    ],
+)
+def test_required_init(plugins, status, expected):
+    init = json.dumps(
+        {
+            "type": "system",
+            "subtype": "init",
+            "plugins": plugins,
+            "mcp_servers": [{"name": "playwright", "status": status}],
+        }
+    )
+    outcome = afk.session_outcome(init + "\n" + result(subtype="success"), 0, required_servers={"playwright"})
+    assert outcome.classify(True) == expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "limit"),
+    [("max-turns", 1), ("timeout", 1), ("cancelled", 3), ("transient", 3), ("error", 0), ("harness-error", 0)],
+)
+def test_retry_policy(kind, limit):
+    notes = [note(kind, 90)]
+    assert flow.retry_decision(notes, NOW, 60, 3) == ("retry" if limit else "none")
+    if limit:
+        assert flow.retry_decision(notes * (limit + 1), NOW, 60, 3) == "exhausted"
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"), [(subprocess.TimeoutExpired("claude", 1), "timeout"), (OSError(), "harness-error")]
+)
+def test_session_exception(tmp_path, failure, expected):
+    def execute(*_):
+        raise failure
+
+    runner = afk.Runner(tmp_path, False, False, tmp_path / "logs", execute=execute)
+    assert (
+        runner.claude(afk.CHAPTERS["ch05"], "run", argparse.Namespace(permission_mode="auto", max_turns=5))
+        == "session-" + expected
+    )
+
+
+def test_network_without_result_and_missing_init():
+    stream = json.dumps({"type": "system", "subtype": "api_retry", "error": "network_error"})
+    assert afk.session_outcome(stream, 1).classify(False) == "transient"
+    assert afk.session_outcome(result(subtype="success"), 0, require_init=True).classify(True) == "error"
+    assert afk.session_outcome("", 1, "network error").classify(False) == "error"
+
+
+def test_wrong_or_conflicting_verdict_lines():
+    chapter = afk.CHAPTERS["ch05"]
+    for text in [
+        "VERDICT: wrong",
+        "VERDICT:\nimplementation-complete",
+        "VERDICT: implementation-complete\nVERDICT: implementation-blocked",
+    ]:
+        assert afk.parse_verdict(text, chapter) is None
+
+
+def test_failed_process_cannot_return_success(tmp_path):
+    def execute(*_):
+        return completed(result(subtype="success", result="VERDICT: implementation-complete"), 1)
+
+    runner = afk.Runner(tmp_path, False, False, tmp_path / "logs", execute=execute)
+    assert (
+        runner.claude(afk.CHAPTERS["ch05"], "run", argparse.Namespace(permission_mode="auto", max_turns=5))
+        == "session-error"
+    )
+
+
+def test_ambiguous_result_never_passes():
+    success = result(subtype="success", result="VERDICT: implementation-complete")
+    assert afk.session_outcome(success + "\n" + success, 0).classify(True) == "error"

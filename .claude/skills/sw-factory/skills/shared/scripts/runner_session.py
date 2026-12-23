@@ -8,8 +8,11 @@ import json
 import os
 import re
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -74,61 +77,137 @@ def session_metrics(
     return metrics
 
 
-TRANSIENT_PATTERNS = re.compile(
-    r"usage limit|rate[ _-]?limit|limit (?:reached|will reset|resets)|\b429\b|overloaded|\b529\b|"
-    r"\b50[0234]\b|api error|connection (?:error|reset|refused)|econnreset|etimedout|socket hang up|"
-    r"network error|timed? ?out",
-    re.IGNORECASE,
-)
+def retryable_status(value: object) -> bool:
+    return type(value) is int and (value == 429 or 500 <= value <= 599)
 
 
 @dataclass(frozen=True)
 class SessionOutcome:
-    """How a headless Claude Code session ended, for the leaf comment and the retry decision."""
+    """A structured end state. Detail is diagnostic only."""
 
     returncode: int
     subtype: str
     is_error: bool
     turns: int | None
     detail: str
+    interruption: str | None = None
+    init_failed: bool = False
+    retryable: bool = False
+    retries: int = 0
 
     def classify(self, verdict_found: bool) -> str:
-        """Return ``verdict``, ``transient``, ``max-turns``, or ``error``."""
-        if verdict_found and self.returncode == 0 and not self.is_error:
-            return "verdict"
+        if self.interruption:
+            return self.interruption
+        if self.returncode in {-signal.SIGINT, -signal.SIGTERM, 130, 143}:
+            return "cancelled"
+        if self.init_failed:
+            return "error"
         if self.subtype == "error_max_turns":
             return "max-turns"
-        if self.subtype in {"", "missing"} or TRANSIENT_PATTERNS.search(self.detail):
+        if self.retryable:
             return "transient"
+        if verdict_found and self.returncode == 0 and self.subtype == "success" and not self.is_error:
+            return "verdict"
         return "error"
 
 
-def session_outcome(stream: str, returncode: int, stderr: str = "") -> SessionOutcome:
-    """Read the result event of a ``stream-json`` log; a missing event means the session did not finish."""
-    result: dict[str, Any] | None = None
+def valid_init(event: dict[str, Any], required: set[str]) -> bool:
+    plugins = event.get("plugins")
+    servers = event.get("mcp_servers", [])
+    if not isinstance(plugins, list) or not isinstance(servers, list) or event.get("plugin_errors"):
+        return False
+    if any(not isinstance(p, dict) or p.get("error") or p.get("status") in ("failed", "error") for p in plugins):
+        return False
+    if not any(p.get("name") == "sw-factory" for p in plugins):
+        return False
+    statuses = {
+        server.get("name"): server.get("status")
+        for server in servers
+        if isinstance(server, dict) and isinstance(server.get("name"), str)
+    }
+    return all(statuses.get(name) == "connected" for name in required)
+
+
+def session_outcome(
+    stream: str,
+    returncode: int,
+    stderr: str = "",
+    *,
+    required_servers: set[str] | None = None,
+    require_init: bool = False,
+    interruption: str | None = None,
+) -> SessionOutcome:
+    """Use only typed events and process state. Never classify diagnostic prose."""
+    result = None
+    initialized = False
+    failed = False
+    retries = 0
+    network = False
+    exhausted = False
     for line in stream.splitlines():
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(event, dict) and event.get("type") == "result":
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "result":
+            failed |= result is not None
             result = event
+        elif event.get("type") == "system":
+            if event.get("subtype") == "init":
+                initialized = True
+                failed |= not valid_init(event, required_servers or set())
+            elif event.get("subtype") == "api_retry":
+                retries += 1
+                status = event.get("error_status", event.get("api_error_status"))
+                network = event.get("error", event.get("error_code")) in (
+                    "network_error",
+                    "connection_error",
+                    "api_connection_error",
+                    "ECONNRESET",
+                    "ETIMEDOUT",
+                )
+                attempt, limit = event.get("attempt"), event.get("max_retries")
+                exhausted = (
+                    retryable_status(status) and type(attempt) is int and type(limit) is int and attempt >= limit > 0
+                )
     if result is None:
-        tail = (stderr or stream).strip().splitlines()[-5:]
-        return SessionOutcome(returncode, "missing", True, None, " ".join(tail)[-600:])
-    turns = result.get("num_turns")
-    detail = " ".join(
-        str(part)
-        for part in (result.get("subtype"), result.get("api_error_status"), result.get("result"), stderr.strip())
-        if part
+        return SessionOutcome(
+            returncode,
+            "missing",
+            True,
+            None,
+            stderr.strip()[-600:],
+            interruption,
+            failed,
+            network or exhausted,
+            retries,
+        )
+    failed |= (require_init or bool(required_servers)) and not initialized
+    subtype = str(result.get("subtype") or ("missing" if require_init else "success"))
+    status = result.get("api_error_status")
+    error = result.get("is_error", False) is not False or status is not None
+    transient = retryable_status(status) or (
+        status is None and exhausted and (error or subtype == "error_during_execution")
     )
+    turns = result.get("num_turns")
+    detail = " ".join(str(value) for value in (subtype, status, result.get("result"), stderr.strip()) if value)
     return SessionOutcome(
         returncode,
-        str(result.get("subtype") or ""),
-        bool(result.get("is_error")),
-        int(turns) if isinstance(turns, int) else None,
+        subtype,
+        error,
+        turns if type(turns) is int else None,
         detail[-600:],
+        interruption,
+        failed,
+        transient,
+        retries,
     )
+
+
+def cancel_session(signum: int, frame: Any) -> None:
+    raise KeyboardInterrupt
 
 
 def result_text(stream: str) -> str:
@@ -235,16 +314,37 @@ class Runner(PublicationRunner):
         if chapter.fresh_evidence:
             os.environ["ELIMS_CHECK_REUSE"] = "off"
         stream = ""
+        interruption = None
+        self.last_stderr = ""
+        main_thread = threading.current_thread() is threading.main_thread()
+        previous_handler = signal.getsignal(signal.SIGTERM)
         try:
-            stream = redact_stream(self.run(command, check=False))
+            if main_thread:
+                signal.signal(signal.SIGTERM, cancel_session)
+            timeout = int(os.environ.get("ELIMS_SESSION_TIMEOUT_SECONDS", "3600"))
+            if timeout <= 0:
+                raise ValueError("Invalid session timeout")
+            stream = redact_stream(self.run(command, check=False, timeout=timeout))
+        except subprocess.TimeoutExpired:
+            interruption = "timeout"
+            self.last_returncode = 124
+        except KeyboardInterrupt:
+            interruption = "cancelled"
+            self.last_returncode = 130
+        except (OSError, ValueError, subprocess.SubprocessError):
+            interruption = "harness-error"
+            self.last_returncode = 1
         finally:
+            if main_thread:
+                signal.signal(signal.SIGTERM, previous_handler)
             if previous is None:
                 os.environ.pop("ELIMS_CHECK_REUSE", None)
             else:
                 os.environ["ELIMS_CHECK_REUSE"] = previous
             # Claude reports actual models only in the returned stream.
             identity["actual_models"] = usage_metrics.observed_models(stream)
-            self.runtime_event = session_manifest(self.log_dir, identity).events[0]
+            record = session_manifest(self.log_dir, identity)
+            self.runtime_event = record.events[0]
             # A session may leave files behind even if it never returns a verdict.
             redact.uploads(self.log_dir)
         returncode = self.last_returncode
@@ -255,11 +355,22 @@ class Runner(PublicationRunner):
         metrics = session_metrics(stream, chapter.key, model, command=chapter.command, attempt=attempt)
         self.metrics.append(metrics)
         verdict = parse_verdict(text, chapter)
-        self.last_session = session_outcome(stream, returncode, self.last_stderr)
+        required = {"playwright"} if chapter.browser else set()
+        if "--disallowedTools" in command[:-1]:
+            required.add("context-mode")
+        self.last_session = session_outcome(
+            stream,
+            returncode,
+            self.last_stderr,
+            interruption=interruption,
+            required_servers=required if not self.execute else set(),
+            require_init=self.execute is None,
+        )
         kind = self.last_session.classify(verdict is not None)
+        record.append("session-ended", {"state": kind, "exit": returncode, "api_retries": self.last_session.retries})
         if kind == "verdict" and verdict is not None:
             return verdict
-        return verdict if verdict and kind != "transient" else f"session-{kind}"
+        return f"session-{kind}"
 
 
 def export_chapter(

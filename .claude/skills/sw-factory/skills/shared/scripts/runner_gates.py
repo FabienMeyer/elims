@@ -54,11 +54,8 @@ CHAPTERS = {
 
 
 def parse_verdict(text: str, chapter: ChapterRun) -> str | None:
-    lines: list[str] = re.findall(r"^\s*VERDICT:\s*`?([a-z-]+)`?\s*$", text, re.MULTILINE)
-    if lines:
-        return lines[-1]
-    found = [verdict for verdict in chapter.verdicts if re.search(rf"`?{re.escape(verdict)}`?", text)]
-    return found[0] if len(found) == 1 else None
+    lines: list[str] = re.findall(r"^[ \t]*VERDICT:[ \t]*`?([a-z-]+)`?[ \t]*\r?$", text, re.MULTILINE)
+    return lines[0] if len(lines) == 1 and lines[0] in chapter.verdicts else None
 
 
 def changed_paths(tracked: str, untracked: str) -> list[str]:
