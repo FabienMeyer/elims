@@ -351,8 +351,8 @@ def test_delivery_stops_on_blocked_chapter(repo: Path) -> None:
     args = argparse.Namespace(base="origin/main", permission_mode="auto", max_turns=10)
     result = afk.deliver(args, runner, leaf(repo, "low"), ("owner", 14, "owner/repo"))
     assert result == "ch05: implementation-blocked"
-    assert "Blocked" in runner.log[-2]
-    assert "gh issue comment 12" in runner.log[-1]
+    assert "Blocked" in runner.log[-1]
+    assert "gh issue comment 12" in runner.log[-2]
 
 
 def test_unlabelled_leaf_is_refused(repo: Path) -> None:

@@ -68,6 +68,9 @@ class PublicationRunner:
     last_session: StopDetails | None = None
     last_stderr: str = ""
     last_returncode: int = 0
+    pushed: bool = False
+    stop_attempted: bool = False
+    failed_operation: str = ""
 
     def run(
         self,
@@ -91,6 +94,15 @@ class PublicationRunner:
                 redact.text(arg) if i and command[i - 1] in {"--body", "--title", "--comment"} else arg
                 for i, arg in enumerate(command)
             ]
+        # Use fixed descriptions for public notes. Never copy command arguments or stderr.
+        self.failed_operation = {
+            "gh": "gh request",
+            "git": "Git operation",
+        }.get(command[0], "runner command")
+        if str(GITHUB_PR) in command:
+            self.failed_operation = "gh pull request operation"
+        elif str(GITHUB_PROJECT) in command:
+            self.failed_operation = "gh Project operation"
         if self.execute:
             result = self.execute(command, self.root)
         else:
@@ -104,6 +116,9 @@ class PublicationRunner:
         self.log.append(f"ran: {shown} -> {result.returncode}")
         if check and result.returncode != 0:
             raise RuntimeError(f"{shown} failed: {self.last_stderr.strip() or redact.text(result.stdout.strip())}")
+        self.failed_operation = ""
+        if result.returncode == 0 and command[:2] == ["git", "push"]:
+            self.pushed = True
         if result.returncode == 0 and mutation_key and self.manifest:
             self.manifest.complete_operation(mutation_key)
         return result.stdout
@@ -111,7 +126,7 @@ class PublicationRunner:
     def status(self, leaf: dict[str, Any], owner: str, project: int, from_status: str, to: str) -> None:
         command = [sys.executable, str(GITHUB_PROJECT), "--owner", owner, "--project", str(project)]
         command += ["--url", leaf["url"], "--to", to, "--from-status", from_status, "--apply"]
-        self.run(command, mutation=True, mutation_key=f"status:{from_status}->{to}")
+        self.run(command, mutation=True, mutation_key=None if to == "Blocked" else f"status:{from_status}->{to}")
 
     def project_status(self, leaf: dict[str, Any], owner: str, project: int) -> str | None:
         """Read the leaf's current Project status (``None`` in a dry or unpublished run)."""
@@ -134,6 +149,45 @@ class PublicationRunner:
         if self.run(["git", "status", "--porcelain"]).strip():
             self.run(["git", "add", "-A"])
             self.run(["git", "commit", "-m", message])
+
+    def stop(
+        self,
+        leaf: dict[str, Any],
+        config: tuple[str, int, str],
+        outcome: str,
+        kind: str,
+        limitations: Sequence[str] = (),
+        *,
+        current: str | None = None,
+    ) -> None:
+        """Report once, even if the Project is unavailable. Attempt both independent writes."""
+        owner, project, repo = config
+        self.stop_attempted = True
+        try:
+            self.note(leaf, repo, outcome, kind, limitations)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            self.log.append("Stop note failed")
+            print("Stop note failed. Check issue access.", file=sys.stderr)
+        finally:
+            status = current or self.project_status(leaf, owner, project)
+            if status and status != "Blocked":
+                self.status(leaf, owner, project, status, "Blocked")
+            elif not status and self.publish and not self.dry_run:
+                raise RuntimeError("Cannot determine current Project status for Blocked transition")
+
+    def failure(
+        self, leaf: dict[str, Any], config: tuple[str, int, str], chapter: str, stage: str, *, cancelled: bool = False
+    ) -> None:
+        kind = "cancelled" if cancelled else "harness-error"
+        reason = (
+            "session cancelled"
+            if cancelled
+            else (self.failed_operation + " failed" if self.failed_operation else stage)
+        )
+        if self.pushed:
+            reason += " after push"
+        self.last_session = None
+        self.stop(leaf, config, f"{chapter}: {kind}: {reason}", kind)
 
     def note(self, leaf: dict[str, Any], repo: str, outcome: str, kind: str, limitations: Sequence[str] = ()) -> None:
         """Comment on the leaf: the outcome, the reason, the run, and a note for ``flow.py retry``."""
@@ -178,7 +232,7 @@ class PublicationRunner:
             body.parent.mkdir(parents=True, exist_ok=True)
             body.write_text(redact.text("\n".join(lines) + "\n"), encoding="utf-8")
         comment = ["gh", "issue", "comment", str(leaf["issue"]), "--repo", repo, "--body-file", str(body)]
-        self.run(comment, mutation=True, check=False)
+        self.run(comment, mutation=True)
 
 
 # The artifact may be produced by untrusted code. Its checksums detect corruption,
