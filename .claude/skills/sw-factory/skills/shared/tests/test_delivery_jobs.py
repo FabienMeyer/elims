@@ -307,3 +307,85 @@ def test_early_lookup_failure_only_reports_published_leaves(tmp_path, monkeypatc
         == 1
     )
     assert actions == ([(7, "harness-error"), "Blocked"] if verified else [])
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_transient_restart_in_fresh_checkouts(tmp_path, monkeypatch, enabled):
+    import afk_delivery as delivery
+    import runner_session
+
+    monkeypatch.syspath_prepend(str(SHARED / "tests"))
+    import test_accept_limitations as fixtures
+    from runner_publication import PublicationRunner
+
+    monkeypatch.setenv("ELIMS_DURABLE_RESUME", "1" if enabled else "0")
+    monkeypatch.setenv("TEST_SECRET", "private-value-156")
+    bare = fixtures.origin.__wrapped__(tmp_path)
+
+    class Model(fixtures.Agents):
+        def session(self, prompt, cwd):
+            if prompt.startswith(delivery.CHAPTERS["ch06"].command):
+                self.chapters.append("ch06")
+                return json.dumps(
+                    {"type": "result", "subtype": "error_during_execution", "api_error_status": 429, "is_error": True}
+                )
+            return super().session(prompt, cwd)
+
+    agents = Model([])
+    original = runner_session.Runner
+    monkeypatch.setattr(runner_session, "Runner", lambda *args: original(*args, execute=agents))
+    previous = None
+    for index, key in enumerate(["ch05", "ch06", "ch05", "ch06"]):
+        stage = tmp_path / f"job-{index}"
+        stage.mkdir()
+        monkeypatch.setenv("RUNNER_TEMP", str(stage))
+        monkeypatch.setenv("GITHUB_OUTPUT", str(stage / "output"))
+        session = fixtures.clone(bare, stage / "reader", "main")
+        trusted = fixtures.clone(bare, stage / "writer", "main")
+        if key == "ch06":
+            (stage / "previous").mkdir()
+            (stage / "previous/report.md").write_bytes((previous / "report.md").read_bytes())
+        args = argparse.Namespace(
+            role="session", chapter=key, artifact=stage / "handoff", permission_mode="auto", max_turns=10
+        )
+        work = stage / "work"
+        work.mkdir()
+        assert delivery.session_one(args, session, fixtures.leaf(), work) == 0
+        args.role = "publish"
+        args.session_result = "success"
+        runner = PublicationRunner(trusted, True, False, stage / "logs", execute=agents)
+        code = delivery.publish_one(args, runner, fixtures.leaf(), fixtures.CONFIG)
+        assert code == int(key == "ch06"), runner.log
+        if key == "ch05":
+            monkeypatch.setenv("EXPECTED_HEAD", fixtures.git(bare, "rev-parse", fixtures.BRANCH))
+            assert fixtures.git(bare, "show", fixtures.BRANCH + ":sample.py") == "VALUE = 1"
+        previous = args.artifact
+        if not enabled:
+            assert not fixtures.git(bare, "for-each-ref", "refs/elims/runs/")
+            break
+        events = fixtures.git(bare, "show", "refs/elims/runs/7:events.jsonl")
+        assert "private-value-156" not in events and "ch05" in events
+        assert "report.md" not in fixtures.git(bare, "ls-tree", "--name-only", "refs/elims/runs/7")
+    if enabled:
+        assert agents.chapters == ["ch05", "ch06", "ch06"]
+
+
+def test_checkpoint_redaction_and_concurrent_writer(tmp_path, monkeypatch):
+    import subprocess
+
+    import runner_checkpoint as checkpoints
+
+    monkeypatch.syspath_prepend(str(SHARED / "tests"))
+    import test_accept_limitations as fixtures
+
+    bare = fixtures.origin.__wrapped__(tmp_path)
+    root = fixtures.clone(bare, tmp_path / "writer", "main")
+    first, second = [checkpoints.RunManifest.open(tmp_path / name, {"issue": 7}) for name in ("first", "second")]
+    first.remote_tip = second.remote_tip = ""
+    first.append("test", {"value": "private-value-156"})
+    monkeypatch.setenv("TEST_SECRET", "private-value-156")
+    checkpoints.save_checkpoint(root, first)
+    assert "private-value-156" not in fixtures.git(bare, "show", "refs/elims/runs/7:events.jsonl")
+    with pytest.raises(subprocess.CalledProcessError):
+        checkpoints.save_checkpoint(root, second)
+    assert fixtures.git(bare, "rev-parse", "refs/elims/runs/7") == first.remote_tip

@@ -309,6 +309,22 @@ Chapter 6 or Chapter 7 assessments. A `risk:low` or `risk:medium` label waives t
 gate only for trivial or standard changes whose approved factors do not
 independently require human acceptance. CI and the merge workflow still recheck the exact PR head.
 
+### Durable split-job recovery (opt-in)
+
+Leave `ELIMS_DURABLE_RESUME` unset until hosted qualification confirms that
+sessions can read custom refs and only trusted publishers can update them.
+With the repository variable set to `1`, the publisher stores redacted
+`events.jsonl` on `refs/elims/runs/<issue>` after each chapter. Each update
+requires the observed ref tip. Reports stay out of this history. A skipped
+session supplies a short pointer to the committed work.
+
+An absent ref starts a run. Read errors stop delivery. A truncated final
+record is discarded with a repair event. Invalid complete lines stop recovery.
+After a transient Chapter 6 stop, restart the delivery on the same branch.
+Check that Chapter 5 is skipped and Chapter 6 uses the published commit.
+If the branch advanced without a checkpoint, reconcile the evidence before
+retrying. Disabling the variable leaves stored refs intact.
+
 ### Recovery manifest
 
 Each delivery writes append-only events to

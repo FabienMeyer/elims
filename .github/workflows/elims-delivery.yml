@@ -31,6 +31,9 @@ on:
         required: true
         type: number
 
+env:
+  ELIMS_DURABLE_RESUME: ${{ vars.ELIMS_DURABLE_RESUME }}
+
 permissions:
   contents: read
   issues: read
