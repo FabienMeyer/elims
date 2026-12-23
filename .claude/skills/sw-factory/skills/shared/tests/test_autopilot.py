@@ -621,3 +621,124 @@ def test_failed_process_cannot_return_success(tmp_path):
 def test_ambiguous_result_never_passes():
     success = result(subtype="success", result="VERDICT: implementation-complete")
     assert afk.session_outcome(success + "\n" + success, 0).classify(True) == "error"
+
+
+@pytest.mark.parametrize("scenario", ["conflict", "failure", "moved", "twice", "foreign", "ci"])
+def test_integration_merge(monkeypatch, repo, scenario):
+    owner = "owner/repo"
+    mergeable = True
+    if scenario == "conflict":
+
+        def git(*args):
+            return subprocess.run(  # noqa: S603 - fixed arguments in a temporary repository
+                ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],  # noqa: S607
+                cwd=repo,
+                capture_output=True,
+                check=True,
+            )
+
+        git("init", "-b", "integration/10-demo")
+        sample = repo / "conflict.txt"
+        sample.write_text("initial")
+        git("add", "conflict.txt")
+        git("commit", "-m", "initial")
+        git("switch", "-c", "feat/41-demo")
+        sample.write_text("leaf")
+        git("commit", "-am", "leaf")
+        git("switch", "integration/10-demo")
+        sample.write_text("integration")
+        git("commit", "-am", "integration")
+        with pytest.raises(subprocess.CalledProcessError):
+            git("merge", "feat/41-demo")
+        mergeable = not git("ls-files", "-u").stdout
+        assert not mergeable
+    head = "a" * 40
+    base = "b" * 40
+    new = "c" * 40
+    branch = "integration/10-demo"
+    pr = {
+        "state": "open",
+        "draft": False,
+        "merged": False,
+        "labels": [{"name": flow.MERGE_LABEL}],
+        "base": {"ref": branch, "sha": base},
+        "head": {"ref": "feat/41-demo", "sha": head, "repo": {"full_name": owner}},
+        "mergeable": mergeable,
+    }
+    calls = []
+    statuses = []
+
+    def api(*args):
+        calls.append(args)
+        if "GET" in args:
+            return {
+                "workflow_runs": [{"status": "completed", "conclusion": "failure" if scenario == "ci" else "success"}]
+            }
+        endpoint = args[1]
+        if endpoint.endswith("/merge"):
+            if scenario == "moved" and pr["head"]["sha"] == new:
+                return {"merged": True}
+            if scenario in ("moved", "twice", "foreign"):
+                pr["base"]["sha"] = "d" * 40 if pr["head"]["sha"] == head else "e" * 40
+            raise flow.FlowError("private failure")
+        if endpoint.endswith("/update-branch"):
+            assert f"expected_head_sha={head}" in args
+            pr["head"]["sha"] = new
+            return {}
+        if "/commits/" in endpoint:
+            return {"parents": [{"sha": head if scenario != "foreign" else "f" * 40}, {"sha": "d" * 40}]}
+        if endpoint.endswith("/comments"):
+            return {}
+        return json.loads(json.dumps(pr))
+
+    monkeypatch.setattr(flow, "project_config", lambda root: ("owner", 1, owner))
+    monkeypatch.setattr(flow, "gh_json", api)
+    monkeypatch.setattr(
+        flow, "merge_status", lambda root, issue, block=False: statuses.append(block) or "Ready to merge"
+    )
+    monkeypatch.setattr(flow.time, "sleep", lambda _: None)
+    code = flow.main(
+        [
+            "--root",
+            str(repo),
+            "integration-merge",
+            "--issue",
+            "41",
+            "--pr",
+            "11",
+            "--head",
+            head,
+            "--base",
+            branch,
+            "--base-sha",
+            base,
+            "--apply",
+        ]
+    )
+    merges = [cmd for cmd in calls if cmd[1].endswith("/merge")]
+    updates = [cmd for cmd in calls if cmd[1].endswith("/update-branch")]
+    notes = [cmd[-1] for cmd in calls if cmd[1].endswith("/comments")]
+    assert len(updates) == int(scenario in ("moved", "twice", "foreign"))
+    if scenario in ("moved", "twice"):
+        assert len(merges) == 2 and f"sha={new}" in merges[-1]
+        assert any(f"head_sha={new}" in cmd for cmd in calls)
+    if scenario == "moved":
+        assert code == 0 and not notes and True not in statuses
+    else:
+        assert code == 1 and statuses.count(True) == 1 and len(notes) == 1
+        assert ("merge-conflict" if scenario == "conflict" else "integration-failure") in notes[0]
+        assert "private" not in notes[0]
+        if scenario in ("ci", "conflict"):
+            assert not merges
+
+
+def test_merge_block_releases_one_slot(repo, monkeypatch):
+    published_plan(repo)
+    graphs = flow.published_plans(repo)
+    busy = states(n41=["rdy-to-implement"])
+    monkeypatch.setattr(flow, "merge_status", lambda root, issue: "Blocked")
+    monkeypatch.setattr(flow, "issue_comments", lambda *args: [])
+    monkeypatch.setattr(flow, "delivery_notes", lambda comments: [{"class": "merge-conflict"}])
+    monkeypatch.setattr(flow, "project_config", lambda root: ("owner", 1, "owner/repo"))
+    flow.mark_merge_blocks(repo, busy)
+    assert flow.plan_waves(graphs, busy, 1) == [("ISSUE-PLAN-004", 43)]

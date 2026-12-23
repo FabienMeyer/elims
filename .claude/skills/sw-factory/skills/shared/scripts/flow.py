@@ -52,6 +52,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -766,7 +767,7 @@ def on_hold(graph: PlanGraph) -> bool:
 def plan_waves(graphs: list[PlanGraph], states: dict[int, dict[str, Any]], limit: int) -> list[tuple[str, int]]:
     """Return the leaves to label now: dependency-ready leaves up to the parallel limit.
 
-    A leaf is in delivery while it is open and carries ``rdy-to-implement``.
+    Open labelled leaves hold slots unless a trusted merge failure and Blocked status agree.
     Plans are served in order, so an older plan finishes before a newer one starts.
     A plan whose front matter sets ``delivery_hold: true`` is skipped: none of its
     leaves is labeled, and its leaves do not count against the limit.
@@ -776,7 +777,9 @@ def plan_waves(graphs: list[PlanGraph], states: dict[int, dict[str, Any]], limit
         1
         for graph in graphs
         for number in leaf_numbers(graph)
-        if states.get(number, {}).get("state") == "OPEN" and READY_LABEL in states.get(number, {}).get("labels", [])
+        if states.get(number, {}).get("state") == "OPEN"
+        and READY_LABEL in states.get(number, {}).get("labels", [])
+        and not states[number].get("merge_blocked")
     )
     room = max(0, limit - active)
     planned: list[tuple[str, int]] = []
@@ -928,6 +931,141 @@ def read_project_config(root: Path) -> ProjectConfig:
 def project_config(root: Path) -> tuple[str, int, str]:
     config = read_project_config(root)
     return config.owner, config.number, config.repository
+
+
+def merge_status(root: Path, issue: int, block: bool = False) -> str:
+    owner, project, repo = project_config(root)
+    helper = SKILLS / "06-verification-and-validation-orchestrator" / "scripts" / "github_project.py"
+    command = [
+        sys.executable,
+        str(helper),
+        "--owner",
+        owner,
+        "--project",
+        str(project),
+        "--url",
+        f"https://github.com/{repo}/issues/{issue}",
+    ]
+    if block:
+        command += ["--from-status", "Ready to merge", "--to", "Blocked", "--apply"]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
+    if result.returncode:
+        raise FlowError("Project status request failed")
+    return str(json.loads(result.stdout).get("current", ""))
+
+
+def mark_merge_blocks(root: Path, states: dict[int, dict[str, Any]]) -> None:
+    for issue, state in states.items():
+        if state["state"] != "OPEN" or READY_LABEL not in state["labels"]:
+            continue
+        notes = delivery_notes(issue_comments(project_config(root)[2], issue))
+        if notes and notes[-1].get("class") in {"integration-failure", "merge-conflict"}:
+            state["merge_blocked"] = merge_status(root, issue) == "Blocked"
+
+
+def integration_merge(root: Path, args: argparse.Namespace) -> None:
+    _, _, repo = project_config(root)
+    if (
+        args.issue < 1
+        or args.pr < 1
+        or not re.fullmatch(r"integration/[0-9]+-[a-z0-9-]+", args.base)
+        or not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (args.head, args.base_sha))
+    ):
+        raise FlowError("invalid integration merge inputs")
+    endpoint = f"repos/{repo}/pulls/{args.pr}"
+    head, base = args.head, args.base_sha
+    updated = False
+    waiting = False
+    failure = "integration-failure"
+    if not args.apply:
+        print(f"planned: check CI and squash PR #{args.pr} into {args.base}")
+        return
+    try:
+        for _ in range(70):
+            pr = gh_json("api", endpoint)
+            source = pr["head"]
+            if (
+                pr["base"]["ref"] != args.base
+                or source["repo"]["full_name"] != repo
+                or not re.fullmatch(rf"[a-z]+/{args.issue}-.+", source["ref"])
+            ):
+                break
+            if pr["merged"] and source["sha"] == head:
+                return
+            if pr["state"] != "open" or pr["draft"] or MERGE_LABEL not in {label["name"] for label in pr["labels"]}:
+                break
+            if pr.get("mergeable") is False:
+                failure = "merge-conflict"
+                break
+            if waiting:
+                if pr["base"]["sha"] != base:
+                    break
+                if source["sha"] == head:
+                    time.sleep(30)
+                    continue
+                candidate = source["sha"]
+                if not re.fullmatch("[0-9a-f]{40}", candidate):
+                    break
+                commit = gh_json("api", f"repos/{repo}/commits/{candidate}")
+                if [parent["sha"] for parent in commit["parents"]] != [head, base]:
+                    break
+                head = candidate
+                waiting = False
+            if source["sha"] != head:
+                break
+            if pr["base"]["sha"] != base:
+                if updated or merge_status(root, args.issue) != "Ready to merge":
+                    break
+                base = pr["base"]["sha"]
+                gh_json("api", endpoint + "/update-branch", "--method", "PUT", "-f", f"expected_head_sha={head}")
+                updated = waiting = True
+                time.sleep(5)
+                continue
+            runs = gh_json(
+                "api",
+                f"repos/{repo}/actions/workflows/ci.yml/runs",
+                "--method",
+                "GET",
+                "-f",
+                "event=pull_request",
+                "-f",
+                f"head_sha={head}",
+                "-f",
+                "per_page=1",
+            )["workflow_runs"]
+            if not runs or runs[0]["status"] != "completed":
+                time.sleep(30)
+                continue
+            if runs[0]["conclusion"] != "success" or merge_status(root, args.issue) != "Ready to merge":
+                break
+            try:
+                result = gh_json(
+                    "api", endpoint + "/merge", "--method", "PUT", "-f", "merge_method=squash", "-f", f"sha={head}"
+                )
+                if result.get("merged") is True:
+                    return
+            except FlowError:
+                pass
+            latest = gh_json("api", endpoint)
+            if latest["merged"] and latest["head"]["sha"] == head:
+                return
+            if latest.get("mergeable") is False:
+                failure = "merge-conflict"
+                break
+            if updated or latest["base"]["sha"] == base:
+                break
+    except (FlowError, OSError, ValueError, TypeError, KeyError):
+        pass
+    marker = {"class": failure, "at": dt.datetime.now(dt.UTC).isoformat(), "pr": args.pr}
+    body = (
+        f"Integration merge stopped for PR #{args.pr} ({failure}). "
+        f"Review the branch and CI before retrying.\n\n<!-- elims-delivery: {json.dumps(marker)} -->"
+    )
+    try:
+        gh_json("api", f"repos/{repo}/issues/{args.issue}/comments", "--method", "POST", "-f", f"body={body}")
+    finally:
+        merge_status(root, args.issue, block=True)
+    raise FlowError(failure)
 
 
 def recorded_acceptance(root: Path, issue: int, commit: str, *, pr: int | None = None) -> Path | None:
@@ -1165,6 +1303,12 @@ def main(argv: list[str] | None = None) -> int:
     waves_p = sub.add_parser("waves")
     waves_p.add_argument("--apply", action="store_true")
     waves_p.add_argument("--limit", type=int, help="leaves in delivery at the same time (ELIMS_MAX_PARALLEL)")
+    merge_p = sub.add_parser("integration-merge")
+    for option in ("issue", "pr"):
+        merge_p.add_argument("--" + option, type=int, required=True)
+    for option in ("head", "base", "base-sha"):
+        merge_p.add_argument("--" + option, required=True)
+    merge_p.add_argument("--apply", action="store_true")
     retry_p = sub.add_parser("retry")
     retry_p.add_argument("--apply", action="store_true")
     retry_p.add_argument("--wait-minutes", type=int, default=int(os.environ.get("ELIMS_RETRY_AFTER_MINUTES", "60")))
@@ -1226,6 +1370,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             for line in apply_approval([change], root):
                 print(line)
+        elif args.command == "integration-merge":
+            integration_merge(root, args)
         elif args.command == "retry":
             _, _, repo = project_config(root)
             now = dt.datetime.now(dt.UTC)
@@ -1254,6 +1400,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "waves":
             graphs = published_plans(root)
             states = issue_states(sorted({n for graph in graphs for n in graph.numbers.values()}))
+            mark_merge_blocks(root, states)
             planned = plan_waves(graphs, states, max_parallel(args.limit))
             for plan_id, number in planned:
                 print(f"{'label' if args.apply else 'planned'} #{number} ({plan_id}) with {READY_LABEL}")
