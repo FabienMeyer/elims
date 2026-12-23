@@ -450,12 +450,29 @@ outcome, the session result (exit code, result type, turns, reason), the run
 link, and a machine-readable note. The next run of the same leaf starts from
 the real Project status, so you do not move the card back by hand.
 
-| Stop | Class | What happens |
+The session runner uses the process exit, structured result and API retry
+events. A number or phrase in the report or stderr never triggers a retry.
+A real client must report the sw-factory plugin at initialization. Plugin
+errors and missing or disconnected required MCP servers block success.
+Browser chapters require Playwright. Context Mode is required when enabled
+for the chapter. The session manifest records the final state and retry count.
+
+| State | Condition | Automatic retry |
 | --- | --- | --- |
-| Usage limit, rate limit, overload, API or network error, session without result | `transient` | The hourly label-wave run starts the delivery again after `ELIMS_RETRY_AFTER_MINUTES` (default 60), at most three times in a row. |
-| Verified, with limitations to accept | `escalated` | Needs you: run `/accept-limitations <issue> <reason>`, then re-run the delivery. |
-| All turns used | `max-turns` | Needs you: split the leaf or raise `--max-turns`. |
-| Chapter verdict `*-blocked`, evidence invalid, other session error | `blocked`, `error` | Needs you: read the comment and the chapter report artifact. |
+| `verdict` | One recognized `VERDICT:` line in a successful result, exit zero and no errors | None. Follow the chapter verdict. |
+| `transient` | HTTP 429 or 5xx failure, exhausted retry evidence, or structured network failure without a result | Within the budget |
+| `max-turns` | The client reports `error_max_turns` | Once within the budget |
+| `timeout` | The runner ends the session at its time limit | Once within the budget |
+| `cancelled` | SIGINT or SIGTERM interrupts the session | Within the budget |
+| `error` | Other failures, including success without a verdict or invalid initialization | None |
+| `harness-error` | The runner cannot launch or execute the client | None |
+
+The runner uses a 3600-second limit per session. Set
+`ELIMS_SESSION_TIMEOUT_SECONDS` to a positive integer in the runner
+environment to change it. The retry scheduler reads authorized delivery
+notes, waits for `ELIMS_RETRY_AFTER_MINUTES` (default 60) and enforces the
+shared budget. A verified escalation still needs `/accept-limitations`.
+The host may terminate a job before it can write a note.
 
 ## Budget control
 
@@ -469,7 +486,7 @@ The Claude plan is fixed, so the workflows spread it over time.
   `rdy-to-implement` from its leaves. The label-wave workflow then skips the
   plan, and its leaves do not count against the limit. Remove the key to
   resume the plan.
-- **Plan-limit stops.** A chapter stopped by the Claude plan limit is a
+- **Plan-limit stops.** A structured rate-limit failure is a
   `transient` stop (see Stops and retries): the hourly label-wave run starts
   the delivery again after `ELIMS_RETRY_AFTER_MINUTES`, within the retry budget.
 - **Models.** Skills set their models in their frontmatter (see Models below).

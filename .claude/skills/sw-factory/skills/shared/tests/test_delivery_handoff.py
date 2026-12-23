@@ -201,7 +201,17 @@ def test_candidate_applies_to_separate_worktree(pair, tmp_path):
     assert (pair[1] / "sample").read_text() == "before\n"
 
 
-@pytest.mark.parametrize("verdict", ["session-transient", "session-error", "session-max-turns"])
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        "session-transient",
+        "session-error",
+        "session-max-turns",
+        "session-timeout",
+        "session-cancelled",
+        "session-harness-error",
+    ],
+)
 def test_session_failure_never_transfers_candidate(pair, verdict):
     from runner_session import export_chapter
 

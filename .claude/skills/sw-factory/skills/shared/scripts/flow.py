@@ -845,19 +845,23 @@ def retry_decision(notes: list[dict[str, Any]], now: dt.datetime, wait_minutes: 
         if not stale:
             return "started"
         last = next((n for n in reversed(notes) if n.get("class") != "retrying"), {})
-        if last.get("class") != "transient":
-            return "none"
-        return "retry"
-    if last.get("class") != "transient":
+    retryable = ("transient", "cancelled", "max-turns", "timeout")
+    kind = last.get("class")
+    if kind not in retryable:
         return "none"
-    attempts = 0
+    stops = []
+    dispatches = 0
     for note in reversed(notes):
-        if note.get("class") == "retrying":
+        state = note.get("class")
+        if state == "retrying":
+            dispatches += 1
             continue
-        if note.get("class") != "transient":
+        if state not in retryable:
             break
-        attempts += 1
-    if attempts > budget:
+        stops.append(state)
+    if max(len(stops) - 1, dispatches) >= budget:
+        return "exhausted"
+    if kind in ("timeout", "max-turns") and (stops.count(kind) > 1 or notes[-1].get("class") == "retrying"):
         return "exhausted"
     age = note_age(last, now)
     return "retry" if age is None or age >= dt.timedelta(minutes=wait_minutes) else "wait"

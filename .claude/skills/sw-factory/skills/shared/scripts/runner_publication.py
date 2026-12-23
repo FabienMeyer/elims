@@ -76,6 +76,7 @@ class PublicationRunner:
         mutation: bool = False,
         mutation_key: str | None = None,
         check: bool = True,
+        timeout: int | None = None,
     ) -> str:
         shown = redact.text(" ".join(command))
         if mutation_key and self.manifest and self.manifest.operation_completed(mutation_key):
@@ -95,7 +96,9 @@ class PublicationRunner:
         else:
             # Only the runner writes step summaries and the upload approval.
             env = {k: v for k, v in os.environ.items() if k not in {"GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"}}
-            result = subprocess.run(command, cwd=self.root, env=env, capture_output=True, text=True, check=False)  # noqa: S603
+            result = subprocess.run(  # noqa: S603 - runner supplies argv directly
+                command, cwd=self.root, env=env, timeout=timeout, capture_output=True, text=True, check=False
+            )
         self.last_stderr = redact.text(result.stderr or "")
         self.last_returncode = result.returncode
         self.log.append(f"ran: {shown} -> {result.returncode}")
@@ -147,7 +150,9 @@ class PublicationRunner:
         }
         next_step = {
             "transient": "The scheduler starts the delivery again after the wait time, within the retry budget.",
-            "max-turns": "The chapter used all its turns. Split the leaf or raise --max-turns, then re-run.",
+            "max-turns": "One retry is available within the budget. Then split the leaf or raise --max-turns.",
+            "timeout": "One retry is available within the budget. Check the session duration.",
+            "cancelled": "The scheduler may retry within the remaining budget.",
             "escalated": "The verified work is saved on the leaf branch. To accept exactly these limitations, run "
             f"`/accept-limitations {leaf['issue']} <reason>`, then re-run the delivery: it continues at Chapter 7. "
             "To reject them, delete the leaf branch, fix the cause, and re-run from Chapter 5.",
@@ -159,7 +164,8 @@ class PublicationRunner:
                 f"turns `{session.turns if session.turns is not None else '-'}`"
             )
             if session.detail:
-                lines.append(f"- Reason: {redact.text(session.detail)[:400]}")
+                reason = " ".join(redact.text(session.detail).split()).replace("<!--", "&lt;!--")
+                lines.append(f"- Reason: {reason[:400]}")
         if run_url:
             lines.append(f"- Run: {run_url}")
         if limitations:
@@ -178,7 +184,14 @@ class PublicationRunner:
 # The artifact may be produced by untrusted code. Its checksums detect corruption,
 # not authorization. Expected identity must come from the trusted job.
 PAYLOAD = ("candidate.bundle", "session.jsonl", "report.md")
-SESSION_STOPS = ("session-error", "session-transient", "session-max-turns")
+SESSION_STOPS = (
+    "session-error",
+    "session-transient",
+    "session-max-turns",
+    "session-timeout",
+    "session-cancelled",
+    "session-harness-error",
+)
 MAX_HANDOFF = 32 * 1024 * 1024
 
 
