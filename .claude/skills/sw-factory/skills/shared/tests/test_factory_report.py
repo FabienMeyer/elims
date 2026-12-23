@@ -179,3 +179,63 @@ def test_collect_pages_through_the_search_and_requires_is_issue() -> None:
     report.collect(gh, "o/r", dt.date(2026, 12, 1))
     assert len(searches) == 2
     assert all("is:issue" in next(a for a in s if a.startswith("q=")) for s in searches)
+
+
+def test_weekly_run_path_dry_run(tmp_path, monkeypatch):
+    base = {"run": "123", "issue": 7, "finished": "2099-01-01T00:00:00Z"}
+    first = {
+        **base,
+        "outcome": "chapter-complete",
+        "chapters": [{"chapter": "ch05", "duration_s": 90, "rounds": 4, "rounds_observed": 0}],
+    }
+    second = {
+        **base,
+        "finished": "2099-01-01T00:03:00Z",
+        "outcome": "human-accepted",
+        "chapters": [{"chapter": "ch06", "duration_s": 30, "rounds": 2}],
+    }
+
+    def gh(command):
+        assert "-X" not in command or "GET" in command
+        if "search/issues" in command:
+            return "0" if ".total_count" in command else "[7]"
+        assert "--paginate" in command
+        return json.dumps([comment(second), comment(first)])
+
+    monkeypatch.setattr(report, "run_gh", gh)
+    output = tmp_path / "weekly.md"
+    assert report.main(["--repo", "o/r", "--root", str(tmp_path), "--output", str(output)]) == 0
+    text = output.read_text()
+    assert "Critical path" in text and "Correction loops" in text and "Human interventions" in text
+    assert "| #7 / 123 | ch05 → ch06 | 120s | ch05 90s, ch06 30s | 2 | ch06 human-accepted |" in text
+
+
+def test_missing_rounds_and_pending_are_not_completed_actions():
+    record = {
+        "issue": 8,
+        "run": "local",
+        "outcome": "ready-for-human-acceptance",
+        "chapters": [{"chapter": "ch08", "rounds": None}],
+    }
+    text = report.render(report.aggregate([record, record]), dt.date(2026, 12, 1), {})
+    assert text.count("| ch08 | unknown | ch08 unknown | unknown | ch08 acceptance pending |") == 2
+    assert "none recorded" in report.render(report.aggregate(RECORDS), dt.date(2026, 12, 1), {})
+
+
+def test_partial_path_keeps_attempts_and_separates_issues():
+    record = {
+        "issue": 7,
+        "run": 123,
+        "outcome": "chapter-complete",
+        "chapters": [{"chapter": "ch05", "duration_s": 20, "rounds": 1}],
+    }
+    retry = {
+        **record,
+        "outcome": "ch06: verification-confidence-escalate",
+        "chapters": [{"chapter": "ch06", "duration_s": None}],
+    }
+    summary = report.aggregate([record, retry, {**record, "issue": 8}])
+    assert summary["runs"] == 2
+    path = summary["paths"][0]
+    assert path["time"] == "20s (partial)" and path["loops"] == "1 (partial)"
+    assert path["human"] == "ch06 decision requested"
