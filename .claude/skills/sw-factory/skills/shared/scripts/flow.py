@@ -42,6 +42,7 @@ Commands:
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import hashlib
 import importlib.util
@@ -72,6 +73,7 @@ from merge_readiness import (  # noqa: E402
     comment_author,
     comment_pages,
     gate_allowed,
+    github_gate_data,
     limitation_decision,
     limitation_decision_problem,
     receipt_digest,
@@ -83,12 +85,15 @@ from workflow_policy import (  # noqa: E402
     DEFAULT_TRANSIENT_RETRIES,
     FEATURE_MODE,
     INTEGRATION_PREFIX,
+    LEAF_MODE,
     MERGE_LABEL,
     POLICY_VERSION,
     READY_LABEL,
     TYPE_TO_BRANCH,
     delivery_mode,
     effective_policy,
+    feature_acceptance_required,
+    human_acceptance_required,
     profile_name,
     risk_label,
 )
@@ -1107,6 +1112,118 @@ def passing_evidence(directory: Path, issue: int) -> None:
         raise FlowError(f"#{issue}: Chapter 7 evidence is not pass")
 
 
+def check_assessments(issue: int, head: str) -> None:
+    """Read only bounded JSON data from the exact candidate, never candidate code."""
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        for suffix in ("ch06-assessment", "ch07-assessment", "ch06", "limitations"):
+            name = f"ISSUE-{issue}-{suffix}.json"
+            blob = github_gate_data(f"contents/docs/product/traceability/{name}?ref={head}")
+            if blob.get("type") != "file" or blob.get("encoding") != "base64":
+                raise FlowError("missing candidate evidence")
+            data = base64.b64decode(blob["content"])
+            if len(data) > 1024 * 1024:
+                raise FlowError("oversized candidate evidence")
+            (directory / name).write_bytes(data)
+            if suffix == "ch07-assessment":
+                verification = json.loads((directory / f"ISSUE-{issue}-ch06-assessment.json").read_bytes())
+                if verification.get("action") != "escalate":
+                    break
+        passing_evidence(directory, issue)
+
+
+def verify_merged_leaves(branch: str, numbers: list[int], head: str) -> None:
+    """A closed issue alone is not evidence of a merge into the feature."""
+    repo = os.environ.get("GITHUB_REPOSITORY") or os.environ.get("GH_REPO")
+    if not repo or not numbers:
+        raise FlowError("cannot verify merged leaves")
+    pages = gh_json("api", "--paginate", "--slurp", f"repos/{repo}/pulls?state=closed&base={branch}&per_page=100")
+    pulls = [
+        p
+        for page in pages
+        for p in page
+        if p.get("merged_at") and p["base"]["ref"] == branch and (p["head"].get("repo") or {}).get("full_name") == repo
+    ]
+    for number in numbers:
+        for pull in pulls:
+            if not re.fullmatch(rf"[a-z]+/{number}-.+", pull["head"]["ref"]):
+                continue
+            merged = pull["merge_commit_sha"]
+            if not re.fullmatch("[0-9a-f]{40}", merged):
+                continue
+            if github_gate_data(f"compare/{merged}...{head}")["status"] in {"ahead", "identical"}:
+                break
+        else:
+            raise FlowError(f"no merged leaf PR in feature history for #{number}")
+        check_assessments(number, head)
+
+
+def merge_check(root: Path, pr: int, issue: int, head: str) -> None:
+    """Recompute final acceptance from trusted policy and an exhaustive GitHub diff."""
+    _, _, repo = project_config(root)
+    if repo != os.environ.get("GITHUB_REPOSITORY") or not re.fullmatch("[0-9a-f]{40}", head):
+        raise FlowError("invalid repository or head")
+    endpoint = f"pulls/{pr}"
+    pull = github_gate_data(endpoint)
+    source = pull["head"]
+    if (
+        source["sha"] != head
+        or source["repo"]["full_name"] != repo
+        or pull["base"]["ref"] != "main"
+        or pull["state"] != "open"
+        or pull["draft"]
+        or not re.fullmatch(rf"[a-z]+/{issue}-.+", source["ref"])
+    ):
+        raise FlowError("unexpected pull request head or target")
+    files = github_gate_data(endpoint + "/files")
+    if not files or len(files) != pull["changed_files"]:
+        raise FlowError("incomplete candidate diff")
+    paths = [path for item in files for path in (item["filename"], item.get("previous_filename")) if path]
+    if source["ref"].startswith("integration/"):
+        from afk_feature import package_factors
+
+        graph = plan_by_tracking(root, issue)
+        if graph is None or plan_mode(graph.plan) != FEATURE_MODE or integration_branch(graph) != source["ref"]:
+            raise FlowError("unexpected feature")
+        numbers = leaf_numbers(graph)
+        verify_merged_leaves(source["ref"], numbers, head)
+        leaves = [resolve_leaf(root, n) for n in numbers]
+        profile, factors = effective_policy(*package_factors(root, graph.plan), paths)
+        required = feature_acceptance_required(
+            profile,
+            factors,
+            [({f"risk:{leaf['risk']}"}, leaf["workflow_profile"], leaf["change_factors"]) for leaf in leaves],
+        )
+    else:
+        leaf = resolve_leaf(root, issue)
+        if leaf["delivery_mode"] != LEAF_MODE:
+            raise FlowError("feature leaves must target their integration branch")
+        check_assessments(issue, head)
+        profile, factors = effective_policy(leaf["workflow_profile"], leaf["change_factors"], paths)
+        required = human_acceptance_required({f"risk:{leaf['risk']}"}, profile, factors)
+    if required:
+        # A receipt naming the head cannot be added to that commit without changing its SHA.
+        marker = "<!-- elims-acceptance -->"
+        receipt = None
+        for comment in reversed(issue_comments(repo, pr)):
+            body = comment.get("body") or ""
+            if comment_author(comment) and body.startswith(marker):
+                receipt = json.loads(body[len(marker) :])
+                break
+        if (
+            not valid_human_acceptance(receipt, issue, head, pr=pr)[0]
+            or authenticated_gate(pr, commit=head, issue=issue) is None
+        ):
+            raise FlowError("missing exact-head owner acceptance")
+    latest = github_gate_data(endpoint)
+    if (
+        latest["head"]["sha"] != head
+        or latest["base"]["ref"] != "main"
+        or latest["base"].get("sha") != pull["base"].get("sha")
+    ):
+        raise FlowError("head or base changed during validation")
+
+
 def accept_feature(root: Path, pr: int, data: dict[str, Any], tracking: int, repo: str, apply: bool) -> list[str]:
     graph = plan_by_tracking(root, tracking)
     if graph is None:
@@ -1308,6 +1425,10 @@ def main(argv: list[str] | None = None) -> int:
     waves_p = sub.add_parser("waves")
     waves_p.add_argument("--apply", action="store_true")
     waves_p.add_argument("--limit", type=int, help="leaves in delivery at the same time (ELIMS_MAX_PARALLEL)")
+    final = sub.add_parser("merge-check")
+    final.add_argument("--issue", type=int, required=True)
+    final.add_argument("--pr", type=int, required=True)
+    final.add_argument("--head", required=True)
     merge_p = sub.add_parser("integration-merge")
     for option in ("issue", "pr"):
         merge_p.add_argument("--" + option, type=int, required=True)
@@ -1375,6 +1496,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             for line in apply_approval([change], root):
                 print(line)
+        elif args.command == "merge-check":
+            merge_check(root, args.pr, args.issue, args.head)
         elif args.command == "integration-merge":
             integration_merge(root, args)
         elif args.command == "retry":

@@ -133,6 +133,8 @@ jobs:
 
             case "$conclusion" in
               success)
+                uv run --no-project --python 3.13 python .claude/skills/sw-factory/skills/shared/scripts/flow.py merge-check \
+                  --pr "$PR" --issue "$ISSUE" --head "$HEAD_SHA"
                 gh pr merge "--$METHOD" --match-head-commit "$HEAD_SHA" "$PR_URL"
                 exit 0
                 ;;
