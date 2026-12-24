@@ -417,3 +417,28 @@ def test_checkpoint_redaction_and_concurrent_writer(tmp_path, monkeypatch):
     with pytest.raises(subprocess.CalledProcessError):
         checkpoints.save_checkpoint(root, second)
     assert fixtures.git(bare, "rev-parse", "refs/elims/runs/7") == first.remote_tip
+
+
+def test_lockfile_package_is_not_a_token(monkeypatch):
+    from runner_publication import _safe_text
+
+    assert _safe_text(b"/ghp_import-2.1.0.tar.gz") == "/ghp_import-2.1.0.tar.gz"
+    with pytest.raises(ValueError):
+        _safe_text(b"ghp_" + b"A" * 36)
+    monkeypatch.setenv("TEST_SECRET", "ghp_import")
+    with pytest.raises(ValueError):
+        _safe_text(b"ghp_import")
+
+
+def test_config_and_timeout_boundary():
+    config = yaml.safe_load((WORKFLOW.parent / "elims-config.yml").read_text())
+    assert (
+        config["jobs"]["read"]["steps"][0]["with"]["ref"]
+        == "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}"
+    )
+    for name in ["delivery", "feature", "planning"]:
+        jobs = yaml.safe_load((WORKFLOW.parent / f"elims-{name}.yml").read_text())["jobs"]
+        sessions = [job for key, job in jobs.items() if key.startswith("session")]
+        assert sessions
+        for session in sessions:
+            assert "vars.ELIMS_SESSION_TIMEOUT_SECONDS" in str(session)

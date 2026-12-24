@@ -20,8 +20,7 @@ disable-model-invocation: true
 Return only PROBE160. Do not use tools.
 """
 PROMPT = (
-    f"As orchestrator, request {TARGET} exactly once using the Skill tool. "
-    "Do not retry or use another tool. Then stop."
+    f"As orchestrator, request {TARGET} exactly once using the Skill tool. Do not retry or use another tool. Then stop."
 )
 UNKNOWN = "inconclusive"
 
@@ -135,22 +134,49 @@ def run(directory: Path, revision: str, version: str, transport) -> Path:
         metadata.parent.mkdir()
         metadata.write_text(json.dumps({"name": "proof160", "version": "1.0.0"}), encoding="utf-8")
         cmd = [
-            "claude", "-p", PROMPT, "--plugin-dir", str(plugin), "--tools", "Skill", "--allowedTools", "Skill",
-            "--max-turns", "2", "--no-session-persistence", "--output-format", "stream-json", "--verbose",
-            "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
+            "claude",
+            "-p",
+            PROMPT,
+            "--plugin-dir",
+            str(plugin),
+            "--tools",
+            "Skill",
+            "--allowedTools",
+            "Skill",
+            "--max-turns",
+            "2",
+            "--no-session-persistence",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--strict-mcp-config",
+            "--mcp-config",
+            '{"mcpServers":{}}',
+            "--setting-sources",
+            "",
         ]
         env = {"HOME": tmp, "PATH": os.environ.get("PATH", ""), "CLAUDE_CONFIG_DIR": str(root / "config")}
         if transport is subprocess.run and "CLAUDE_CODE_OAUTH_TOKEN" in os.environ:
             env["CLAUDE_CODE_OAUTH_TOKEN"] = os.environ["CLAUDE_CODE_OAUTH_TOKEN"]
         try:
-            proc = transport(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                             text=True, encoding="utf-8", timeout=60, check=False)
+            proc = transport(
+                cmd,
+                cwd=root,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=60,
+                check=False,
+            )
             digest = hashlib.sha256(proc.stdout.encode()).hexdigest()
             reason = "client-error"
             if proc.returncode == 0:
                 events = [
                     json.loads(line, object_pairs_hook=unique_fields, parse_constant=invalid_constant)
-                    for line in proc.stdout.splitlines() if line.strip()
+                    for line in proc.stdout.splitlines()
+                    if line.strip()
                 ]
                 reason = "invalid-stream"
                 if events and isinstance(events[0], dict):

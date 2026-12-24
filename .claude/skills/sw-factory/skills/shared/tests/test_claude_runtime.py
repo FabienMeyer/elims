@@ -99,3 +99,10 @@ def test_session_identity_and_dry_run(tmp_path):
         assert {"external_tools", "effort", "policy_version", "claude_code_version"} <= identity.keys()
         if not dry:
             assert json.loads(runner.handoff_stream("ch05").splitlines()[0]) == event
+
+
+def test_hidden_turn_limit_is_not_a_help_requirement():
+    visible = " ".join(runtime.FLAGS - {"--max-turns"})
+    assert runtime.validate("2.1.355", visible, "2.1.100") == "2.1.355"
+    with pytest.raises(ValueError):
+        runtime.validate("2.1.355", visible.replace("--plugin-dir", ""), "2.1.100")

@@ -485,3 +485,17 @@ def test_config_command_writes_github_output(
     assert flow.main(["--root", str(tmp_path), "config", "--github-output"]) == 0
     assert '"enabled": true' in capsys.readouterr().out
     assert output.read_text().splitlines() == ["repository=O/a", "owner=O", "project=3", "enabled=true"]
+
+
+def test_plan_risk_is_a_floor(repo):
+    data = leaf(repo, "low")
+    path = repo / data["plan"]
+    with path.open("a") as out:
+        out.write("\n### ISSUE-003: Write events\n- **Risk:** `critical`\n")
+    issue = {
+        "title": "[utils] Write events",
+        "url": "u",
+        "state": "OPEN",
+        "labels": [{"name": "risk:low"}, {"name": "type:feature"}, {"name": "workflow:standard"}],
+    }
+    assert flow.resolve_leaf(repo, 12, issue)["risk"] == "critical"

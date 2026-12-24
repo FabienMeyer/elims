@@ -78,7 +78,7 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
-          REPOSITORY: ${{ needs.config.outputs.repository }}
+          REPOSITORY: ${{ github.repository }}
           PROJECT_OWNER: ${{ needs.config.outputs.owner }}
           PROJECT_NUMBER: ${{ needs.config.outputs.project }}
           SENDER: ${{ github.event.sender.login }}
@@ -110,7 +110,7 @@ jobs:
           GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-          REPOSITORY: ${{ needs.config.outputs.repository }}
+          REPOSITORY: ${{ github.repository }}
           METHOD: ${{ steps.check.outputs.method }}
           BASE: ${{ github.event.pull_request.base.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -153,7 +153,7 @@ jobs:
         if: startsWith(github.event.pull_request.base.ref, 'integration/')
         env:
           GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
-          REPOSITORY: ${{ needs.config.outputs.repository }}
+          REPOSITORY: ${{ github.repository }}
           ISSUE: ${{ steps.check.outputs.issue }}
           BASE: ${{ github.event.pull_request.base.ref }}
           PR_URL: ${{ github.event.pull_request.html_url }}

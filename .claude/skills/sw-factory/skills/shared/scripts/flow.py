@@ -649,6 +649,11 @@ def resolve_leaf(root: Path, number: int, issue: dict[str, Any] | None = None) -
     body = graph.plan.path.read_text(encoding="utf-8")
     sections = re.findall(rf"^### {re.escape(local_id)}:[^\n]*\n(.*?)(?=^#|\Z)", body, re.M | re.S)
     for section in sections:
+        for value in re.findall(r"^- \*\*Risk:\*\*[ \t]*(.+)$", section, re.M):
+            declared = value.strip().strip("`").removeprefix("risk:")
+            if declared not in {"low", "medium", "high", "critical"}:
+                raise FlowError("invalid risk in approved plan")
+            risk = risk_label([f"risk:{risk}", f"risk:{declared}"]).removeprefix("risk:")
         for entry in re.findall(r"^- \*\*Change factors:\*\*[ \t]*(.+)$", section, re.M):
             change_factors.extend(item.strip().strip("`") for item in entry.split(","))
         for entry in re.findall(r"^- \*\*Workflow profile:\*\*[ \t]*(.+)$", section, re.M):

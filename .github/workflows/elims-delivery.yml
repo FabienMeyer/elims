@@ -105,6 +105,7 @@ jobs:
         id: session
         env:
           GH_TOKEN: ${{ github.token }}
+          ELIMS_SESSION_TIMEOUT_SECONDS: ${{ vars.ELIMS_SESSION_TIMEOUT_SECONDS || '3600' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ELIMS_AFK_PERMISSION_MODE: ${{ vars.ELIMS_AFK_PERMISSION_MODE || 'auto' }}
           ELIMS_AFK_MODEL: ${{ vars.ELIMS_AFK_MODEL }}
