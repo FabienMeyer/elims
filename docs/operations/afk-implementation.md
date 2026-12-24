@@ -802,6 +802,50 @@ implementation and rerun verification. A migration keeps human acceptance
 even on a trivial low-risk leaf. In feature mode the runner also checks
 the full integration diff before deciding on feature acceptance.
 
+## Factory rollback drill
+
+Pause new deliveries and record the current commit, flag values and active
+leaf heads. Keep credentials and Project settings separate from Git history.
+**A revert does not undo PAT retirement.** Keep retired tokens revoked.
+If the replacement identity fails verification, stop publication and repair
+that identity before resuming.
+
+### Flag rollback (AC-28)
+
+Change one setting at a time in an isolated environment. Record the default
+report from the following command, then repeat it with each variable set to
+zero and compare the reports.
+
+```bash
+checks=.claude/skills/sw-factory/skills/shared
+uv run --no-sync python "$checks/scripts/workflow_evals.py"
+ELIMS_AUTHENTICATED_GATES=0 uv run --no-sync python "$checks/scripts/workflow_evals.py"
+ELIMS_DURABLE_RESUME=0 uv run --no-sync python "$checks/scripts/workflow_evals.py"
+uv run --no-sync pytest "$checks/tests/test_rollback.py"
+```
+
+- With authenticated gates off, an approved artifact without authenticated
+  proof produces a warning. A draft still fails. This reduces assurance.
+  Review any intervening approvals before restoring strict enforcement.
+- With durable resume off, the runner reads local history and checks the
+  candidate head. It neither reads nor updates stored run refs. Reconcile
+  any branch movement before enabling cross-job recovery again.
+
+### Unflagged package rollback (AC-29)
+
+Start a disposable integration branch at the squash commit under test. On
+a second local branch revert that commit with `git revert --no-edit`.
+Merge the revert branch once with `git merge --no-ff` into the disposable
+branch. Compare the resulting tree with the squash commit's parent using
+`git diff --exit-code`. Run the full plugin tests and compare the affected
+command's output with its saved pre-change output. Stop on any mismatch.
+For a live rollback review later dependencies and use a separate reviewed PR.
+
+The offline drill used the unflagged catalogue package from PR #201
+(`61ccc7dcfe69`). The local test copy restored the pre-catalogue tree
+and the original five policy results in one merge. The PR for issue #165
+records the suite results and scope of the local copy.
+
 ## Claude Code compatibility and rollback
 
 The shared policy lives in
