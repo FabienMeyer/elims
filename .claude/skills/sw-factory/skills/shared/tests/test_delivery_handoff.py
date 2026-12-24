@@ -222,3 +222,13 @@ def test_session_failure_never_transfers_candidate(pair, verdict):
     assert result.verdict == verdict
     assert result.patch == b""
     assert "fakeSecret" not in result.stream
+
+
+def test_failure_summary_is_typed_and_contains_no_client_output(pair):
+    from runner_session import SessionOutcome, export_chapter
+
+    source, _, artifact, base = pair
+    state = SessionOutcome(2, "missing", True, None, "sensitive", init_failed=True)
+    export_chapter(source, artifact, base, 42, "ch05", "session-error", "sensitive", "", outcome=state)
+    assert receive(pair).diagnostic == "init-failed"
+    assert "sensitive" not in (artifact / "stop.json").read_text()

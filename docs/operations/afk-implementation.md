@@ -255,7 +255,7 @@ for the combined changed blobs. Route unsupported changes through owner review.
 
 A failed job or missing download still schedules the publisher after authorization.
 It requests `Blocked` and attempts a leaf note even if the Project update fails.
-A classified client failure carries only `stop.json`. For a saved escalation,
+A classified client failure carries only `stop.json` with a bounded reason code. Raw client diagnostics stay out of the handoff. For a saved escalation,
 `resume.json` is a hint. The publisher rechecks the pushed receipt, the candidate
 and the human decision before continuing. The local CLI keeps its existing
 `--publish` and dry-run modes.
@@ -856,7 +856,7 @@ records the suite results and scope of the local copy.
 
 The shared policy lives in
 `.claude/skills/sw-factory/skills/shared/scripts/claude_runtime.json`.
-The provisional local minimum is 2.1.100. There is no upper limit for
+The provisional local minimum is 2.1.324. There is no upper limit for
 stable local releases. The initial candidate is 2.1.355. Neither release
 has been qualified on this project yet. A null reference blocks autonomous
 installation before npm runs. Keep workflows disabled during bootstrap.

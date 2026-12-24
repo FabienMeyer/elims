@@ -593,12 +593,14 @@ def deliver_chapters(
         elif key == "ch07":
             leaf["implementation_anchor"] = "dry-run"
             leaf["implementation_files"] = []
+        diagnostic = ""
         escalations: tuple[str, ...] = ()
         if resumed:
             verdict = chapter.success
             reports[key] = saved_report
         elif single:
             result = inspect_chapter(runner.root, args.artifact, phase_start_head, leaf["issue"], key)
+            diagnostic = result.diagnostic
             if result.patch:
                 patch = runner.log_dir / "approved-input.patch"
                 patch.write_bytes(result.patch)
@@ -698,7 +700,7 @@ def deliver_chapters(
             runner.run(["git", "push", "-u", "origin", leaf["branch"]], mutation=True)
         if verdict != chapter.success:
             runner.manifest.block_chapter(key, verdict)
-            outcome = f"{key}: {verdict}"
+            outcome = f"{key}: {verdict}" + (f" ({diagnostic})" if diagnostic else "")
             kind = verdict.removeprefix("session-") if verdict.startswith("session-") else "blocked"
             runner.stop(leaf, config, outcome, "escalated" if escalations else kind, escalations, current=current)
             return outcome
@@ -920,6 +922,7 @@ def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work
         verdict,
         runner.handoff_stream(key),
         (runner.log_dir / f"{key}-report.md").read_text(encoding="utf-8"),
+        outcome=runner.last_session,
     )
     return release_handoff()
 
@@ -963,9 +966,16 @@ def publish_one(
                 raise ValueError("invalid published head")
             with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
                 output.write(f"head={head}\nnext={next_key}\n")
-        stage = "follow-up or metrics publication failed"
-        urls = file_follow_ups(runner, leaf, repo)
-        report_metrics(runner, leaf, repo, outcome, round(time.monotonic() - started), len(urls))
+        # The published outcome and next head are final. Do not replay remote writes for telemetry.
+        urls = []
+        try:
+            urls = file_follow_ups(runner, leaf, repo)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            print("::warning::Follow-up publication failed after delivery")
+        try:
+            report_metrics(runner, leaf, repo, outcome, round(time.monotonic() - started), len(urls))
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            print("::warning::Metrics publication failed after delivery")
         return 0
     except (Exception, KeyboardInterrupt) as error:
         if runner.stop_attempted:

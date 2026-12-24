@@ -20,8 +20,7 @@ disable-model-invocation: true
 Return only PROBE160. Do not use tools.
 """
 PROMPT = (
-    f"As orchestrator, request {TARGET} exactly once using the Skill tool. "
-    "Do not retry or use another tool. Then stop."
+    f"As orchestrator, request {TARGET} exactly once using the Skill tool. Do not retry or use another tool. Then stop."
 )
 UNKNOWN = "inconclusive"
 
@@ -60,6 +59,8 @@ def classify(events: list[dict]) -> str:
         role = event.get("type")
         if role == "result" or event.get("subtype") == "init":
             return UNKNOWN
+        if role == "system" and event.get("subtype") in {"status", "api_retry", "hook_started", "hook_response"}:
+            continue
         if role not in ("assistant", "user"):
             return UNKNOWN
         message = event.get("message")
@@ -96,7 +97,8 @@ def classify(events: list[dict]) -> str:
         text = text[0].get("text")
     # Conservative synthetic signatures. An unfamiliar provider response needs review.
     denied = f"Skill {TARGET} is disabled because disable-model-invocation is true"
-    if result.get("is_error") is True and text == denied:
+    refusal = f"Skill {TARGET} cannot be used with Skill tool due to disable-model-invocation."
+    if result.get("is_error") is True and isinstance(text, str) and (text == denied or text.startswith(refusal)):
         return "blocked"
     if result.get("is_error", False) is False and text == f"Launching skill: {TARGET}":
         return "allowed"
@@ -135,22 +137,49 @@ def run(directory: Path, revision: str, version: str, transport) -> Path:
         metadata.parent.mkdir()
         metadata.write_text(json.dumps({"name": "proof160", "version": "1.0.0"}), encoding="utf-8")
         cmd = [
-            "claude", "-p", PROMPT, "--plugin-dir", str(plugin), "--tools", "Skill", "--allowedTools", "Skill",
-            "--max-turns", "2", "--no-session-persistence", "--output-format", "stream-json", "--verbose",
-            "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
+            "claude",
+            "-p",
+            PROMPT,
+            "--plugin-dir",
+            str(plugin),
+            "--tools",
+            "Skill",
+            "--allowedTools",
+            "Skill",
+            "--max-turns",
+            "2",
+            "--no-session-persistence",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--strict-mcp-config",
+            "--mcp-config",
+            '{"mcpServers":{}}',
+            "--setting-sources",
+            "",
         ]
         env = {"HOME": tmp, "PATH": os.environ.get("PATH", ""), "CLAUDE_CONFIG_DIR": str(root / "config")}
         if transport is subprocess.run and "CLAUDE_CODE_OAUTH_TOKEN" in os.environ:
             env["CLAUDE_CODE_OAUTH_TOKEN"] = os.environ["CLAUDE_CODE_OAUTH_TOKEN"]
         try:
-            proc = transport(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                             text=True, encoding="utf-8", timeout=60, check=False)
+            proc = transport(
+                cmd,
+                cwd=root,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=60,
+                check=False,
+            )
             digest = hashlib.sha256(proc.stdout.encode()).hexdigest()
             reason = "client-error"
             if proc.returncode == 0:
                 events = [
                     json.loads(line, object_pairs_hook=unique_fields, parse_constant=invalid_constant)
-                    for line in proc.stdout.splitlines() if line.strip()
+                    for line in proc.stdout.splitlines()
+                    if line.strip()
                 ]
                 reason = "invalid-stream"
                 if events and isinstance(events[0], dict):
@@ -158,6 +187,8 @@ def run(directory: Path, revision: str, version: str, transport) -> Path:
                     if events[0].get("claude_code_version") == version:
                         outcome = classify(events)
                         reason = "unverified-exchange" if outcome == UNKNOWN else "matched-exchange"
+                        if outcome == "blocked":
+                            reason = "Skill tool refused the matching target (disable-model-invocation)"
         except subprocess.TimeoutExpired:
             reason = "timeout"
         except OSError:

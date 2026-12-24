@@ -140,6 +140,8 @@ def finish(args: argparse.Namespace, runner: PublicationRunner, flow: Any, graph
         profile, factors = effective_policy(profile, factors, paths)
     leaf_policy = [({f"risk:{leaf['risk']}"}, str(leaf["workflow_profile"]), leaf["change_factors"]) for leaf in leaves]
     required = feature_acceptance_required(profile, factors, leaf_policy)
+    if not args.dry_run and role != "session":
+        flow.verify_merged_leaves(branch, flow.leaf_numbers(graph), runner.run(["git", "rev-parse", "HEAD"]).strip())
     tracking_url = f"https://github.com/{repo}/issues/{tracking}"
     if required:
         prompt = acceptance_prompt(graph, leaves, tracking_url, branch)
@@ -175,7 +177,8 @@ def finish(args: argparse.Namespace, runner: PublicationRunner, flow: Any, graph
         lines += [
             "**Human acceptance is required once for the whole feature.** Check out this branch, run the E2E plan "
             "that the acceptance session wrote, record the result with `/acceptance-result-recorder` (the receipt "
-            f"names #{tracking} and this pull request's head commit), then run `/accept <this pull request>`.",
+            f"names #{tracking} and this pull request's head commit), then run `/accept <this pull request>`. "
+            "Before merge, post the receipt and approval as described in docs/operations/authentication.md."
         ]
     else:
         lines += ["No human acceptance is required. The merge workflow merges this feature after CI."]

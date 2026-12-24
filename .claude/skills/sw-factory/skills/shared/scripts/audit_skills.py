@@ -32,8 +32,37 @@ FIELDS = {
 }
 FLAGS = {"background", "disable-model-invocation", "user-invocable"}
 BUILTINS = frozenset(
-    "help status clear compact config context cost doctor exit init login logout memory model permissions "
-    "resume review hooks agents mcp plugin plugins skills color export feedback rename usage vim".split()
+    [
+        "help",
+        "status",
+        "clear",
+        "compact",
+        "config",
+        "context",
+        "cost",
+        "doctor",
+        "exit",
+        "init",
+        "login",
+        "logout",
+        "memory",
+        "model",
+        "permissions",
+        "resume",
+        "review",
+        "hooks",
+        "agents",
+        "mcp",
+        "plugin",
+        "plugins",
+        "skills",
+        "color",
+        "export",
+        "feedback",
+        "rename",
+        "usage",
+        "vim",
+    ]
 )
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 CALL = re.compile(
@@ -196,7 +225,7 @@ def main() -> int:
     if findings:
         print("\n".join(findings))
         return 1
-    count = len(list(SKILLS.rglob('SKILL.md')))
+    count = len(list(SKILLS.rglob("SKILL.md")))
     print(f"skill audit passed: {count} skills, policy {POLICY_VERSION}")
     return 0
 

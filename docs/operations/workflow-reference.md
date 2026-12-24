@@ -210,3 +210,12 @@ keeps the failed leaf out of the next wave. The default parallel limit stays
 at one. If either write failed, reconcile the note and Project status before
 resuming. Resolve the failure, recheck the candidate and restore readiness
 before requesting another merge.
+
+### Final merge validation
+
+Before merging into main, the merge job checks the candidate against the
+trusted plan, changed paths (including rename sources) and chapter assessments.
+Feature delivery also requires merged leaf pull requests in the integration
+history. Where acceptance applies, follow the
+[owner receipt procedure](authentication.md#supply-acceptance-evidence-for-automated-merge).
+Incomplete evidence stops the merge.

@@ -16,7 +16,9 @@ from typing import Any, NoReturn
 
 REDACTED = "[REDACTED]"
 _SECRET_NAME = re.compile(r"TOKEN(?![A-Z])|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|CREDENTIAL", re.IGNORECASE)
-_TOKEN = re.compile(r"(?:ghp_|github_pat_|sk-ant-)[A-Za-z0-9_-]+")
+_TOKEN = re.compile(
+    r"(?:ghp_(?!import-\d+\.\d+\.\d+(?:\.tar\.gz|-[a-zA-Z0-9_.-]+\.whl)\b)|github_pat_|sk-ant-)[A-Za-z0-9_-]+"
+)
 
 
 def known_values() -> set[str]:
