@@ -442,3 +442,22 @@ def test_config_and_timeout_boundary():
         assert sessions
         for session in sessions:
             assert "vars.ELIMS_SESSION_TIMEOUT_SECONDS" in str(session)
+
+
+def test_metrics_outage_cannot_reverse_a_published_outcome(tmp_path, monkeypatch, capsys):
+    import afk_delivery as delivery
+    from runner_publication import PublicationRunner
+
+    runner = PublicationRunner(tmp_path, True, False, tmp_path / "logs")
+
+    def outage(*args):
+        raise RuntimeError("private")
+
+    monkeypatch.setattr(delivery, "split_checkout", lambda *_: None)
+    monkeypatch.setattr(delivery, "deliver_chapters", lambda *_: "ready-for-human-acceptance")
+    monkeypatch.setattr(delivery, "file_follow_ups", outage)
+    monkeypatch.setattr(delivery, "report_metrics", outage)
+    args = argparse.Namespace(chapter="ch08", session_result="success", artifact=tmp_path)
+    assert delivery.publish_one(args, runner, {"issue": 7}, ("owner", 1, "owner/repo")) == 0
+    output = capsys.readouterr().out
+    assert output.count("::warning::") == 2 and "private" not in output

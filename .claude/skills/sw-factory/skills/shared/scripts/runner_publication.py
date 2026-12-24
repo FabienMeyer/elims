@@ -255,6 +255,7 @@ class ChapterOutput:
     stream: str
     report: str
     patch: bytes
+    diagnostic: str = ""
 
 
 def handoff_git(root: Path, *args: str, extra: dict[str, str] | None = None) -> bytes:
@@ -344,6 +345,16 @@ def inspect_chapter(
         for reason in SESSION_STOPS:
             if raw == json.dumps([issue, chapter, base, reason]):
                 return ChapterOutput(reason, "", "", b"")
+            for code in (
+                "init-failed",
+                "permission-denied",
+                "missing-result",
+                "process-error",
+                "client-error",
+                "missing-verdict",
+            ):
+                if raw == json.dumps([issue, chapter, base, reason, code]):
+                    return ChapterOutput(reason, "", "", b"", code)
         raise ValueError("unrecognized stop marker")
     if files != {*PAYLOAD, "outcome.json"}:
         raise ValueError("unexpected delivery files")

@@ -106,3 +106,44 @@ def test_hidden_turn_limit_is_not_a_help_requirement():
     assert runtime.validate("2.1.355", visible, "2.1.100") == "2.1.355"
     with pytest.raises(ValueError):
         runtime.validate("2.1.355", visible.replace("--plugin-dir", ""), "2.1.100")
+
+
+def test_session_permission_evidence():
+    from runner_session import session_outcome
+
+    init = {"type": "system", "subtype": "init", "plugins": [{"name": "sw-factory"}], "permissionMode": "auto"}
+    ok = {"type": "result", "subtype": "success", "is_error": False}
+
+    def run(*events):
+        return session_outcome("\n".join(map(json.dumps, events)), 0, expected_mode="auto", require_init=True)
+
+    assert run(init, ok).classify(True) == "verdict"
+    assert run({**init, "permissionMode": "default"}, ok).classify(True) == "error"
+    denied = run(init, {"type": "system", "subtype": "permission_denied"}, ok)
+    assert denied.denials == 1 and denied.classify(True) == "error"
+    assert run(init, {**ok, "permission_denials": [{}]}).classify(True) == "error"
+
+
+def test_restricted_skill_real_refusal_shape():
+    import skill_runtime_check as probe
+
+    def message(kind, **values):
+        return {"type": kind, "session_id": "session", **values}
+
+    call = {"type": "tool_use", "name": "Skill", "id": "abc", "input": {"skill": probe.TARGET}}
+    reply = {
+        "type": "tool_result",
+        "tool_use_id": "abc",
+        "is_error": True,
+        "content": f"Skill {probe.TARGET} cannot be used with Skill tool due to disable-model-invocation.",
+    }
+    events = [
+        message("system", subtype="init"),
+        message("system", subtype="status"),
+        message("assistant", message={"content": [call]}),
+        message("user", message={"content": [reply]}),
+        message("result", subtype="success", is_error=False),
+    ]
+    assert probe.classify(events) == "blocked"
+    reply["tool_use_id"] = "other"
+    assert probe.classify(events) == "inconclusive"

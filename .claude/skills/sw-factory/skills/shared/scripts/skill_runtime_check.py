@@ -59,6 +59,8 @@ def classify(events: list[dict]) -> str:
         role = event.get("type")
         if role == "result" or event.get("subtype") == "init":
             return UNKNOWN
+        if role == "system" and event.get("subtype") in {"status", "api_retry", "hook_started", "hook_response"}:
+            continue
         if role not in ("assistant", "user"):
             return UNKNOWN
         message = event.get("message")
@@ -95,7 +97,8 @@ def classify(events: list[dict]) -> str:
         text = text[0].get("text")
     # Conservative synthetic signatures. An unfamiliar provider response needs review.
     denied = f"Skill {TARGET} is disabled because disable-model-invocation is true"
-    if result.get("is_error") is True and text == denied:
+    refusal = f"Skill {TARGET} cannot be used with Skill tool due to disable-model-invocation."
+    if result.get("is_error") is True and isinstance(text, str) and (text == denied or text.startswith(refusal)):
         return "blocked"
     if result.get("is_error", False) is False and text == f"Launching skill: {TARGET}":
         return "allowed"
@@ -184,6 +187,8 @@ def run(directory: Path, revision: str, version: str, transport) -> Path:
                     if events[0].get("claude_code_version") == version:
                         outcome = classify(events)
                         reason = "unverified-exchange" if outcome == UNKNOWN else "matched-exchange"
+                        if outcome == "blocked":
+                            reason = "Skill tool refused the matching target (disable-model-invocation)"
         except subprocess.TimeoutExpired:
             reason = "timeout"
         except OSError:
