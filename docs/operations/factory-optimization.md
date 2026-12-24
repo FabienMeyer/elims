@@ -167,6 +167,21 @@ Sessions of different chapters have different tool sets (MCP only in 6 and 8)
 and therefore separate caches; a chapter that runs longer than the cache
 lifetime between turns writes its cache again.
 
+## Evidence for model and effort changes
+
+Every proposal to change a model or effort level must cite recorded cost
+and quality data from real runs. In the pull request, link the run records
+or benchmark snapshots and identify the chapter, current assignment,
+proposed assignment, comparison windows and number of accepted leaves.
+
+Compare similar work. Show API-equivalent cost per accepted leaf alongside
+first-pass acceptance, correction rounds and verification completeness.
+Include failed attempts in the cost and disclose missing prices. A missing
+price is unknown. If either window lacks sufficient comparable runs, keep
+the current assignment and describe what evidence is missing. Offline
+regression results can supplement the comparison but cannot establish a
+cost or quality improvement in production.
+
 ## Benchmark
 
 `shared/scripts/benchmark.py` compares two windows of recorded runs, grouped by
