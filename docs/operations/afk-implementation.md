@@ -224,6 +224,8 @@ A trusted publisher can import `PublicationRunner` directly without loading the 
 
 ### Delivery jobs and handoff
 
+Start with the [owner rollout checklist](workflow-reference.md#owner-rollout-checklist)
+and [identity settings](authentication.md#configuration-and-rollout).
 The hosted workflow requires a maintainer and a run on `main`. Each chapter has a
 session job and a publication job. Only the trusted job supplies the commit ID and
 the name of the next chapter. The feature path and approved waivers stop after
@@ -336,8 +338,9 @@ checkpoints additionally bind the candidate head and report.
 On restart, the runner skips only completed chapters whose identity and head
 still match. It also skips remote mutations with completed idempotency keys.
 Changed artifacts, branch, base, policy, profile, risk, or candidate head stop
-recovery. A blocked run requires a recorded human resolution; do not delete or
-edit manifest events to make it resumable. A restart reuses the current chapter
+recovery. Retryable session stops can resume automatically. A human gate
+still requires a recorded decision. Never delete or edit manifest events
+to clear a blocker. A restart reuses the current chapter
 attempt and skips mutations recorded for that attempt. Only a fresh
 `flow.py retry --apply` dispatch matching the latest trusted retry note advances
 the attempt on a stored retryable stop. Replaying the same dispatch consumes
@@ -746,7 +749,10 @@ documents. Security and system validation use their assigned receipt,
 and electronics may also write under hardware.
 
 The protected roots and filenames live in workflow_policy.py. They cover
-factory controls, workflows, hooks and checker configuration. A change
+`.claude/`, `.github/`, `.githooks/`, `scripts/`, `tools/` and `.gitlab/`, as
+well as named files such as `.mcp.json`, `CLAUDE.md` and `conftest.py`.
+The [handoff](#delivery-jobs-and-handoff) still rejects `.github/` changes
+even when the plan grants infrastructure access. A change
 limited to the root pyproject.toml project table still needs ordinary
 write access. Changes to coverage settings require the protected grant.
 

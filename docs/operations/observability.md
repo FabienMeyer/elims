@@ -25,6 +25,25 @@ With the Traefik overlay, Grafana is available through the host configured by `G
 - Protect Grafana with TLS and an identity provider or another suitable authentication layer.
 - Adjust `PROMETHEUS_RETENTION` according to available storage and operational requirements.
 
+## Inspect a delivery stop
+
+Match the issue, workflow run, attempt and chapter to the publisher's
+delivery note. Check the Project status and published head before retrying.
+For an integration failure, follow the
+[merge recovery procedure](workflow-reference.md#integration-merge-failures).
+
+With [durable recovery](afk-implementation.md#durable-split-job-recovery-opt-in)
+enabled, inspect the redacted `events.jsonl` at `refs/elims/runs/<issue>`.
+The ref contains the event history. Reports and the derived snapshot stay
+outside it. Compare the last completed head with the leaf branch. A mismatch
+requires investigation before recovery. With local history only, use the
+original run directory. Preserve the evidence before a
+[rollback](afk-implementation.md#factory-rollback-drill).
+
+Share only scanned records. If redaction fails, withhold the artifact and
+record the run identifier and failure class without copying the raw log,
+credentials or environment into the issue.
+
 ## Delivery agent records
 
 Read `sessions` in the derived run manifest or the chapter metrics in the

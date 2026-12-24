@@ -17,10 +17,19 @@ must explicitly pass its configuration to the process.
 
 | Setting | Meaning |
 | --- | --- |
-| `ELIMS_AUTHENTICATED_GATES` | Only `1` enforces the checks. Any other value keeps the previous decision and warns when evidence is missing. |
-| `ELIMS_GATE_OWNERS` | Comma- or whitespace-separated GitHub logins, matched without regard to case. An empty list authorizes nobody. |
+| `ELIMS_AUTHENTICATED_GATES` | Default unset (warning mode). Only `1` enforces the checks. Any other value keeps the previous decision and warns when evidence is missing. |
+| `ELIMS_GATE_OWNERS` | Default empty. Comma- or whitespace-separated GitHub logins, matched without regard to case. An empty list authorizes nobody. |
+| `ELIMS_DURABLE_RESUME` | Default unset (local history only). Only `1` enables [cross-job recovery](afk-implementation.md#durable-split-job-recovery-opt-in) for split delivery jobs. |
 | `ELIMS_AUTOMATION_LOGIN` | Dedicated automation login to exclude even if it appears in the owner list. Keep bot and service accounts out of that list. |
 | `GITHUB_REPOSITORY` | Trusted GitHub repository in `owner/name` form. Local checks can use `GH_REPO` when this value is absent. |
+
+The delivery workflow passes the durable recovery variable. Trusted
+publication jobs read the gate owner list. Current workflow files do not
+forward `ELIMS_AUTHENTICATED_GATES` to the runner. Setting only the repository
+variable leaves those jobs in warning mode. Before claiming enforcement,
+review the trusted workflow mapping and test that missing or stale approval
+blocks the exact candidate. Follow the
+[owner checklist](workflow-reference.md#owner-rollout-checklist).
 
 Keep enforcement off until the owner completes Wave A validation. The read-only
 checks use the GitHub CLI against github.com. The account needs read access to
@@ -86,8 +95,7 @@ Project. Missing configuration or denied access stops the job. Delivery
 checkpoints bind the verified login and mode to the run. Start a fresh run
 after changing identity.
 
-1. The owner sets repository variables `ELIMS_GATE_OWNERS` (human logins only)
-   and `ELIMS_AUTOMATION_LOGIN` (the exact service login). Exclude the repository
+1. Set `ELIMS_AUTOMATION_LOGIN` to the exact service login. Exclude the repository
    owner, Project owner and gate owners from automation.
 2. Prefer `ELIMS_AUTOMATION_MODE=app`. Set variable `ELIMS_APP_ID` and secret
    `ELIMS_APP_PRIVATE_KEY`. Use the App slug followed by `[bot]` as the login.
@@ -111,4 +119,6 @@ revision, never HTTP headers or credentials.
 Keep `ELIMS_AUTOMATION_TOKEN` for learn, main guard, status and report.
 The owner retires it only after migrating those consumers and validating
 the replacement. For rollback, keep Actions disabled, revert the identity
-change and review the restored credential paths before any restart.
+change and review the restored credential paths before any restart. A code
+revert never authorizes restoring a retired PAT. See the
+[rollback drill](afk-implementation.md#factory-rollback-drill).
