@@ -53,6 +53,33 @@ reviewed script files and direct commands. The hooks inspect tool requests
 and cannot observe every action inside another process. Separating the
 model session from trusted publication provides the credential boundary.
 
+## Owner rollout checklist
+
+Follow [the tracking issue](https://github.com/FabienMeyer/elims/issues/141)
+in the order below. These are owner actions. A merged implementation PR
+does not establish that an operational step has passed.
+
+1. Before ISSUE-307, install a repository-scoped GitHub App or dedicated
+   bot and verify access to the user-owned Project. Store credentials as
+   repository secrets. Keep the classic PAT until the replacement is
+   validated. Before removing the secret, migrate the remaining consumers
+   listed under [trusted publication](authentication.md#trusted-publication).
+2. Deliver ISSUE-302, ISSUE-304, ISSUE-305, ISSUE-307, ISSUE-312 and
+   ISSUE-322 locally. Keep workflow write permission out of automation.
+   An automated push of these workflow edits can leave a delivery slot
+   occupied until the owner intervenes.
+3. Before Wave A acceptance, verify the classic PAT lacks the `workflow`
+   scope. Save the scope check before retirement. If the token is already
+   retired, use retained evidence or mark the check unverified.
+4. Before Wave A system validation, protect `integration/*` against deletion
+   and force pushes. Check this ruleset independently of protection on `main`.
+5. After Wave A acceptance, set `ELIMS_GATE_OWNERS` and decide when to
+   enforce authenticated gates. After Wave B validation, qualify durable
+   recovery before enabling it. Verify the effective process settings in
+   the [configuration table](authentication.md#configuration-and-rollout).
+6. As a precaution from ISSUE-302 through ISSUE-326, keep unrelated
+   `.claude/` and `.github/workflows/` changes out of the integration branch.
+
 ## Automation boundary
 
 The planning runner executes Chapters 3–4 after the human definition approval
