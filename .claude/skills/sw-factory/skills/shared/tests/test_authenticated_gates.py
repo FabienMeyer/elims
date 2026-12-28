@@ -215,3 +215,19 @@ def test_empty_owner_list_never_authenticates(evidence, monkeypatch):
     path, _ = evidence
     monkeypatch.delenv("ELIMS_GATE_OWNERS")
     assert not flow.load(path).approved
+
+
+def test_app_acting_for_owner_cannot_supply_human_evidence(evidence):
+    path, api = evidence
+    app = {"slug": "chatgpt-codex-connector"}
+    assert not gates.comment_author({"user": OWNER, "performed_via_github_app": app})
+    assert gates.comment_author({"user": OWNER, "performed_via_github_app": None})
+    api["pulls/7/reviews"].append({**api["pulls/7/reviews"][0], "performed_via_github_app": app})
+    assert not flow.load(path).approved
+    api["pulls/7"]["labels"] = [{"name": "elims-approved"}]
+    api["issues/7/events"].append(
+        dict(
+            event="labeled", label={"name": "elims-approved"}, actor=OWNER, commit_id=HEAD, performed_via_github_app=app
+        )
+    )
+    assert not flow.load(path).approved

@@ -62,7 +62,10 @@ def comment_author(comment: dict[str, Any], *, allow_automation: bool = False) -
     if login == os.environ.get("ELIMS_AUTOMATION_LOGIN", "").strip().casefold():
         return allow_automation
     return (
-        user.get("type", "User") == "User" and not automation_identity(login) and login in _logins("ELIMS_GATE_OWNERS")
+        comment.get("performed_via_github_app") is None
+        and user.get("type", "User") == "User"
+        and not automation_identity(login)
+        and login in _logins("ELIMS_GATE_OWNERS")
     )
 
 
@@ -109,7 +112,11 @@ def _action(pr: int, pull: dict[str, Any], commit: str, label: str) -> tuple[str
         actor = _owner(review["user"])
         if not actor or review["state"] not in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
             continue
-        if review["state"] == "APPROVED" and review.get("commit_id") == commit:
+        if (
+            review["state"] == "APPROVED"
+            and review.get("commit_id") == commit
+            and review.get("performed_via_github_app") is None
+        ):
             latest[actor.casefold()] = (actor, "review")
         else:
             latest.pop(actor.casefold(), None)
@@ -122,7 +129,7 @@ def _action(pr: int, pull: dict[str, Any], commit: str, label: str) -> tuple[str
             continue
         actor = _owner(event["actor"])
         # An ordinary label without a commit ID cannot prove which open PR head was seen.
-        if actor and event["event"] == "labeled":
+        if actor and event["event"] == "labeled" and event.get("performed_via_github_app") is None:
             if event.get("commit_id") == commit:
                 return actor, label
             if (

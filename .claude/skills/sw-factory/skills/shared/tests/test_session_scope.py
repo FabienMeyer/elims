@@ -190,3 +190,50 @@ def test_duplicate_plan_rows_grant_no_component():
     flow = delivery.load_flow()
     assert delivery.plan_ownership(flow, table + row, "ISSUE-207") == ["backend/app/config.py"]
     assert delivery.plan_ownership(flow, table + row + row, "ISSUE-207") == []
+
+
+def test_documentation_cannot_rewrite_gates_or_foreign_evidence():
+    prefix = "docs/product/traceability/"
+    own = prefix + "ISSUE-42-ch07.json"
+    forbidden = [
+        prefix + "ISSUE-42-ch06.json",
+        prefix + "ISSUE-43-ch07.json",
+        prefix + "ISSUE-42.md",
+        prefix + "ISSUE-42-security.json",
+        "docs/product/issues/approved/plan.md",
+        "docs/product/requirements/approved/prd.md",
+        "docs/specifications/approved/spec.md",
+        "docs/decisions/accepted/adr.md",
+        "docs/decisions/assessments/assessment.md",
+        "docs/product/changes/CHANGE-003/brief.md",
+    ]
+    assert scope_violations(
+        "documentation", [own, "docs/operations/guide.md", *forbidden], ["docs"], True, True, own
+    ) == sorted(forbidden)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "frontend/tsconfig.app.json",
+        "frontend/tsconfig.json",
+        "frontend/biome.json",
+        "frontend/playwright.config.ts",
+        "frontend/vite.config.ts",
+        "mkdocs.yml",
+        ".yamllint.yml",
+        ".markdownlint-cli2.jsonc",
+        "docs/hooks.py",
+    ],
+)
+def test_checker_policy_agrees_across_layers(tmp_path, path):
+    from hooks import protect_config
+    from workflow_policy import derived_factors
+
+    target = tmp_path / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("original")
+    assert protect_config.violation(target, "Write", {"content": "changed"})
+    assert "infrastructure" in derived_factors([path])
+    assert scope_violations("implementer", [path], [path], True, False) == [path]
+    assert not scope_violations("implementer", [path], [path], True, True)
