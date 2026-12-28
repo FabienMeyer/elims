@@ -415,16 +415,17 @@ fix, a merge conflict of the integration branch, or the feature acceptance.
 
 `.claude/skills/sw-factory/skills/shared/scripts/afk_planning.py` plans every approved package
 whose plan is not published. It works on `chore/no-issue-plan-<prd>` and keeps
-the proposed plan there. The publisher records policy approval locally and pushes
-the approval with the verified publication mapping. An interrupted publication
+the proposed plan there. In warning mode the publisher records policy approval locally. In strict
+mode it stops for [owner review](authentication.md#publish-a-plan-with-strict-gates).
+The verified issue mapping is separate from the approved document. An interrupted publication
 can retry from the proposal. Review a conflicting issue or a branch containing
 changes beyond proposed planning documents before restarting.
 
 | Stage | Who | Result |
 | --- | --- | --- |
 | shape | headless `/delivery-planning-orchestrator` (autopilot mode) | Product review when needed, proposed plan with `product_review: pass` and `issue_review: pass` |
-| approve | the runner: `flow.py approve-plan <plan> --apply` | `approved_by: ELIMS autopilot`, `approval_basis` naming your definition approval, `delivery_mode: feature` |
-| publish | trusted runner using the base issue and label helpers | Issues and hierarchy on GitHub without `rdy-to-implement`; mapping recorded in the plan |
+| approve (warning mode only) | the runner: `flow.py approve-plan <plan> --apply` | `approved_by: ELIMS autopilot`, `approval_basis` naming your definition approval, `delivery_mode: feature` |
+| publish | trusted runner using the base issue and label helpers | Issues and hierarchy on GitHub without `rdy-to-implement`; mapping recorded beside the plan |
 | merge | the runner | Plan pull request merged after CI; the push starts the label waves |
 
 The agents take the recommended option for reversible delivery decisions and
@@ -456,7 +457,7 @@ Use the issue-plan template with the tracking identifier, one draft per child,
 parents before children, and explicit planned labels. All stable identifiers
 are checked before the first issue write. A conflicting issue stops publication.
 The runner checks the returned numbers, titles, URLs, markers and labels, then
-writes the publication table. The label-wave workflow owns readiness.
+writes the publication record. The label-wave workflow owns readiness.
 A failed planning session opens or updates the planning issue.
 
 ```powershell

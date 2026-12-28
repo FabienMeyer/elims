@@ -79,13 +79,42 @@ def test_reject_ambiguous_plan(before, after):
 
 
 @pytest.mark.parametrize("conflict", [True, False])
-def test_trusted_publisher(tmp_path, conflict):
+def test_trusted_publisher(tmp_path, conflict, monkeypatch):
+    import base64
     import json
 
+    import merge_readiness as gates
     from runner_publication import PublicationRunner
 
-    plan = tmp_path / "plan.md"
-    plan.write_text(PLAN)
+    flow = planning.load_flow()
+    monkeypatch.setenv("ELIMS_AUTHENTICATED_GATES", "1")
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", "owner")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    folder = tmp_path / "docs/product/issues"
+    (folder / "approved").mkdir(parents=True)
+    (folder / "proposed").mkdir()
+    proposal = folder / "proposed/ISSUE-PLAN-004.md"
+    proposal.write_text(
+        PLAN.replace("status: approved", "status: proposed").replace(
+            "approval_basis: definition approval", "approval_basis: null"
+        )
+    )
+    with pytest.raises(flow.FlowError, match="gate-pr"):
+        flow.plan_approval([proposal], tmp_path, "Owner", "2026-12-28")
+    changes = flow.plan_approval([proposal], tmp_path, "Owner", "2026-12-28", gate_pr=77)
+    flow.apply_approval(changes, tmp_path)
+    plan = changes[0].destination
+    approved = plan.read_bytes()
+    relative = plan.relative_to(tmp_path).as_posix()
+    head = "a" * 40
+    api = {
+        "pulls/77": {"head": {"sha": head}, "labels": []},
+        "pulls/77/reviews": [dict(user={"login": "Owner", "type": "User"}, state="APPROVED", commit_id=head)],
+        "pulls/77/files": [{"filename": relative, "status": "added"}],
+        f"contents/{relative}?ref={head}": {"encoding": "base64", "content": base64.b64encode(approved).decode()},
+    }
+    monkeypatch.setattr(gates, "github_gate_data", lambda endpoint: api[endpoint])
+    assert flow.load(plan).approved
     commands = []
 
     def fake(cmd, **kwargs):
@@ -126,11 +155,47 @@ def test_trusted_publisher(tmp_path, conflict):
         with pytest.raises(ValueError):
             planning.publish_approved(runner, "owner/repo", plan, "ISSUE-PLAN-004")
         assert not any("--apply" in cmd for cmd in commands)
-        assert plan.read_text() == PLAN
+        assert plan.read_bytes() == approved
+        assert not flow.publication_path(plan).exists()
         return
     planning.publish_approved(runner, "owner/repo", plan, "ISSUE-PLAN-004")
-    assert "github_publication: published" in plan.read_text()
-    assert "| ISSUE-401 | #11 | <https://github.com/owner/repo/issues/11> | #10 |" in plan.read_text()
+    assert plan.read_bytes() == approved
+    assert flow.load(plan).approved
+    (graph,) = flow.published_plans(tmp_path)
+    assert graph.numbers == {"ISSUE-PLAN-004": 10, "ISSUE-401": 11}
+    assert flow.plan_waves([graph], {11: {"state": "OPEN"}}, 1) == [("ISSUE-PLAN-004", 11)]
+    applied = []
+
+    def issue_state(*args):
+        number = int(args[2])
+        identifier = {10: "ISSUE-PLAN-004", 11: "ISSUE-401"}[number]
+        return {"state": "OPEN", "labels": [], "body": f"<!-- elims-issue-id: {identifier} -->"}
+
+    monkeypatch.setattr(flow, "gh_json", issue_state)
+    monkeypatch.setattr(flow, "mark_merge_blocks", lambda *_: None)
+    with monkeypatch.context() as local:
+        local.setattr(flow.subprocess, "run", lambda cmd, **kw: applied.append(cmd))
+        assert flow.main(["--root", str(tmp_path), "waves", "--apply"]) == 0
+    assert len(applied) == 1 and applied[0][-3:] == ["11", "--add-label", "rdy-to-implement"]
+    with pytest.raises(flow.FlowError, match="does not match"):
+        flow.verify_issue_marker("ISSUE-401", "<!-- elims-issue-id: ISSUE-402 -->")
+    with pytest.raises(ValueError, match="already exists"):
+        planning.publish_approved(runner, "owner/repo", plan, "ISSUE-PLAN-004")
+    record = flow.publication_path(plan)
+    original = record.read_text()
+    for modified in [
+        original.replace("owner/repo", "owner/other"),
+        original.replace(": 11", ": 10"),
+        original.replace("ISSUE-401", "ISSUE-402"),
+    ]:
+        record.write_text(modified)
+        with pytest.raises(flow.FlowError):
+            flow.published_plans(tmp_path)
+    record.write_text(original)
+    plan.write_bytes(approved + b"changed")
+    assert not flow.load(plan).approved
+    with pytest.raises(flow.FlowError):
+        flow.publication_mapping(flow.load(plan))
     assert len([cmd for cmd in commands if "--stable-id" in cmd and "--apply" in cmd]) == 2
 
 
@@ -364,3 +429,24 @@ def test_failed_feature_session_posts_note(tmp_path):
     assert "failed" in afk_feature.finish(args, runner, flow, graph, "owner/repo")
     assert any(cmd[:4] == ["gh", "issue", "comment", "42"] for cmd in commands)
     assert all("push" not in cmd for cmd in commands)
+
+
+def test_strict_planner_waits_for_owner(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from runner_publication import PublicationRunner
+
+    monkeypatch.setenv("ELIMS_AUTHENTICATED_GATES", "1")
+    flow = planning.load_flow()
+    target = SimpleNamespace(
+        prd=SimpleNamespace(ident="PRD-004"), stage="approve", plan=SimpleNamespace(ident="ISSUE-PLAN-004")
+    )
+    runner = PublicationRunner(tmp_path, True, False, tmp_path / "logs")
+    planner = planning.Planner(runner, SimpleNamespace(role="publish", session_result="success"), "owner/repo", flow)
+    monkeypatch.setattr(planner, "checkout", lambda *_: None)
+    monkeypatch.setattr(planner, "refresh", lambda *_: target)
+    monkeypatch.setattr(planner, "planning_issue", lambda *_: None)
+    notes = []
+    monkeypatch.setattr(planner, "ask", lambda _, text: notes.append(text))
+    assert "Owner approval required" in planner.plan(target)
+    assert len(notes) == 1 and "--gate-pr" in notes[0]

@@ -237,3 +237,9 @@ def test_checker_policy_agrees_across_layers(tmp_path, path):
     assert "infrastructure" in derived_factors([path])
     assert scope_violations("implementer", [path], [path], True, False) == [path]
     assert not scope_violations("implementer", [path], [path], True, True)
+
+
+def test_plan_publication_record_is_runner_only():
+    path = "docs/product/issues/approved/ISSUE-PLAN-004.publication.json"
+    for profile in ("analyst", "implementer", "documentation"):
+        assert scope_violations(profile, [path], ["docs"], True, True) == [path]

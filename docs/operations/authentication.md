@@ -45,9 +45,11 @@ to a document or receipt.
 
 ### Approve a document
 
-1. Open the approval pull request. Put its numeric identifier in the document's
-   front matter, for example `gate_pr: 42`. Complete the approval fields and
-   commit the final file before requesting approval.
+1. Have a separate account open the approval PR. GitHub does not allow PR
+   authors to approve their own PR. On that branch, run
+   `/approve <paths> --gate-pr 42 --by <owner-login>` with the real number.
+   The command writes the locator and approval fields. It does not approve
+   the PR. Commit the final files before requesting review.
 2. Have a listed owner approve that exact head. The check looks up the current
    head, the review state, the list of files changed in that PR and the file
    contents at that head. A dismissed review or a later request for changes
@@ -63,6 +65,27 @@ actor, action, PR number, commit and SHA-256 of the exact bytes. It fails if
 there is no proof, including in warning mode. Save the output with the run
 evidence. A saved record is an audit aid. Every live check reads GitHub again.
 A new head needs fresh approval. Line-ending changes also change the digest.
+
+### Publish a plan with strict gates
+
+1. After the independent reviews pass, the planning runner stops at the
+   proposed plan and requests owner review. It cannot grant policy approval.
+2. Use a separate approval PR based on main that includes the reviewed
+   proposal and required product review. Apply the document procedure above
+   to the proposed plan. Keep the approval PR head fixed. Merge the approved
+   files into main without changing their bytes. Retire the old planning
+   branch after preserving the work so a fresh run starts from main.
+3. Verify the PRD, specification, architecture result and plan with
+   `flow.py gate-record` before resuming planning for the PRD. Revisions
+   beyond a historical baseline need new proof. Never update the historical
+   digest to bypass review.
+4. The trusted publisher writes a sibling `<plan-stem>.publication.json`
+   containing the repository, plan ID, SHA-256 of the approved file and
+   verified issue numbers. It leaves the approved plan unchanged, including
+   its original pending field. Review the mapping on its own publication
+   PR. A missing approval, stale digest or invalid mapping blocks strict
+   delivery. The wave runner checks the issue markers before labeling.
+   Existing published plans with inline tables remain readable.
 
 ### Accept a candidate
 

@@ -115,6 +115,8 @@ def scope_violations(
             or path.casefold() in protected_files
             or (name == "pyproject.toml" and not (path == name and project_only))
         )
+        if path.startswith("docs/product/issues/") and path.endswith(".publication.json"):
+            return False
         if path.startswith(".claude/learning/observations/"):
             return False
         if protected and not (declared and approved):

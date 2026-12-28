@@ -66,7 +66,6 @@ for import_root in (SCRIPTS, SHARED):
     if str(import_root) not in sys.path:
         sys.path.insert(0, str(import_root))
 
-import learn  # noqa: E402
 from merge_readiness import (  # noqa: E402
     GateRecord,
     authenticated_gate,
@@ -302,8 +301,12 @@ def approved_destination(path: Path, kind: str) -> Path:
     return path
 
 
-def plan_approval(paths: list[Path], root: Path, by: str, today: str, move: bool = True) -> list[Change]:
-    if strict_gates() and automation_identity(by):
+def plan_approval(
+    paths: list[Path], root: Path, by: str, today: str, move: bool = True, gate_pr: int | None = None
+) -> list[Change]:
+    if gate_pr is not None and (type(gate_pr) is not int or not 1 <= gate_pr < 10**10):
+        raise FlowError("invalid approval PR number")
+    if (strict_gates() or gate_pr is not None) and automation_identity(by):
         raise FlowError("automation cannot approve a human gate")
     targets = [load(path if path.is_absolute() else root / path) for path in paths]
     artifacts = discover(root)
@@ -351,6 +354,14 @@ def plan_approval(paths: list[Path], root: Path, by: str, today: str, move: bool
             fields = {"status": "approved", "approved_by": by, "approved_at": today}
             if "updated" in artifact.meta:
                 fields["updated"] = today
+        if artifact.kind == "issue-plan":
+            if automation_identity(by):
+                raise FlowError("automation cannot record human plan approval")
+            fields["approval_basis"] = "human plan approval after independent review"
+        if gate_pr is not None:
+            fields["gate_pr"] = str(gate_pr)
+        if strict_gates() and not (gate_pr or artifact.meta.get("gate_pr")):
+            raise FlowError("pass --gate-pr with the approval pull request number")
         destination = approved_destination(artifact.path, artifact.kind) if move else artifact.path
         changes.append(Change(artifact, fields, destination))
     return changes
@@ -498,9 +509,13 @@ def next_step(root: Path, target: str | None = None) -> Step:
     )
     if plan is None or plan.meta.get("issue_review") != "pass":
         return Step(None, automatic)
+    if not plan.approved and strict_gates():
+        return Step(
+            "owner plan approval", f"Obtain an authenticated owner review of {rel(root, plan)} on its approval PR"
+        )
     if not plan.approved:
         return Step(None, f"{automatic}. The runner records the plan approval: flow.py approve-plan {rel(root, plan)}")
-    if plan.meta.get("github_publication") != "published":
+    if not published(plan):
         return Step(None, automatic)
     return Step(
         None,
@@ -542,7 +557,7 @@ def planning_targets(root: Path) -> list[PlanningTarget]:
             if architecture is None or not all(a.approved for a in answers):
                 continue
             plan = plan_for(root, prd, spec, artifacts)
-            if plan is not None and plan.approved and plan.meta.get("github_publication") == "published":
+            if plan is not None and plan.approved and published(plan):
                 continue
             if plan is None or plan.meta.get("issue_review") != "pass":
                 stage = "shape"
@@ -591,6 +606,51 @@ class PlanGraph:
     ownership: dict[str, set[str]]
 
 
+def publication_path(path: Path) -> Path:
+    return path.with_suffix(".publication.json")
+
+
+def publication_mapping(plan: Artifact) -> tuple[dict[str, int], set[str]] | None:
+    """Read verified issue numbers without changing the bytes covered by the owner gate."""
+    path = publication_path(plan.path)
+    if not path.exists() and not path.is_symlink():
+        return None
+    if path.is_symlink() or not path.is_file() or plan.meta.get("github_publication") != "pending":
+        raise FlowError(f"{plan.ident}: unsafe or ambiguous publication record")
+    from afk_planning import publication_drafts
+
+    try:
+        raw = path.read_bytes()
+        data = json.loads(raw)
+        if not isinstance(data, dict) or raw != (json.dumps(data, indent=2, sort_keys=True) + "\n").encode():
+            raise ValueError
+        if set(data) != {"plan", "sha256", "repository", "numbers"} or data["plan"] != plan.ident:
+            raise ValueError
+        if data["sha256"] != hashlib.sha256(plan.path.read_bytes()).hexdigest():
+            raise ValueError
+        repo = data["repository"]
+        expected = os.environ.get("GITHUB_REPOSITORY") or os.environ.get("GH_REPO")
+        if not isinstance(repo, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            raise ValueError
+        if any(value and value != repo for value in (expected, plan.meta.get("github_repository"))):
+            raise ValueError
+        drafts = publication_drafts(plan.path.read_text(encoding="utf-8"), plan.ident)
+        numbers = data["numbers"]
+        if not isinstance(numbers, dict) or set(numbers) != {draft.identifier for draft in drafts}:
+            raise ValueError
+        if any(type(number) is not int or number < 1 for number in numbers.values()):
+            raise ValueError
+        if len(set(numbers.values())) != len(numbers):
+            raise ValueError
+        return numbers, {draft.identifier for draft in drafts if "type:tracking" in draft.labels}
+    except (ValueError, TypeError, RecursionError, OSError) as error:
+        raise FlowError(f"{plan.ident}: invalid or stale publication record") from error
+
+
+def published(plan: Artifact) -> bool:
+    return publication_mapping(plan) is not None or plan.meta.get("github_publication") == "published"
+
+
 def plan_graph(plan: Artifact) -> PlanGraph:
     body = plan.path.read_text(encoding="utf-8")
     numbers, tracking = {}, set()
@@ -600,6 +660,11 @@ def plan_graph(plan: Artifact) -> PlanGraph:
             numbers[row[0]] = int(found.group(1))
             if len(row) > 4 and "type:tracking" in row[4]:
                 tracking.add(row[0])
+    mapping = publication_mapping(plan)
+    if mapping is not None:
+        if numbers:
+            raise FlowError("conflicting publication records")
+        numbers, tracking = mapping
     depends = {row[0]: expand_ids(row[1]) for row in table_rows(body, "Dependency order") if len(row) > 1}
     ownership = {
         row[0]: {item.strip().lower() for item in row[1].split(",") if item.strip()}
@@ -610,11 +675,7 @@ def plan_graph(plan: Artifact) -> PlanGraph:
 
 
 def published_plans(root: Path) -> list[PlanGraph]:
-    return [
-        plan_graph(a)
-        for a in discover(root)
-        if a.kind == "issue-plan" and a.approved and a.meta.get("github_publication") == "published"
-    ]
+    return [plan_graph(a) for a in discover(root) if a.kind == "issue-plan" and a.approved and published(a)]
 
 
 def slug(title: str) -> str:
@@ -641,6 +702,8 @@ def resolve_leaf(root: Path, number: int, issue: dict[str, Any] | None = None) -
         raise FlowError(f"{specs[0].ident}: no architecture result")
 
     issue = issue or gh_json("issue", "view", str(number), "--json", "number,title,url,state,labels,body")
+    if publication_path(graph.plan.path).is_file():
+        verify_issue_marker(local_id, str(issue.get("body") or ""))
     labels = [label["name"] for label in issue.get("labels", [])]
     type_label = next((label.split(":", 1)[1] for label in labels if label.startswith("type:")), "feature")
     risk = risk_label(labels).removeprefix("risk:")
@@ -802,11 +865,17 @@ def plan_waves(graphs: list[PlanGraph], states: dict[int, dict[str, Any]], limit
     return planned
 
 
+def verify_issue_marker(local_id: str, body: str) -> None:
+    if re.findall(r"<!-- elims-issue-id: ([A-Za-z0-9-]+) -->", body) != [local_id]:
+        raise FlowError(f"{local_id}: GitHub issue does not match its publication record")
+
+
 def issue_states(numbers: list[int]) -> dict[int, dict[str, Any]]:
     states = {}
     for number in numbers:
-        data = gh_json("issue", "view", str(number), "--json", "state,stateReason,labels")
+        data = gh_json("issue", "view", str(number), "--json", "state,stateReason,labels,body")
         states[number] = {
+            "body": data.get("body") or "",
             "state": data["state"],
             "done": data["state"] == "CLOSED" and data.get("stateReason") == "COMPLETED",
             "labels": [label["name"] for label in data["labels"]],
@@ -1160,6 +1229,8 @@ def verify_merged_leaves(branch: str, numbers: list[int], head: str) -> None:
 
 
 def policy_paths(files: list[dict[str, Any]], issues: list[int], head: str) -> list[str]:
+    import learn
+
     allowed = {learn.observation_path(number) for number in issues}
     paths = []
     regular = None
@@ -1345,6 +1416,7 @@ def accept_limitations(
     """Show the limitations of the saved Chapter 6 evidence of a leaf, or record that a human accepts them."""
     # Imported here: the config workflow checks out this file without them.
     import assess_verification
+    import learn
     from review_anchor import anchored_tree_id
 
     leaf = resolve_leaf(root, issue)
@@ -1458,6 +1530,7 @@ def main(argv: list[str] | None = None) -> int:
     approve_p = sub.add_parser("approve")
     approve_p.add_argument("paths", nargs="+", type=Path)
     approve_p.add_argument("--by")
+    approve_p.add_argument("--gate-pr", type=int, help="PR that will carry the final document bytes")
     approve_p.add_argument("--date", default=dt.date.today().isoformat())
     approve_p.add_argument("--no-move", action="store_true")
     approve_p.add_argument("--apply", action="store_true")
@@ -1519,7 +1592,7 @@ def main(argv: list[str] | None = None) -> int:
             by = args.by or git_user(root)
             if not by or (strict_gates() and automation_identity(by)):
                 raise FlowError("pass --by <human name>")
-            changes = plan_approval(args.paths, root, by, args.date, move=not args.no_move)
+            changes = plan_approval(args.paths, root, by, args.date, move=not args.no_move, gate_pr=args.gate_pr)
             for change in changes:
                 moved = change.destination != change.artifact.path
                 target = f" -> {change.destination.relative_to(root).as_posix()}" if moved else ""
@@ -1528,6 +1601,9 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             for line in apply_approval(changes, root):
                 print(line)
+            if strict_gates() or args.gate_pr:
+                print("next: commit the final files on the approval PR and obtain an owner review of its exact head")
+                return 0
             step = next_step(root)
             print(f"next: {step.command}")
         elif args.command == "next":
@@ -1576,6 +1652,10 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "waves":
             graphs = published_plans(root)
             states = issue_states(sorted({n for graph in graphs for n in graph.numbers.values()}))
+            for graph in graphs:
+                if publication_path(graph.plan.path).is_file():
+                    for local_id, number in graph.numbers.items():
+                        verify_issue_marker(local_id, states[number]["body"])
             mark_merge_blocks(root, states)
             planned = plan_waves(graphs, states, max_parallel(args.limit))
             for plan_id, number in planned:
