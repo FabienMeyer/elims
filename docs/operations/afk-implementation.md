@@ -268,7 +268,7 @@ publisher never runs that test. Unsupported atomic pushes, missing references
 and mismatched evidence stop delivery. Confirm remote ref support during
 hosted qualification before enabling this workflow.
 
-The transport rejects links, non-UTF-8 or NUL-containing changes, changes to
+The transport rejects links, unsupported binary files, changes to
 `.github/`, Git attributes, submodule configuration, MCP configuration and human
 limitation decisions. The current bound is 32 MiB per artifact file and 32 MiB
 for the combined changed blobs. Route unsupported changes through owner review.
@@ -948,8 +948,18 @@ check does not authenticate the author of a manually added file.
 
 A rejected blob reports its checked repository path, limited to 240 characters.
 The scanner preserves invalid bytes during secret detection. Files with NUL
-bytes or invalid UTF-8 still require owner review. A binary rejection does
-not establish that a file contains a secret.
+bytes or invalid UTF-8 require owner review except for the PNG subset below.
+A binary rejection does not establish that a file contains a secret.
+
+Both jobs accept non-executable `.png` files with a valid PNG signature and
+exactly one IHDR, IDAT and IEND chunk in that order. Each chunk must have a
+valid CRC. Use 8-bit grayscale or RGB with optional alpha, no interlacing,
+no metadata and filter type zero on every row. Each dimension is limited to
+16,384 pixels. The total decoded row budget per snapshot is 32 MiB, including
+filter bytes. The scanner checks the original bytes, decompressed rows and
+contiguous pixels against the same credential rules. Other formats, invalid
+checksums, excess data and unsupported encodings stop the handoff. The
+transport does not convert assets or change the session write scope.
 
 For AC-34, the runtime probe records the digest of the matched tool-use ID
 and only recognized response wording. It masks free-form suffixes. A denied

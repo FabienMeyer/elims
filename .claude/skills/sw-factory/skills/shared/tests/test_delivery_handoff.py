@@ -292,3 +292,67 @@ def test_repository_lockfile_round_trip(pair):
     (pair[0] / "uv.lock").write_bytes((SHARED.parents[4] / "uv.lock").read_bytes())
     send(pair)
     assert b"ghp_import-" in receive(pair).patch
+
+
+def png_fixture(rows, width=2, height=1, extra=b""):
+    import struct
+    import zlib
+
+    def chunk(kind, value):
+        return struct.pack(">I", len(value)) + kind + value + struct.pack(">I", zlib.crc32(kind + value))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + extra
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_png_survives_publication_patch(pair):
+    raw = png_fixture(b"\0\xff\x80")
+    (pair[0] / "icon.png").write_bytes(raw)
+    send(pair)
+    result = receive(pair)
+    subprocess.run(["git", "apply", "--index", "-"], cwd=pair[1], input=result.patch, check=True)  # noqa: S607
+    assert (pair[1] / "icon.png").read_bytes() == raw
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"not a PNG",
+        png_fixture(b"\0ab") + b"extra",
+        png_fixture(b"\0ab")[:-1] + b"x",
+        png_fixture(b"\1ab"),
+        png_fixture(b"\0ab", extra=b"metadata"),
+        png_fixture(b"\0abc"),
+        png_fixture(b"\0ab", 16384, 16384),
+        png_fixture(b"\0ghp_" + b"A" * 36, 40),
+    ],
+)
+def test_png_invalid_or_unsafe_never_released(pair, raw):
+    (pair[0] / "icon.png").write_bytes(raw)
+    with pytest.raises(ValueError, match=r"delivery content in icon\.png"):
+        send(pair)
+    assert not pair[2].exists()
+
+
+def test_publisher_rescans_pixels_across_rows(pair, monkeypatch):
+    (pair[0] / "icon.png").write_bytes(png_fixture(b"\0secret\0marker", 6, 2))
+    send(pair)
+    monkeypatch.setenv("TEST_SECRET", "secretmarker")
+    with pytest.raises(ValueError, match=r"unsafe delivery content in icon\.png"):
+        receive(pair)
+
+
+@pytest.mark.parametrize(("name", "mode"), [("image.bin", 0o644), ("image.png", 0o755)])
+def test_binary_exception_needs_png_path_and_regular_mode(pair, name, mode):
+    path = pair[0] / name
+    path.write_bytes(png_fixture(b"\0ab"))
+    path.chmod(mode)
+    with pytest.raises(ValueError, match="unsupported binary"):
+        send(pair)
+    assert not pair[2].exists()

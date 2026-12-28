@@ -7,9 +7,11 @@ import hashlib
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -290,16 +292,65 @@ def quarantine(root: Path, directory: Path) -> dict[str, str]:
     return {"GIT_ALTERNATE_OBJECT_DIRECTORIES": os.fsdecode(objects.rstrip(b"\n"))}
 
 
-def _safe_text(raw: bytes, *, checked_path: str = "") -> str:
-    # Preserve invalid bytes during scanning. Report a checked path, never blob data.
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def _scan_bytes(raw: bytes, location: str) -> str:
     value = raw.decode("utf-8", errors="surrogateescape")
     secrets = redact.known_values()
-    location = f" in {checked_path[:240]}" if checked_path else ""
     if redact.text(value, secrets) != value or redact._mask_escaped_json(value, secrets) != value:
         raise ValueError("unsafe delivery content" + location)
+    return value
+
+
+def _safe_text(raw: bytes, *, checked_path: str = "") -> str:
+    location = f" in {checked_path[:240]}" if checked_path else ""
+    value = _scan_bytes(raw, location)
     if "\0" in value or re.search(r"[\udc80-\udcff]", value):
         raise ValueError("unsupported binary delivery content" + location)
     return value
+
+
+def _scan_png(raw: bytes, path: str, budget: int) -> int:
+    """Accept only a bounded metadata-free PNG with unfiltered 8-bit rows."""
+    location = f" in {path[:240]}"
+    _scan_bytes(raw, location)
+    invalid = "unsupported binary delivery content" + location
+    if not raw.startswith(PNG_SIGNATURE):
+        raise ValueError(invalid)
+    offset = len(PNG_SIGNATURE)
+    chunks = []
+    for kind in (b"IHDR", b"IDAT", b"IEND"):
+        length = int.from_bytes(raw[offset : offset + 4], "big")
+        end = offset + 8 + length
+        if end + 4 > len(raw) or raw[offset + 4 : offset + 8] != kind:
+            raise ValueError(invalid)
+        if zlib.crc32(raw[offset + 4 : end]) != int.from_bytes(raw[end : end + 4], "big"):
+            raise ValueError(invalid)
+        chunks.append(raw[offset + 8 : end])
+        offset = end + 4
+    header, data, trailer = chunks
+    if len(header) != 13 or trailer or offset != len(raw):
+        raise ValueError(invalid)
+    width, height, depth, color, compression, filtering, interlace = struct.unpack(">IIBBBBB", header)
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color)
+    if not width or not height or not channels or depth != 8 or compression or filtering or interlace:
+        raise ValueError(invalid)
+    stride = 1 + width * channels
+    expected = height * stride
+    if expected > budget or height > 16384 or width > 16384:
+        raise ValueError(invalid)
+    inflater = zlib.decompressobj()
+    try:
+        rows = inflater.decompress(data, expected + 1)
+    except zlib.error:
+        raise ValueError(invalid) from None
+    if len(rows) != expected or not inflater.eof or inflater.unused_data or any(rows[::stride]):
+        raise ValueError(invalid)
+    _scan_bytes(rows, location)
+    # Check tokens split across two or more rows by the filter bytes.
+    _scan_bytes(b"".join(rows[i + 1 : i + stride] for i in range(0, expected, stride)), location)
+    return expected
 
 
 def _candidate_patch(repo: Path, env: dict[str, str], base: str, head: str) -> bytes:
@@ -312,6 +363,7 @@ def _candidate_patch(repo: Path, env: dict[str, str], base: str, head: str) -> b
     diff = git("diff-tree", "--no-commit-id", "-r", "--raw", "--no-renames", "-z", base, head)
     records = diff.split(b"\0")[:-1]
     size = 0
+    decoded_budget = MAX_HANDOFF
     for metadata, path in zip(records[::2], records[1::2], strict=True):
         name = _safe_text(path)
         parts = name.casefold().split("/")
@@ -332,7 +384,11 @@ def _candidate_patch(repo: Path, env: dict[str, str], base: str, head: str) -> b
             size += int(git("cat-file", "-s", oid))
             if size > MAX_HANDOFF:
                 raise ValueError("candidate too large")
-            _safe_text(git("cat-file", "blob", oid), checked_path=name)
+            raw = git("cat-file", "blob", oid)
+            if name.endswith(".png") and new == b"100644":
+                decoded_budget -= _scan_png(raw, name, decoded_budget)
+            else:
+                _safe_text(raw, checked_path=name)
     return git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", base, head)
 
 
