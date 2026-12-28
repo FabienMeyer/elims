@@ -29,10 +29,10 @@ must explicitly pass its configuration to the process.
 | `ELIMS_AUTOMATION_LOGIN` | Dedicated automation login to exclude even if it appears in the owner list. Keep bot and service accounts out of that list. |
 | `GITHUB_REPOSITORY` | Trusted GitHub repository in `owner/name` form. Local checks can use `GH_REPO` when this value is absent. |
 
-The delivery workflow passes the durable recovery variable. Trusted
-publication jobs read the gate owner list. Current workflow files do not
-forward `ELIMS_AUTHENTICATED_GATES` to the runner. Setting only the repository
-variable leaves those jobs in warning mode. Before claiming enforcement,
+The planning, delivery, feature, label-wave, merge and status workflows
+forward the gate mode, gate owners and automation login from repository
+variables. An unset mode still selects warning mode. Delivery also passes
+the durable recovery variable. Before claiming enforcement,
 review the trusted workflow mapping and test that missing or stale approval
 blocks the exact candidate. Follow the
 [owner checklist](workflow-reference.md#owner-rollout-checklist).

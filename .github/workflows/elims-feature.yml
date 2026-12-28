@@ -29,6 +29,11 @@ concurrency:
   group: elims-feature
   cancel-in-progress: false
 
+env:
+  ELIMS_AUTHENTICATED_GATES: ${{ vars.ELIMS_AUTHENTICATED_GATES }}
+  ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
+  ELIMS_AUTOMATION_LOGIN: ${{ vars.ELIMS_AUTOMATION_LOGIN }}
+
 jobs:
   config:
     if: >-

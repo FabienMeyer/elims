@@ -228,3 +228,41 @@ def test_preflight_before_paid_session(name: str) -> None:
         if key.startswith("session"):
             assert "authorize" in session["needs"]
             assert "always()" not in session.get("if", "")
+
+
+def test_gate_consumers_inherit_trusted_variables():
+    consumers = set()
+    for path in WORKFLOWS.glob("elims-*.yml"):
+        workflow = read(path.stem)
+        for job_id, job in workflow["jobs"].items():
+            for step in job.get("steps", []):
+                script = step.get("run", "")
+                if not any(
+                    name in script
+                    for name in ("afk_planning.py", "afk_delivery.py", "afk_feature.py", "flow.py", "status.py")
+                ):
+                    continue
+                if path.stem == "elims-config" and "flow.py config" in script:
+                    continue
+                consumers.add(path.stem)
+                env = {**workflow.get("env", {}), **job.get("env", {}), **step.get("env", {})}
+                for key in ("ELIMS_AUTHENTICATED_GATES", "ELIMS_GATE_OWNERS", "ELIMS_AUTOMATION_LOGIN"):
+                    assert env.get(key) == "${{ vars." + key + " }}", (path, job_id, key)
+    assert consumers == {
+        "elims-" + name for name in ("planning", "delivery", "feature", "label-waves", "merge", "status")
+    }
+
+
+def test_sparse_config_entrypoint(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+
+    steps = next(iter(read("elims-config")["jobs"].values()))["steps"]
+    files = steps[0]["with"]["sparse-checkout"].splitlines()
+    for name in files:
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(WORKFLOWS.parents[1] / name, target)
+    script = next(name for name in files if name.endswith("/flow.py"))
+    subprocess.run([sys.executable, "-I", "-S", script, "config"], cwd=tmp_path, check=True)  # noqa: S603
