@@ -435,7 +435,7 @@ def export_chapter(
     contract: ChapterRun | None = None,
     outcome: SessionOutcome | None = None,
 ) -> None:
-    """Snapshot the final tree only. Never upload the session's intermediate commits or raw log directory."""
+    """Export the final tree and required Red state without session history or raw logs."""
     if artifact.exists() or artifact.is_symlink() or not re.fullmatch("[0-9a-f]{40}", base):
         raise ValueError("invalid delivery destination or base")
     artifact = artifact.absolute()
@@ -484,7 +484,21 @@ def export_chapter(
         handoff_git(repo, "update-ref", ref, head, extra=env)
         output = staging / "output"
         output.mkdir()
-        handoff_git(repo, "bundle", "create", str(output / PAYLOAD[0]), ref, f"^{base}", extra=env)
+        refs = [ref]
+        if chapter == "ch05" and verdict == "implementation-complete":
+            pinned = f"refs/elims/red/ISSUE-{issue}"
+            parents = handoff_git(root, "rev-list", "--parents", "-1", pinned).decode().split()
+            if parents[1:] != [base]:
+                raise ValueError("Red parent must be the session start commit")
+            red_tree = handoff_git(root, "rev-parse", parents[0] + "^{tree}").decode().strip()
+            red = (
+                handoff_git(repo, "commit-tree", red_tree, "-p", base, "-m", "Red snapshot", extra={**env, **identity})
+                .decode()
+                .strip()
+            )
+            handoff_git(repo, "update-ref", "refs/heads/red", red, extra=env)
+            refs.append("refs/heads/red")
+        handoff_git(repo, "bundle", "create", str(output / PAYLOAD[0]), *refs, f"^{base}", extra=env)
         (output / "session.jsonl").write_bytes(redact_stream(stream).encode())
         (output / "report.md").write_bytes(redact.text(report).encode())
         record = {

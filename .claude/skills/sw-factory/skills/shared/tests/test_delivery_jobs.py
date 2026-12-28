@@ -94,7 +94,7 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
         fixtures.escalated.__wrapped__(bare, tmp_path)
         fixtures.decide(bare, tmp_path, monkeypatch)
 
-    class Model(fixtures.Agents):
+    class Model(RedFixture, fixtures.Agents):
         def session(self, prompt, cwd):
             raw = super().session(prompt, cwd)
             key = self.chapters[-1]
@@ -322,7 +322,7 @@ def test_transient_restart_in_fresh_checkouts(tmp_path, monkeypatch, enabled, ex
     monkeypatch.setenv("TEST_SECRET", "private-value-156")
     bare = fixtures.origin.__wrapped__(tmp_path)
 
-    class Model(fixtures.Agents):
+    class Model(RedFixture, fixtures.Agents):
         def session(self, prompt, cwd):
             if prompt.startswith(delivery.CHAPTERS["ch06"].command):
                 self.chapters.append("ch06")
@@ -461,3 +461,23 @@ def test_metrics_outage_cannot_reverse_a_published_outcome(tmp_path, monkeypatch
     assert delivery.publish_one(args, runner, {"issue": 7}, ("owner", 1, "owner/repo")) == 0
     output = capsys.readouterr().out
     assert output.count("::warning::") == 2 and "private" not in output
+
+
+class RedFixture:
+    def session(self, prompt, cwd):
+        import test_accept_limitations as fixtures
+        from runner_gates import CHAPTERS
+
+        ref = "refs/elims/red/ISSUE-7"
+        if prompt.startswith(CHAPTERS["ch05"].command):
+            base = fixtures.git(cwd, "rev-parse", "HEAD")
+            assert f"--base {base} --leaf ISSUE-7" in prompt
+            test = cwd / "test_red.py"
+            test.write_text("assert False\n")
+            tree = fixtures.anchored_tree_id(cwd, "HEAD", include_working_tree=True)
+            test.unlink()
+            commit = fixtures.git(cwd, "commit-tree", tree, "-p", base, "-m", "failing test")
+            fixtures.git(cwd, "update-ref", ref, commit)
+        elif prompt.startswith(CHAPTERS["ch06"].command):
+            assert fixtures.git(cwd, "show", ref + ":test_red.py") == "assert False"
+        return super().session(prompt, cwd)

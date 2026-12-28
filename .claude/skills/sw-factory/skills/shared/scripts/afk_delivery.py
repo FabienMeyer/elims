@@ -84,6 +84,7 @@ from runner_publication import (  # noqa: E402
     TRANSITIONS,
     PublicationRunner,
     inspect_chapter,
+    rebuild_red,
     resume_status,
 )
 from session_stream import redact_stream as redact_stream  # noqa: E402
@@ -190,6 +191,12 @@ def chapter_prompt(chapter: ChapterRun, leaf: dict[str, Any], reports: dict[str,
             f"Use policy {leaf['policy_version']}, approved profile {leaf['workflow_profile']}, "
             f"approved factors {leaf.get('change_factors', [])}, implementation anchor "
             f"{leaf['implementation_anchor']}, and implementation files {leaf['implementation_files']}."
+        )
+    if chapter.key in {"ch05", "ch06"} and leaf.get("red_base"):
+        extra += (
+            f" For Red evidence only, use --base {leaf['red_base']} --leaf ISSUE-{leaf['issue']}. "
+            "This is the Chapter 5 starting commit, including any earlier candidate. "
+            "Keep the review anchor separate. Stop if no new failing test can be recorded or verified."
         )
     previous = {"ch06": "ch05", "ch07": "ch06", "ch08": "ch07"}.get(chapter.key)
     args = package if previous is None else f'{package} "{reports.get(previous, "")}" "{matrix}"'
@@ -713,7 +720,17 @@ def deliver_chapters(
         runner.commit(f"{title} ({key} evidence, #{leaf['issue']})")
         if key == "ch05":
             if single:
-                runner.run(["git", "push", "-u", "origin", leaf["branch"]], mutation=True, mutation_key="push:ch05")
+                candidate = runner.run(["git", "rev-parse", "HEAD"]).strip()
+                if candidate == phase_start_head:
+                    runner.run(["git", "commit", "--allow-empty", "-m", "Bind retried Red evidence"])
+                    candidate = runner.run(["git", "rev-parse", "HEAD"]).strip()
+                red_commit = rebuild_red(runner.root, phase_start_head, result)
+                remote = f"refs/elims/red/ISSUE-{leaf['issue']}-{candidate}"
+                runner.run(
+                    ["git", "push", "--atomic", "-u", "origin", leaf["branch"], f"{red_commit}:{remote}"],
+                    mutation=True,
+                    mutation_key="push:ch05",
+                )
             move(TRANSITIONS["ch05"][0])
         elif key == "ch06":
             runner.run(
@@ -924,6 +941,14 @@ def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work
             )
         )
     args.plugin_dir = root / ".claude" / "skills" / "sw-factory"
+    if key == "ch05":
+        leaf["red_base"] = head
+    elif key == "ch06":
+        ref = f"refs/elims/red/ISSUE-{leaf['issue']}"
+        runner.run(["git", "fetch", "--no-tags", "origin", f"{ref}-{head}:{ref}"])
+        leaf["red_base"] = runner.run(["git", "rev-parse", head + "^"]).strip()
+        if runner.run(["git", "rev-list", "--parents", "-1", ref]).split()[1:] != [leaf["red_base"]]:
+            raise ValueError("Red evidence parent mismatch")
     chapter = CHAPTERS[key]
     verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)
     redact.receipts(directory, stem, leaf["local_id"])

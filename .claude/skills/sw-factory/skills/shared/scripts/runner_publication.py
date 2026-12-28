@@ -256,6 +256,8 @@ class ChapterOutput:
     report: str
     patch: bytes
     diagnostic: str = ""
+    red_patch: bytes = b""
+    red_tree: str = ""
 
 
 def handoff_git(root: Path, *args: str, extra: dict[str, str] | None = None) -> bytes:
@@ -330,6 +332,43 @@ def _candidate_patch(repo: Path, env: dict[str, str], base: str, head: str) -> b
     return git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", base, head)
 
 
+def inspect_red(repo: Path, env: dict[str, str], base: str, red: str) -> tuple[bytes, str]:
+    from red_state import is_test_path
+    from review_anchor import EXCLUDED_PATHS
+
+    def git(*args: str) -> bytes:
+        return handoff_git(repo, *args, extra=env)
+
+    patch = _candidate_patch(repo, env, base, red)
+    if git("ls-tree", red, "--", *EXCLUDED_PATHS):
+        raise ValueError("Red snapshot includes excluded evidence")
+    paths = git("diff", "--name-only", "--no-renames", "-z", base, red).decode().split("\0")[:-1]
+    tests = [path for path in paths if not any(path.startswith(prefix + "/") for prefix in EXCLUDED_PATHS)]
+    if not tests or not all(is_test_path(path, []) for path in tests):
+        raise ValueError("Red snapshot must change tests only")
+    return patch, git("rev-parse", red + "^{tree}").decode().strip()
+
+
+def rebuild_red(root: Path, base: str, result: ChapterOutput) -> str:
+    """Rebuild from checked bytes without importing session history or touching the candidate index."""
+    from red_state import TOOL_IDENTITY
+
+    with tempfile.TemporaryDirectory() as directory:
+        patch = Path(directory) / "red.patch"
+        patch.write_bytes(result.red_patch)
+        env = {"GIT_INDEX_FILE": str(Path(directory) / "index")}
+        handoff_git(root, "read-tree", base, extra=env)
+        handoff_git(root, "apply", "--cached", "--whitespace=nowarn", "--", str(patch), extra=env)
+        tree = handoff_git(root, "write-tree", extra=env).decode().strip()
+        if tree != result.red_tree:
+            raise ValueError("Red reconstruction mismatch")
+        return (
+            handoff_git(root, "commit-tree", tree, "-p", base, "-m", "Verified Red snapshot", extra=TOOL_IDENTITY)
+            .decode()
+            .strip()
+        )
+
+
 def inspect_chapter(
     root: Path, artifact: Path, base: str, issue: int, chapter: str, *, contract: ChapterRun | None = None
 ) -> ChapterOutput:
@@ -402,8 +441,15 @@ def inspect_chapter(
         bundle = repo / "candidate.bundle"
         bundle.write_bytes(content["candidate.bundle"])
         refs = handoff_git(repo, "bundle", "list-heads", str(bundle), extra=env)
-        if refs != f"{head} refs/heads/candidate\n".encode():
+        expected_refs = f"{head} refs/heads/candidate\n".encode()
+        red = None
+        if chapter == "ch05" and verdict == CHAPTERS["ch05"].success:
+            red = re.fullmatch(re.escape(expected_refs) + rb"([a-f0-9]{40}) refs/heads/red\n", refs)
+            if not red:
+                raise ValueError("missing or invalid Red snapshot")
+        elif refs != expected_refs:
             raise ValueError("unexpected candidate reference")
         handoff_git(repo, "-c", "transfer.fsckObjects=true", "bundle", "unbundle", str(bundle), extra=env)
         patch = _candidate_patch(repo, env, base, head)
-    return ChapterOutput(verdict, stream, report, patch)
+        red_patch, red_tree = inspect_red(repo, env, base, red[1].decode()) if red else (b"", "")
+    return ChapterOutput(verdict, stream, report, patch, red_patch=red_patch, red_tree=red_tree)

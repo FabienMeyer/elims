@@ -34,6 +34,14 @@ def pair(tmp_path):
     base = git(source, "rev-parse", "HEAD")
     trusted = tmp_path / "trusted"
     git(tmp_path, "clone", "-q", str(source), str(trusted))
+    test = source / "test_red.py"
+    test.write_text("assert False\n")
+    git(source, "add", "test_red.py")
+    tree = git(source, "write-tree")
+    red = git(source, "commit-tree", tree, "-p", base, "-m", "untrusted description")
+    git(source, "update-ref", "refs/elims/red/ISSUE-42", red)
+    git(source, "restore", "--staged", "test_red.py")
+    test.unlink()
     (source / "sample").write_text("after\n")
     (source / "receipt.json").write_text('{"result":"ok"}')
     return source, trusted, tmp_path / "artifact", base
@@ -232,3 +240,31 @@ def test_failure_summary_is_typed_and_contains_no_client_output(pair):
     export_chapter(source, artifact, base, 42, "ch05", "session-error", "sensitive", "", outcome=state)
     assert receive(pair).diagnostic == "init-failed"
     assert "sensitive" not in (artifact / "stop.json").read_text()
+
+
+def test_red_rebuild_preserves_tree_only(pair):
+    from runner_publication import rebuild_red
+
+    source, trusted, _, base = pair
+    send(pair)
+    result = receive(pair)
+    commit = rebuild_red(trusted, base, result)
+    assert git(trusted, "rev-parse", commit + "^{tree}") == git(source, "rev-parse", "refs/elims/red/ISSUE-42^{tree}")
+    assert git(trusted, "rev-parse", commit + "^") == base
+    assert git(trusted, "status", "--porcelain") == ""
+    assert "untrusted" not in git(trusted, "show", "-s", "--format=%s", commit)
+
+
+@pytest.mark.parametrize("bad", ["missing", "production", "parent"])
+def test_red_rejects_untrusted_snapshot(pair, bad):
+    source, _, _, base = pair
+    ref = "refs/elims/red/ISSUE-42"
+    if bad == "missing":
+        git(source, "update-ref", "-d", ref)
+    elif bad == "parent":
+        git(source, "update-ref", ref, base)
+    else:
+        git(source, "add", "sample")
+        git(source, "update-ref", ref, git(source, "commit-tree", git(source, "write-tree"), "-p", base, "-m", "bad"))
+    with pytest.raises(ValueError):
+        send(pair)

@@ -235,8 +235,8 @@ Chapter 7. Other leaves proceed to the Chapter 8 human gate.
    The client uses the plugin from that base and works in a separate worktree.
    It has the model credential and read-only access to contents, issues and pull
    requests. It has no automation token.
-2. The producer builds a single-parent Git bundle from the final tree, including
-   receipts. The upload contains `candidate.bundle`, `outcome.json`, `report.md`
+2. The producer bundles a single-parent candidate snapshot with its receipts.
+   A successful Chapter 5 also supplies a single-parent Red snapshot. The upload contains `candidate.bundle`, `outcome.json`, `report.md`
    and `session.jsonl`. The directory is released only after a local scan.
    The artifact name includes the run, attempt and chapter. Retention is seven days.
 3. Publication downloads the artifact outside the pinned checkout. It verifies the
@@ -247,6 +247,26 @@ Chapter 7. Other leaves proceed to the Chapter 8 human gate.
    resulting diff to a separate worktree. It runs the base receipt assessors and
    audit before pushing that chapter. Its GitHub credential is confined to the
    trusted job. A new chapter must start from the preceding published head.
+
+**Red evidence and retries.** In split delivery, Chapter 5 records Red with
+`--leaf ISSUE-<GitHub issue number>` and the immutable session starting SHA as
+`--base`. A fresh retry uses the previous candidate as its Red base. The
+review anchor still uses the merge base. Stop for review if no new failing
+test can be recorded. A checkpoint that skips Chapter 5 reuses the published
+evidence for its exact candidate.
+
+The publisher checks both parents against the session start. It verifies
+that the Red snapshot excludes traceability and learning records, changes
+only recognized tests against the anchored base, and passes the transport
+scan. It reconstructs the same tree in a separate index with trusted commit
+metadata. An atomic push publishes the branch and
+`refs/elims/red/ISSUE-<number>-<candidate SHA>` together. A retry without a
+candidate diff gets a new commit to distinguish attempts. Chapter 6 fetches
+that exact ref into `refs/elims/red/ISSUE-<number>`, checks its parent and
+uses the matrix to verify the tree and replay the focused test. The trusted
+publisher never runs that test. Unsupported atomic pushes, missing references
+and mismatched evidence stop delivery. Confirm remote ref support during
+hosted qualification before enabling this workflow.
 
 The transport rejects links, non-UTF-8 or NUL-containing changes, changes to
 `.github/`, Git attributes, submodule configuration, MCP configuration and human
