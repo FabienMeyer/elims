@@ -139,3 +139,54 @@ def test_late_frontend_change_cannot_reuse_trivial_evidence(monkeypatch):
     runner = SimpleNamespace(root=None, manifest=SimpleNamespace(append=lambda *_: None))
     leaf = {"issue": 7, "change_factors": ["documentation-only"], "workflow_profile": "trivial"}
     assert "fresh Chapter 6" in delivery.check_session(runner, leaf, "ch07", "base")
+
+
+@pytest.mark.parametrize("chapter", ["ch05", "ch06"])
+def test_plan_matrix_and_conditional_security_receipt(monkeypatch, chapter):
+    from types import SimpleNamespace
+
+    import afk_delivery as delivery
+
+    runner = SimpleNamespace(root=None, manifest=SimpleNamespace(append=lambda *_: None))
+    leaf = dict(issue=42, local_id="ISSUE-207", workflow_profile="critical", change_factors=[], ownership=["docs"])
+    prefix = "docs/product/traceability/"
+    paths = [prefix + "ISSUE-207.md"]
+    monkeypatch.setattr(delivery, "session_changes", lambda *_: paths)
+    assert delivery.check_session(runner, leaf, chapter, "base") is None
+    paths.append(prefix + "ISSUE-42.md")
+    assert "write-scope-blocked" in delivery.check_session(runner, leaf, chapter, "base")
+    paths[-1] = prefix + "ISSUE-42-security.json"
+    assert (delivery.check_session(runner, leaf, chapter, "base") is None) == (chapter == "ch06")
+    paths[-1] = prefix + "ISSUE-207-security.json"
+    assert "write-scope-blocked" in delivery.check_session(runner, leaf, chapter, "base")
+    paths[-1] = prefix + "ISSUE-42-security.json"
+    leaf.update(workflow_profile="standard", change_factors=[])
+    assert "write-scope-blocked" in delivery.check_session(runner, leaf, chapter, "base")
+
+
+def test_component_documentation_boundaries():
+    ownership = ["backend/app/config.py", "packages/db/**", "frontend/src", "packages/*"]
+    allowed = ["backend/docs/config.md", "frontend/docs/ui/index.md", "packages/db/docs/query.md"]
+    denied = [
+        "backend/docs/config.py",
+        "frontend/docs/../src/x.md",
+        "packages/db2/docs/query.md",
+        "packages/other/docs/page.md",
+        "packages/other/docs/README.md",
+        "mkdocs.yml",
+        "CHANGELOG.md",
+        "backend/docs2/page.md",
+    ]
+    assert scope_violations("documentation", allowed + denied, ownership, False, False) == sorted(denied)
+    assert scope_violations("documentation", allowed, [], False, False) == sorted(allowed)
+    assert scope_violations("reviewer", allowed, ownership, False, False) == sorted(allowed)
+
+
+def test_duplicate_plan_rows_grant_no_component():
+    import afk_delivery as delivery
+
+    table = "## Parallel ownership\n| Issue | Resources |\n| --- | --- |\n"
+    row = "| ISSUE-207 | `backend/app/config.py` |\n"
+    flow = delivery.load_flow()
+    assert delivery.plan_ownership(flow, table + row, "ISSUE-207") == ["backend/app/config.py"]
+    assert delivery.plan_ownership(flow, table + row + row, "ISSUE-207") == []

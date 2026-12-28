@@ -73,6 +73,7 @@ from runner_gates import (  # noqa: E402
     ESCALATION_STOP,
     ChapterRun,
     changed_paths,
+    component_docs,
     scope_violations,
     verification_verdict,
 )
@@ -102,6 +103,7 @@ from workflow_policy import (  # noqa: E402
     SESSION_PROFILES,
     delivery_chapters,
     effective_policy,
+    evidence_contract,
     human_acceptance_required,
     risk_policy,
 )
@@ -179,13 +181,22 @@ def chapter_prompt(chapter: ChapterRun, leaf: dict[str, Any], reports: dict[str,
         "ch08": f'Chapter 7 report: "{reports.get("ch07", "")}". Traceability matrix: "{matrix}". '
         "Prepare the human E2E plan and stop at ready-for-human-acceptance. Never simulate the human.",
     }[chapter.key]
+    if chapter.key == "ch05":
+        extra += f' Use this exact traceability matrix for the current leaf: "{matrix}".'
     if chapter.key == "ch06":
+        if evidence_contract(leaf["workflow_profile"], leaf.get("change_factors", [])).security_review:
+            extra += f' Write the security receipt to "{EVIDENCE_DIRECTORY}/ISSUE-{leaf["issue"]}-security.json".'
         extra += (
             f' Write the machine-readable evidence receipt to "{leaf["verification_receipt"]}". '
             f"Use policy {leaf['policy_version']}, approved profile {leaf['workflow_profile']}, "
             f"approved factors {leaf.get('change_factors', [])}, and the exact review-anchor tree."
         )
     elif chapter.key == "ch07":
+        roots = sorted(component_docs(leaf.get("ownership", [])))
+        extra += (
+            f" Additional component documentation roots (.md files only): {roots}. "
+            "Do not edit root mkdocs.yml or CHANGELOG.md."
+        )
         extra += (
             f' Write the documentation receipt to "{leaf["documentation_receipt"]}". '
             f"Use policy {leaf['policy_version']}, approved profile {leaf['workflow_profile']}, "
@@ -376,13 +387,17 @@ def file_follow_ups(runner: Runner, leaf: dict[str, Any], repo: str) -> list[str
     return filed.created
 
 
+def plan_ownership(flow: ModuleType, body: str, ident: str) -> list[str]:
+    rows = [row for row in flow.table_rows(body, "Parallel ownership") if len(row) > 1 and row[0] == ident]
+    return [item.strip().strip("`") for item in rows[0][1].split(",")] if len(rows) == 1 else []
+
+
 def bind_scope(flow: ModuleType, root: Path, leaf: dict[str, Any]) -> None:
     """Resolve grants from the trusted plan before switching to the candidate checkout."""
     path = root / leaf["plan"]
     body = path.read_text(encoding="utf-8")
     ident = leaf["local_id"]
-    rows = [row for row in flow.table_rows(body, "Parallel ownership") if len(row) > 1 and row[0] == ident]
-    leaf["ownership"] = [item.strip().strip("`") for item in rows[0][1].split(",")] if len(rows) == 1 else []
+    leaf["ownership"] = plan_ownership(flow, body, ident)
     sections = re.findall(rf"^### {re.escape(ident)}:[^\n]*\n(.*?)(?=^#|\Z)", body, re.M | re.S)
     fields = re.findall(r"^- \*\*Change factors:\*\*[ \t]*(.+)$", sections[0], re.M) if len(sections) == 1 else []
     declared = len(fields) == 1 and "infrastructure" in [s.strip().strip("`") for s in fields[0].split(",")]
@@ -426,6 +441,10 @@ def check_session(runner: Runner, leaf: dict[str, Any], key: str, reference: str
         leaf.get("declared_infrastructure", False),
         leaf.get("approved_infrastructure", False),
         f"{EVIDENCE_DIRECTORY}/ISSUE-{leaf['issue']}-{key}.json",
+        local_id=leaf.get("local_id", ""),
+        issue=leaf["issue"],
+        security_review=key == "ch06"
+        and evidence_contract(leaf["workflow_profile"], leaf.get("change_factors", [])).security_review,
         protected_files=PROTECTED_FILES,
         protected_roots=PROTECTED_ROOTS,
         project_only="pyproject.toml" in paths and project_metadata_only(runner.root, reference),
@@ -1085,6 +1104,9 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     return 1
                 return publish_one(args, publisher, leaf, config)
+            if args.chapter == "ch07":
+                body = (root / leaf["plan"]).read_text(encoding="utf-8")
+                leaf["ownership"] = plan_ownership(flow, body, leaf["local_id"])
             return session_one(args, root, leaf, work)
 
     from runner_session import Runner

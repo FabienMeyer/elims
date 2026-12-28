@@ -762,8 +762,13 @@ The trusted publisher checks the candidate before committing observations
 or advancing the chapter. It reads the leaf's Parallel ownership row from
 the trusted plan, preserving case and directory boundaries. Missing or
 ambiguous rows grant no ownership. The implementer can also write tests.
-The verification runner can write its assigned Chapter 6 receipt. The
-documentation writer can change docs and README.md files. Chapter 8 is
+Chapters 5 and 6 share the current plan-local leaf matrix. Chapter 6 writes
+its verification receipt and, when the evidence contract requires security
+review, the security receipt named with the GitHub issue number.
+The documentation writer can change docs and README.md files, plus Markdown
+pages in the docs directories of explicitly owned backend, frontend and
+package components. Root mkdocs.yml and CHANGELOG.md remain out of scope.
+A newly derived risk factor still requires fresh Chapter 6 evidence. Chapter 8 is
 read-only. An analyst is limited to product, specification and decision
 documents. Security and system validation use their assigned receipt,
 and electronics may also write under hardware.

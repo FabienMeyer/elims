@@ -4,7 +4,7 @@ title: Software factory v2 harness hardening
 status: approved
 owner: Fabien Meyer
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-28
 approved_by: Fabien Meyer
 approved_at: 2026-12-16
 language_standard: ASD-STE100 Issue 9
@@ -134,13 +134,26 @@ most once per chapter.
 | Profile | Write scope | GitHub credential in the session |
 | --- | --- | --- |
 | Analyst | `docs/product/**`, `docs/specifications/**`, `docs/decisions/**` | Read-only |
-| Implementer | Leaf ownership paths and tests | Read-only |
+| Implementer | Leaf ownership paths, tests and the current leaf matrix | Read-only |
 | Independent reviewer | None | Read-only |
-| Verification runner | Its receipt section file | Read-only |
+| Verification runner | Its receipt section file, the current leaf matrix and its required security receipt | Read-only |
 | Security reviewer | Its receipt section file | Read-only |
 | System validator | Its receipt section file | Read-only |
 | Electronics specialist | `hardware/**` and its receipt section file | Read-only |
-| Documentation writer | `docs/**` and package READMEs | Read-only |
+| Documentation writer | `docs/**`, package READMEs and affected component Markdown pages | Read-only |
+
+The owner-approved amendments for SFV2-001 and SFV2-046 apply as follows.
+
+- Chapters 5 and 6 may update only the current matrix at
+  `docs/product/traceability/<plan-local leaf ID>.md`. Chapter 6 may also write
+  `docs/product/traceability/ISSUE-<GitHub number>-security.json` when the
+  effective evidence contract requires a security review. The trusted plan
+  maps the two identifiers. A session cannot select another leaf.
+- Chapter 7 may write `.md` pages under `backend/docs/`, `frontend/docs/`
+  and `packages/<name>/docs/` only for components identified by the leaf's
+  unique Parallel ownership row. A package requires an explicit package name.
+  Root `mkdocs.yml` and `CHANGELOG.md` remain outside this grant. Existing
+  protected-path, review and evidence requirements still apply.
 
 The publisher step of planning is not a session profile. The runner performs
 publication from the shaped plan.
