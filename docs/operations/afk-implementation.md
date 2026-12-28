@@ -903,3 +903,18 @@ Dry runs log a preview marked `dry-run`. Simulated clients use
 `session.jsonl`. A failed job still exports only its safe stop marker.
 Session evidence does not authorize a gate or establish that a skill
 overrode a requested model.
+
+### Runner observation files
+
+The runner records learning observations after scope, evidence and chapter
+checks. Session writes under `.claude/learning/observations/` are denied even
+for approved infrastructure work. Chapter 7 compares the documentation
+receipt with the session diff before recording observations.
+
+For policy and implementation file lists, only a newly added regular
+`.claude/learning/observations/ISSUE-<number>.jsonl` for an in-scope leaf
+can be omitted. The file must contain unique canonical learning records
+with phases and fit within 256 KiB. Existing files, renames, unexpected paths
+and invalid data remain subject to normal policy. The merge check verifies
+the candidate tree mode and blob identity at the exact head. This structural
+check does not authenticate the author of a manually added file.

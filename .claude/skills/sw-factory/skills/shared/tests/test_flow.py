@@ -573,3 +573,40 @@ def test_feature_needs_a_merged_leaf(monkeypatch):
     monkeypatch.setattr(flow, "github_gate_data", lambda *_: [])
     with pytest.raises(flow.FlowError, match="merged"):
         flow.verify_merged_leaves("integration/10-feature", [12], "a" * 40)
+
+
+def test_learning_files_are_data_only_for_their_leaf(tmp_path, monkeypatch):
+    path = afk.learn.observation_path(12)
+    target = tmp_path / path
+    item = afk.learn.Observation("missing-check", "Check input", "required", "ch05")
+
+    def git(*args):
+        return flow.git(tmp_path, *args)
+
+    git("init", "-q")
+    git("config", "user.email", "test@example.org")
+    git("config", "user.name", "Tester")
+    git("commit", "--allow-empty", "-m", "base")
+    afk.learn.record(target, [item])
+    git("add", ".")
+    git("commit", "-m", "observation")
+    paths = [path, ".claude/settings.json"]
+    assert afk.learn.candidate_paths(tmp_path, paths, [12], "HEAD^") == paths[1:]
+    assert afk.learn.candidate_paths(tmp_path, paths, [13], "HEAD^") == paths
+    assert afk.learn.candidate_paths(tmp_path, paths, [12], "HEAD") == paths
+    entry = {"path": path, "sha": "abc", "mode": "100644"}
+    blob = {"type": "file", "sha": "abc", "encoding": "base64", "content": flow.base64.b64encode(target.read_bytes())}
+    monkeypatch.setattr(
+        flow, "github_gate_data", lambda url: {"tree": [entry], "truncated": False} if url.startswith("git/") else blob
+    )
+    files = [{"filename": path, "status": "added", "sha": "abc"}]
+    assert flow.policy_paths(files, [12], "head") == []
+    assert flow.policy_paths(files, [13], "head") == [path]
+    entry["mode"] = "120000"
+    assert flow.policy_paths(files, [12], "head") == [path]
+    entry["mode"] = "100644"
+    blob["content"] = flow.base64.b64encode(b'{"unexpected":true}\n')
+    assert flow.policy_paths(files, [12], "head") == [path]
+    target.write_bytes(b'{"unexpected":true}\n')
+    git("commit", "-am", "invalid")
+    assert afk.learn.candidate_paths(tmp_path, paths, [12], "HEAD~2") == paths

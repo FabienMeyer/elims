@@ -92,6 +92,8 @@ def scope_violations(
             or name in protected_files
             or (name == "pyproject.toml" and not (path == name and project_only))
         )
+        if path.startswith(".claude/learning/observations/"):
+            return False
         if protected and not (declared and approved):
             return False
         if profile == "implementer":

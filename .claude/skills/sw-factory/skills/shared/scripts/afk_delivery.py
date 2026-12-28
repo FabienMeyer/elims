@@ -339,6 +339,8 @@ def record_observations(runner: Runner, leaf: dict[str, Any], key: str) -> int:
         for item in learn.extract_stream(log.read_text(encoding="utf-8"))
     ]
     target = runner.root / learn.LEARNING / "observations" / f"ISSUE-{leaf['issue']}.jsonl"
+    if found and any(path.is_symlink() for path in (target, *target.parents[:3])):
+        raise ValueError("unsafe learning observation path")
     return learn.record(target, found)
 
 
@@ -453,6 +455,7 @@ def check_session(runner: Runner, leaf: dict[str, Any], key: str, reference: str
 
 def update_policy(runner: Runner, leaf: dict[str, Any], base: str) -> None:
     paths = runner.run(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"]).split("\0")
+    paths = learn.candidate_paths(runner.root, paths, [leaf["issue"]], base)
     leaf["workflow_profile"], leaf["change_factors"] = effective_policy(
         leaf["workflow_profile"], leaf.get("change_factors", []), paths
     )
@@ -589,7 +592,9 @@ def deliver_chapters(
         if key == "ch07" and not runner.dry_run:
             leaf["implementation_anchor"] = anchored_tree_id(runner.root, phase_start_head, include_working_tree=False)
             changed = runner.run(["git", "diff", "--name-only", base, phase_start_head])
-            leaf["implementation_files"] = sorted(filter(None, changed.splitlines()))
+            leaf["implementation_files"] = sorted(
+                learn.candidate_paths(runner.root, changed.splitlines(), [leaf["issue"]], base, phase_start_head)
+            )
         elif key == "ch07":
             leaf["implementation_anchor"] = "dry-run"
             leaf["implementation_files"] = []
@@ -637,7 +642,6 @@ def deliver_chapters(
                     runner.manifest.append(
                         "effective-policy", {"profile": leaf["workflow_profile"], "factors": factors}
                     )
-                record_observations(runner, leaf, key)
         if scope_error:
             verdict = scope_error
         elif resumed or runner.dry_run:
@@ -689,6 +693,8 @@ def deliver_chapters(
             if violation is not None:
                 verdict = violation.verdict()
                 escalations = ()
+        if not (resumed or runner.dry_run) and (verdict == chapter.success or escalations):
+            record_observations(runner, leaf, key)
         verdict = redact.text(verdict)
         if runner.metrics and runner.metrics[-1].get("chapter") == key:
             runner.metrics[-1]["verdict"] = verdict
@@ -908,7 +914,15 @@ def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work
         reports[previous] = report
     if key == "ch07":
         leaf["implementation_anchor"] = anchored_tree_id(runner.root, head, include_working_tree=False)
-        leaf["implementation_files"] = sorted(runner.run(["git", "diff", "--name-only", base, head]).splitlines())
+        leaf["implementation_files"] = sorted(
+            learn.candidate_paths(
+                runner.root,
+                runner.run(["git", "diff", "--name-only", base, head]).splitlines(),
+                [leaf["issue"]],
+                base,
+                head,
+            )
+        )
     args.plugin_dir = root / ".claude" / "skills" / "sw-factory"
     chapter = CHAPTERS[key]
     verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)

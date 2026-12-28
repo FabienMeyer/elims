@@ -66,6 +66,7 @@ for import_root in (SCRIPTS, SHARED):
     if str(import_root) not in sys.path:
         sys.path.insert(0, str(import_root))
 
+import learn  # noqa: E402
 from merge_readiness import (  # noqa: E402
     GateRecord,
     authenticated_gate,
@@ -1158,6 +1159,37 @@ def verify_merged_leaves(branch: str, numbers: list[int], head: str) -> None:
         check_assessments(number, head)
 
 
+def policy_paths(files: list[dict[str, Any]], issues: list[int], head: str) -> list[str]:
+    allowed = {learn.observation_path(number) for number in issues}
+    paths = []
+    regular = None
+    for item in files:
+        path = item["filename"]
+        if item.get("previous_filename"):
+            paths.append(item["previous_filename"])
+        elif path in allowed and item.get("status") == "added":
+            if regular is None:
+                tree = github_gate_data(f"git/trees/{head}?recursive=1")
+                regular = (
+                    {}
+                    if tree["truncated"]
+                    else {entry["path"]: entry["sha"] for entry in tree["tree"] if entry["mode"] == "100644"}
+                )
+            if regular.get(path) != item["sha"]:
+                paths.append(path)
+                continue
+            blob = github_gate_data(f"contents/{path}?ref={head}")
+            if (
+                blob.get("type") == "file"
+                and blob.get("encoding") == "base64"
+                and blob.get("sha") == item["sha"]
+                and learn.canonical_observations(base64.b64decode(blob["content"]))
+            ):
+                continue
+        paths.append(path)
+    return paths
+
+
 def merge_check(root: Path, pr: int, issue: int, head: str) -> None:
     """Recompute final acceptance from trusted policy and an exhaustive GitHub diff."""
     _, _, repo = project_config(root)
@@ -1178,7 +1210,6 @@ def merge_check(root: Path, pr: int, issue: int, head: str) -> None:
     files = github_gate_data(endpoint + "/files")
     if not files or len(files) != pull["changed_files"]:
         raise FlowError("incomplete candidate diff")
-    paths = [path for item in files for path in (item["filename"], item.get("previous_filename")) if path]
     if source["ref"].startswith("integration/"):
         from afk_feature import package_factors
 
@@ -1188,6 +1219,7 @@ def merge_check(root: Path, pr: int, issue: int, head: str) -> None:
         numbers = leaf_numbers(graph)
         verify_merged_leaves(source["ref"], numbers, head)
         leaves = [resolve_leaf(root, n) for n in numbers]
+        paths = policy_paths(files, numbers, head)
         profile, factors = effective_policy(*package_factors(root, graph.plan), paths)
         required = feature_acceptance_required(
             profile,
@@ -1199,6 +1231,7 @@ def merge_check(root: Path, pr: int, issue: int, head: str) -> None:
         if leaf["delivery_mode"] != LEAF_MODE:
             raise FlowError("feature leaves must target their integration branch")
         check_assessments(issue, head)
+        paths = policy_paths(files, [issue], head)
         profile, factors = effective_policy(leaf["workflow_profile"], leaf["change_factors"], paths)
         required = human_acceptance_required({f"risk:{leaf['risk']}"}, profile, factors)
     if required:
@@ -1326,6 +1359,8 @@ def accept_limitations(
     tip = git(root, "rev-parse", f"refs/remotes/origin/{branch}")
     base_ref = "origin/" + str(leaf.get("integration_branch") or "main")
     paths = git(root, "diff", "--name-only", "--no-renames", "-z", f"{base_ref}...{tip}", "--").split("\0")
+    if learn.observation_path(issue) in paths:
+        paths = learn.candidate_paths(root, paths, [issue], git(root, "merge-base", base_ref, tip), tip)
     leaf["workflow_profile"], leaf["change_factors"] = effective_policy(
         leaf["workflow_profile"], leaf["change_factors"], paths
     )

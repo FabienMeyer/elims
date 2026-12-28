@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -124,6 +125,45 @@ def record(path: Path, observations: Iterable[Observation]) -> int:
         with path.open("a", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
     return len(lines)
+
+
+def observation_path(issue: int) -> str:
+    return f"{LEARNING}/observations/ISSUE-{issue}.jsonl"
+
+
+def canonical_observations(raw: bytes) -> bool:
+    """Recognize only the bounded JSONL representation emitted by record()."""
+    if not raw or len(raw) > 262144 or not raw.endswith(b"\n"):
+        return False
+    try:
+        lines = raw[:-1].decode().split("\n")
+        if len(set(lines)) != len(lines):
+            return False
+        for line in lines:
+            item = parse(json.loads(line))
+            if not item or not item.phase or json.dumps(item.record(), sort_keys=True, ensure_ascii=False) != line:
+                return False
+    except (ValueError, TypeError, RecursionError):
+        return False
+    return True
+
+
+def candidate_paths(root: Path, paths: list[str], issues: list[int], base: str, tip: str = "HEAD") -> list[str]:
+    """Exclude new regular observation files only after the session scope gate."""
+
+    def git(*args: str) -> bytes:
+        return subprocess.check_output(["git", *args], cwd=root)  # noqa: S603, S607
+
+    excluded = set()
+    for path in {observation_path(number) for number in issues}.intersection(paths):
+        if git("ls-tree", base, "--", path):
+            continue
+        entry = git("ls-tree", "-l", tip, "--", path).split()
+        if len(entry) != 5 or entry[:2] != [b"100644", b"blob"] or int(entry[3]) > 262144:
+            continue
+        if canonical_observations(git("cat-file", "blob", entry[2].decode())):
+            excluded.add(path)
+    return [path for path in paths if path not in excluded]
 
 
 def collect(root: Path) -> list[Observation]:
