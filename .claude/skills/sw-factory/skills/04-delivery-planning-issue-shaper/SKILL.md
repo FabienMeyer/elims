@@ -67,7 +67,7 @@ explicit human unfreeze decision.
    implementation leaf intended for publication. Leave it off tracking-only,
    blocked, and unresolved issues. A planned label in the local plan does not
    make a leaf eligible; eligibility begins only when
-   `/github-issue-publisher` applies the label to the authoritative GitHub
+   [human-only] `/github-issue-publisher` applies the label to the authoritative GitHub
    issue after Issue Reviewer `pass` and explicit human approval.
    Apply the canonical title and label conventions to every issue.
 10. Write the proposed plan under `docs/product/issues/proposed/` from `issue-plan-template.md` after the user confirms the decomposition is ready for a draft.
@@ -82,7 +82,7 @@ explicit human unfreeze decision.
     further approval.
 15. Present the passing review report and proposed plan for human approval
     (`/approve <issue plan>`).
-16. After explicit human approval, give the user the command `/github-issue-publisher <approved-plan> <passing-review-report> <owner/repository>` to publish the approved hierarchy. Include the verified repository identity.
+16. After explicit human approval, give the user the command [human-only] `/github-issue-publisher <approved-plan> <passing-review-report> <owner/repository>` to publish the approved hierarchy. Include the verified repository identity.
 17. Record the returned local-identifier-to-GitHub-URL mapping in the issue plan. For `partial` or `blocked`, stop and present the exact reconciliation or authorization required; do not continue to implementation.
 
 ## Hierarchy rules
@@ -145,7 +145,7 @@ Do not copy the entire PRD or specification into an issue. Use stable identifier
 - Do not reopen approved product or architecture decisions during decomposition. If decomposition exposes a real contradiction or missing decision, stop and route the package back to the appropriate shaper and Product Reviewer.
 - Do not estimate duration unless the user explicitly requests estimation and supplies the team's estimation method.
 - Do not assign people, priorities, milestones, or releases without human input.
-- Do not write code, modify implementation files, approve the issue plan, or start implementation. GitHub publication is permitted only through `/github-issue-publisher` after the review and human-approval gates pass.
+- Do not write code, modify implementation files, approve the issue plan, or start implementation. GitHub publication is permitted only through [human-only] `/github-issue-publisher` after the review and human-approval gates pass.
 - Do not lower the approved package profile. A leaf profile follows the
   factors of the leaf's own scope; it may be lighter than the package profile
   only when the leaf touches none of the stricter package factors, and it is
@@ -166,4 +166,4 @@ Apply `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`. Keep issue ti
 
 The skill is complete when the human has a traceable, dependency-aware issue plan in which every leaf passes the size gate, Issue Reviewer returned `pass`, the human approved the plan, and GitHub publication returned `published` or `already-published`. A leaf becomes eligible for implementation only when its authoritative GitHub issue has the exact `rdy-to-implement` label.
 
-After a leaf issue and its source product package receive explicit human approval, hand the user `/implementation-orchestrator` with the approved leaf issue, PRD, specification, and ADR or architecture-assessment paths.
+After a leaf issue and its source product package receive explicit human approval, hand the user [human-only] `/implementation-orchestrator` with the approved leaf issue, PRD, specification, and ADR or architecture-assessment paths.

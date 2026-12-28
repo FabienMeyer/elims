@@ -111,7 +111,7 @@ evidence, defects and resolutions, traceability, draft pull-request state,
 Project state, skipped checks, limitations, residual risks, receipt path,
 confidence, and assessment action.
 
-The next eligible command is `/technical-documentation-orchestrator`.
+The next eligible command is [human-only] `/technical-documentation-orchestrator`.
 
 Do not mark a pull request ready, merge, deploy, close issues, or claim
 documentation completeness or human acceptance.

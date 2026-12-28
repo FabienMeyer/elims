@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import sys
@@ -132,6 +133,38 @@ def status_compatibility(path: Path, root: Path) -> bool:
     return command in original.splitlines() and alias.read_bytes() == original
 
 
+MENTION = re.compile(r"(?<![\w./-])/([a-zA-Z0-9-]+)(?![\w/-])")
+
+
+def restricted_mentions(path: Path, body: str, offset: int, disabled: set[str], findings: list[str]) -> None:
+    for line, text in enumerate(body.splitlines(), offset + 1):
+        for match in MENTION.finditer(text):
+            if match[1] in disabled and not text[: match.start()].endswith(("[human-only] ", "[human-only] `")):
+                findings.append(f"{path}: invocation prohibited for /{match[1]} (line {line})")
+
+
+def check_runner_text(root: Path, disabled: set[str], findings: list[str]) -> None:
+    scripts = root / "shared/scripts"
+    for path in sorted(scripts.glob("*.py")):
+        if not path.name.startswith(("afk_", "runner_")):
+            continue
+        module = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        # A ChapterRun command starts a user session. It is not a nested invocation.
+        entries = {
+            node.args[1]
+            for node in ast.walk(module)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "ChapterRun"
+            and len(node.args) >= 2
+        }
+        if module.body and isinstance(module.body[0], ast.Expr) and ast.get_docstring(module):
+            entries.add(module.body[0].value)
+        for node in ast.walk(module):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in entries:
+                restricted_mentions(path, node.value, node.lineno - 1, disabled, findings)
+
+
 def check_definitions(root: Path, findings: list[str]) -> None:
     paths = {
         "skill": root.rglob("SKILL.md"),
@@ -172,7 +205,10 @@ def check_definitions(root: Path, findings: list[str]) -> None:
     for name in sorted(names["skill"].keys() & names["command"].keys()):
         findings.append(f"{names['command'][name]}: duplicate slash name /{name} with {names['skill'][name]}")
 
+    check_runner_text(root, disabled, findings)
     for path, kind, data, body, header_lines in definitions:
+        if kind in {"skill", "agent"}:
+            restricted_mentions(path, body, header_lines, disabled, findings)
         agent = data.get("agent")
         builtins = {"Explore", "Plan", "general-purpose"}
         if isinstance(agent, str) and agent not in builtins and agent not in names["agent"]:
@@ -183,14 +219,11 @@ def check_definitions(root: Path, findings: list[str]) -> None:
                 if skill not in names["skill"]:
                     findings.append(f"{path}: reference to missing skill {skill}")
         for match in CALL.finditer(body):
-            line = header_lines + body.count("\n", 0, match.start()) + 1
             if re.search(r"\b(?:not|never|do not|don't)\s+$", body[max(0, match.start() - 20) : match.start()], re.I):
                 continue
             for target in re.findall(r"/([a-zA-Z0-9-]+)", match[1]):
                 if target not in names["skill"] and target not in names["command"] and target not in BUILTINS:
                     findings.append(f"{path}: reference to missing /{target}")
-                elif kind == "skill" and target in disabled:
-                    findings.append(f"{path}: invocation prohibited for /{target} (line {line})")
         links = re.findall(r"\]\(([^\s)]+)\)", body)
         links.extend(re.findall(r"\$\{CLAUDE_SKILL_DIR\}/([^\s`)]+)", body))
         for link in sorted(set(links)):
