@@ -492,3 +492,22 @@ def test_chapter_five_cannot_publish_guard_changes(origin, tmp_path):
     assert outcome.startswith("ch05: write-scope-blocked") and guard in outcome
     assert agents.chapters == ["ch05"]
     assert git(origin, "rev-parse", BRANCH) == before
+
+
+def test_strict_apply_records_locator_without_claiming_approval(origin, tmp_path, escalated, monkeypatch):
+    monkeypatch.setenv("ELIMS_AUTHENTICATED_GATES", "1")
+    owner = clone(origin, tmp_path / "owner", "main")
+    before = git(origin, "rev-parse", BRANCH)
+    digest = shown_receipt(accept(owner, monkeypatch, apply=False))
+    with pytest.raises(flow.FlowError, match="gate-pr"):
+        accept(owner, monkeypatch, apply=True, expect=digest)
+    with pytest.raises(flow.FlowError, match="automation"):
+        accept(owner, monkeypatch, apply=True, expect=digest, by="github-actions[bot]")
+    assert git(origin, "rev-parse", BRANCH) == before
+    monkeypatch.setattr(flow, "resolve_leaf", lambda *_: leaf())
+    lines = flow.accept_limitations(
+        owner, 7, apply=True, by="Owner", reason="Known", date="2026-12-12", expect=digest, gate_pr=88
+    )
+    decision = json.loads(git(origin, "show", f"{BRANCH}:{EVIDENCE}/ISSUE-7-limitations.json"))
+    assert decision["gate_pr"] == 88
+    assert "owner approval" in lines[-1]

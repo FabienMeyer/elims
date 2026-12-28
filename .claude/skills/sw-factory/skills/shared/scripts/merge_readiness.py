@@ -165,7 +165,8 @@ def authenticated_gate(
             return None
         digest = None
         if issue is None:
-            if not re.fullmatch(r"docs/[A-Za-z0-9_./-]+\.md", path) or ".." in path:
+            limitation = re.fullmatch(r"docs/product/traceability/ISSUE-[1-9][0-9]*-limitations\.json", path)
+            if not limitation and (not re.fullmatch(r"docs/[A-Za-z0-9_./-]+\.md", path) or ".." in path):
                 return None
             files = github_gate_data(f"pulls/{number}/files")
             if not any(item["filename"] == path and item["status"] != "removed" for item in files):
@@ -269,7 +270,21 @@ def limitation_decision_problem(
         issue, receipt, escalations, decision["accepted_by"], decision["reason"], decision["accepted_at"]
     )
     different = sorted(name for name, value in expected.items() if decision.get(name) != value)
-    return f"the limitation decision does not match: {', '.join(different)}" if different else None
+    if different:
+        return f"the limitation decision does not match: {', '.join(different)}"
+    actor = decision["accepted_by"]
+    if automation_identity(actor):
+        return "automation cannot accept limitations"
+    record = authenticated_gate(
+        decision.get("gate_pr"),
+        path=f"docs/product/traceability/ISSUE-{issue}-limitations.json",
+        content=(json.dumps(decision, indent=2, sort_keys=True) + "\n").encode(),
+    )
+    if record and record.actor.casefold() != actor.strip().removeprefix("@").casefold():
+        return "the limitation decision names a different approver"
+    if not gate_allowed(record, f"limitations #{issue}"):
+        return "missing authenticated owner approval for the limitation decision"
+    return None
 
 
 def assess(data: dict[str, Any]) -> MergeReadiness:

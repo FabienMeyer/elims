@@ -10,6 +10,12 @@ The factory checks the GitHub action and the revision it covers. A name, a date
 or an approval status in a file cannot establish who acted. This rule concerns
 factory gates only. It does not authorize access to application routes.
 
+A GitHub comment, review or label event attributed to an application through
+`performed_via_github_app` cannot establish a human decision, even when the
+displayed login is a gate owner. A dedicated automation account can still
+acknowledge a planning answer. See the [limitations procedure](afk-implementation.md#accept-limitations)
+for the approval of a verification exception.
+
 ### Configuration and rollout
 
 The owner controls these values in the trusted runner environment. A workflow

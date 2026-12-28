@@ -295,7 +295,7 @@ and lists the limitations in a comment on the issue.
 - **To accept them**, run `/accept-limitations <issue> <reason>` in Claude Code.
   It shows each limitation and, after your confirmation, adds
   `ISSUE-<number>-limitations.json` to the leaf branch. Your checkout does not
-  change. Then re-run the delivery. It continues at Chapter 7 and does not
+  change. Complete the owner check below before resuming. Delivery continues at Chapter 7 and does not
   repeat Chapters 5 and 6.
 - **To reject them**, delete the leaf branch, fix the cause, and re-run the
   delivery. It starts at Chapter 5.
@@ -305,11 +305,19 @@ uses no Claude session. The decision applies only to the listed limitations,
 the exact evidence receipt, and the exact code. If one of them changes, the
 decision is not valid. Only the pushed leaf branch counts, and the runner
 blocks a chapter whose agents added or changed a decision file. The record
-contains your Git user name and your reason, and the repository keeps it.
+contains the approver name and reason. Automation identities cannot accept
+limitations, even in warning mode.
 
-The runner cannot verify who pushed the decision. Anyone with write access to
-the repository can push a file to the leaf branch, the same as for the other
-evidence files.
+In strict mode, prepare a separate review PR from the saved candidate against
+the delivery base before applying the decision. Use a branch such as
+`proof/limitations-42` so it cannot be mistaken for the delivery branch.
+Pass `--gate-pr <number> --by <owner-login>` to the apply command. Advance the
+proof branch to the resulting decision commit. The named gate owner must
+approve that PR head or apply a commit-bound `elims-approved` label. Keep
+the proof head fixed while the delivery branch advances. Do not merge the
+proof PR. Each check compares the canonical decision JSON with the file
+changed by that PR and checks the current approval. The PR number alone
+does not authorize a waiver. Missing proof warns outside strict mode.
 
 ### Documentation and acceptance evidence
 
@@ -768,7 +776,9 @@ review, the security receipt named with the GitHub issue number.
 The documentation writer can change docs and README.md files, plus Markdown
 pages in the docs directories of explicitly owned backend, frontend and
 package components. Root mkdocs.yml and CHANGELOG.md remain out of scope.
-A newly derived risk factor still requires fresh Chapter 6 evidence. Chapter 8 is
+Chapter 7 cannot rewrite approved or accepted artifacts, decision assessments
+or change packages. Its only writable traceability file is its assigned
+Chapter 7 receipt. A newly derived risk factor still requires fresh Chapter 6 evidence. Chapter 8 is
 read-only. An analyst is limited to product, specification and decision
 documents. Security and system validation use their assigned receipt,
 and electronics may also write under hardware.

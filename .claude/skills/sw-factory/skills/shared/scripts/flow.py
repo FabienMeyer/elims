@@ -1340,7 +1340,7 @@ def git(root: Path, *args: str, stdin: str | None = None, env: dict[str, str] | 
 
 
 def accept_limitations(
-    root: Path, issue: int, *, by: str, reason: str, date: str, expect: str, apply: bool
+    root: Path, issue: int, *, by: str, reason: str, date: str, expect: str, apply: bool, gate_pr: int | None = None
 ) -> list[str]:
     """Show the limitations of the saved Chapter 6 evidence of a leaf, or record that a human accepts them."""
     # Imported here: the config workflow checks out this file without them.
@@ -1403,7 +1403,15 @@ def accept_limitations(
     if expect.strip() != digest:
         raise FlowError("the evidence changed since the plan; show the limitations again")
 
+    if automation_identity(by):
+        raise FlowError("automation cannot accept limitations")
+    if strict_gates() and gate_pr is None:
+        raise FlowError("pass --gate-pr with the PR that will carry the decision for owner review")
+    if gate_pr is not None and (type(gate_pr) is not int or not 1 <= gate_pr < 10**10):
+        raise FlowError("invalid limitation gate PR")
     decision = limitation_decision(issue, receipt, assessment.escalations, by, reason, date)
+    if gate_pr is not None:
+        decision["gate_pr"] = gate_pr
     content = json.dumps(decision, indent=2, sort_keys=True) + "\n"
     blob = git(root, "hash-object", "-w", "--stdin", stdin=content)
     path = f"{directory}/ISSUE-{issue}-limitations.json"
@@ -1419,7 +1427,11 @@ def accept_limitations(
     return [
         *log,
         f"applied: {path} on {branch} ({commit[:12]})",
-        f"next: gh workflow run elims-delivery.yml -f issue={issue}",
+        (
+            f"next: publish the exact decision on PR #{gate_pr} and obtain owner approval before resuming"
+            if gate_pr
+            else f"next: gh workflow run elims-delivery.yml -f issue={issue}"
+        ),
     ]
 
 
@@ -1486,6 +1498,7 @@ def main(argv: list[str] | None = None) -> int:
     limits_p.add_argument("--reason", default="", help="why the human accepts the limitations")
     limits_p.add_argument("--expect", default="", help="receipt digest that the plan printed")
     limits_p.add_argument("--by")
+    limits_p.add_argument("--gate-pr", type=int, help="PR carrying the decision for owner approval")
     limits_p.add_argument("--date", default=dt.date.today().isoformat())
     limits_p.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
@@ -1610,6 +1623,7 @@ def main(argv: list[str] | None = None) -> int:
                 reason=args.reason,
                 date=args.date,
                 expect=args.expect,
+                gate_pr=args.gate_pr,
                 apply=args.apply,
             ):
                 print(line)
