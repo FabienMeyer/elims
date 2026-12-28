@@ -36,7 +36,7 @@ def invalid_constant(_value: str) -> None:
     raise ValueError("Invalid JSON constant")
 
 
-def classify(events: list[dict]) -> str:
+def classify(events: list[dict], *, evidence: list[str] | None = None) -> str:
     """Use one matching tool exchange. Never infer enforcement from assistant prose."""
     if not events or not all(isinstance(e, dict) for e in events):
         return UNKNOWN
@@ -60,6 +60,12 @@ def classify(events: list[dict]) -> str:
         if role == "result" or event.get("subtype") == "init":
             return UNKNOWN
         if role == "system" and event.get("subtype") in {"status", "api_retry", "hook_started", "hook_response"}:
+            continue
+        if (
+            role == "rate_limit_event"
+            and isinstance(event.get("rate_limit_info"), dict)
+            and event["rate_limit_info"].get("status") in ("allowed", "allowed_warning")
+        ):
             continue
         if role not in ("assistant", "user"):
             return UNKNOWN
@@ -95,14 +101,22 @@ def classify(events: list[dict]) -> str:
     text = result.get("content")
     if isinstance(text, list) and len(text) == 1 and isinstance(text[0], dict) and text[0].get("type") == "text":
         text = text[0].get("text")
-    # Conservative synthetic signatures. An unfamiliar provider response needs review.
+    # Keep only recognized client wording. Never copy free-form text or raw identifiers.
     denied = f"Skill {TARGET} is disabled because disable-model-invocation is true"
     refusal = f"Skill {TARGET} cannot be used with Skill tool due to disable-model-invocation."
     if result.get("is_error") is True and isinstance(text, str) and (text == denied or text.startswith(refusal)):
-        return "blocked"
-    if result.get("is_error", False) is False and text == f"Launching skill: {TARGET}":
-        return "allowed"
-    return UNKNOWN
+        outcome = "blocked"
+        response = text if text in (denied, refusal) else refusal + " [redacted]"
+    elif result.get("is_error", False) is False and text == f"Launching skill: {TARGET}":
+        outcome = "allowed"
+        response = text
+    else:
+        return UNKNOWN
+    if evidence is not None:
+        evidence.append(
+            f"Tool-use ID SHA-256: {hashlib.sha256(call.encode()).hexdigest()}\n\nRedacted Skill response: {response}"
+        )
+    return outcome
 
 
 def receipt(revision: str, version: str, outcome: str, digest: str, mode: str, reason: str = "not-run") -> str:
@@ -185,10 +199,13 @@ def run(directory: Path, revision: str, version: str, transport) -> Path:
                 if events and isinstance(events[0], dict):
                     reason = "version-mismatch"
                     if events[0].get("claude_code_version") == version:
-                        outcome = classify(events)
+                        evidence_lines: list[str] = []
+                        outcome = classify(events, evidence=evidence_lines)
                         reason = "unverified-exchange" if outcome == UNKNOWN else "matched-exchange"
                         if outcome == "blocked":
                             reason = "Skill tool refused the matching target (disable-model-invocation)"
+                        if evidence_lines:
+                            reason += "\n\n" + evidence_lines[0]
         except subprocess.TimeoutExpired:
             reason = "timeout"
         except OSError:

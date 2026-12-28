@@ -943,3 +943,15 @@ with phases and fit within 256 KiB. Existing files, renames, unexpected paths
 and invalid data remain subject to normal policy. The merge check verifies
 the candidate tree mode and blob identity at the exact head. This structural
 check does not authenticate the author of a manually added file.
+
+### Handoff and runtime diagnostics
+
+A rejected blob reports its checked repository path, limited to 240 characters.
+The scanner preserves invalid bytes during secret detection. Files with NUL
+bytes or invalid UTF-8 still require owner review. A binary rejection does
+not establish that a file contains a secret.
+
+For AC-34, the runtime probe records the digest of the matched tool-use ID
+and only recognized response wording. It masks free-form suffixes. A denied
+rate limit, a mismatched ID, or an ambiguous result is inconclusive. Simulated
+receipts cannot qualify a live client.

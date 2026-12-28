@@ -290,11 +290,15 @@ def quarantine(root: Path, directory: Path) -> dict[str, str]:
     return {"GIT_ALTERNATE_OBJECT_DIRECTORIES": os.fsdecode(objects.rstrip(b"\n"))}
 
 
-def _safe_text(raw: bytes) -> str:
-    value = raw.decode("utf-8")
+def _safe_text(raw: bytes, *, checked_path: str = "") -> str:
+    # Preserve invalid bytes during scanning. Report a checked path, never blob data.
+    value = raw.decode("utf-8", errors="surrogateescape")
     secrets = redact.known_values()
-    if "\0" in value or redact.text(value, secrets) != value or redact._mask_escaped_json(value, secrets) != value:
-        raise ValueError("unsafe delivery content")
+    location = f" in {checked_path[:240]}" if checked_path else ""
+    if redact.text(value, secrets) != value or redact._mask_escaped_json(value, secrets) != value:
+        raise ValueError("unsafe delivery content" + location)
+    if "\0" in value or re.search(r"[\udc80-\udcff]", value):
+        raise ValueError("unsupported binary delivery content" + location)
     return value
 
 
@@ -328,7 +332,7 @@ def _candidate_patch(repo: Path, env: dict[str, str], base: str, head: str) -> b
             size += int(git("cat-file", "-s", oid))
             if size > MAX_HANDOFF:
                 raise ValueError("candidate too large")
-            _safe_text(git("cat-file", "blob", oid))
+            _safe_text(git("cat-file", "blob", oid), checked_path=name)
     return git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", base, head)
 
 

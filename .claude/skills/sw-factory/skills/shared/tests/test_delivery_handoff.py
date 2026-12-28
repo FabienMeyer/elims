@@ -268,3 +268,27 @@ def test_red_rejects_untrusted_snapshot(pair, bad):
         git(source, "update-ref", ref, git(source, "commit-tree", git(source, "write-tree"), "-p", base, "-m", "bad"))
     with pytest.raises(ValueError):
         send(pair)
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        (b"\x89PNG\x00\xff", "unsupported binary"),
+        (b"\xff\x00private-fixture\x80", "unsafe"),
+        (b"\xffghp_" + b"A" * 36, "unsafe"),
+        (b'{"value":"private-fixtu\\u0072e"}', "unsafe"),
+    ],
+)
+def test_rejection_names_only_the_checked_path(pair, monkeypatch, payload, reason):
+    monkeypatch.setenv("TEST_SECRET", "private-fixture")
+    (pair[0] / "asset.png").write_bytes(payload)
+    with pytest.raises(ValueError, match=reason + r" delivery content in asset\.png") as error:
+        send(pair)
+    assert "private-fixture" not in str(error.value)
+    assert not pair[2].exists()
+
+
+def test_repository_lockfile_round_trip(pair):
+    (pair[0] / "uv.lock").write_bytes((SHARED.parents[4] / "uv.lock").read_bytes())
+    send(pair)
+    assert b"ghp_import-" in receive(pair).patch

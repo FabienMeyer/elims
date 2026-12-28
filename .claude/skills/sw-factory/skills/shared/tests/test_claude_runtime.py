@@ -124,7 +124,10 @@ def test_session_permission_evidence():
     assert run(init, {**ok, "permission_denials": [{}]}).classify(True) == "error"
 
 
-def test_restricted_skill_real_refusal_shape():
+def test_restricted_skill_real_refusal_shape(tmp_path):
+    import hashlib
+    import subprocess
+
     import skill_runtime_check as probe
 
     def message(kind, **values):
@@ -144,6 +147,24 @@ def test_restricted_skill_real_refusal_shape():
         message("user", message={"content": [reply]}),
         message("result", subtype="success", is_error=False),
     ]
+    events[0]["claude_code_version"] = "2.1.324"
+    events.insert(2, message("rate_limit_event", rate_limit_info={"status": "allowed"}))
+    refusal = reply["content"]
+    reply["content"] = [{"type": "text", "text": refusal + " Ask the user to run private-fixture."}]
     assert probe.classify(events) == "blocked"
+
+    def simulate(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 0, "\n".join(map(json.dumps, events)), "")
+
+    record = probe.run(tmp_path, "a" * 40, "2.1.324", simulate).read_text()
+    assert "Mode: simulated" in record and "Observation: blocked" in record
+    assert refusal + " [redacted]" in record and "private-fixture" not in record
+    assert hashlib.sha256(b"abc").hexdigest() in record
+    events[2]["rate_limit_info"]["status"] = "rejected"
+    assert probe.classify(events) == "inconclusive"
+    events.pop(2)
+    reply["is_error"] = False
+    assert probe.classify(events) == "inconclusive"
+    reply["is_error"] = True
     reply["tool_use_id"] = "other"
     assert probe.classify(events) == "inconclusive"
