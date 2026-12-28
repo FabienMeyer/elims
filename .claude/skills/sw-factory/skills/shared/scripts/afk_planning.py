@@ -56,7 +56,7 @@ GRANT_VARIABLE = "ELIMS_AUTOPILOT_GRANT"
 
 SHAPE = ChapterRun(
     "plan-shape",
-    "/delivery-planning-orchestrator",
+    "/issue-shaper",
     "issue-plan-reviewed",
     ("issue-plan-reviewed", "planning-needs-decision", "delivery-planning-blocked"),
 )
@@ -263,7 +263,8 @@ Reviewer and Issue Reviewer pass. There is no separate human plan approval and n
    architecture result, invoke /product-reviewer in a fresh context first. The package is approved: a
    required finding that changes approved behavior is a `planning-needs-decision` question, not a rework.
    Optional findings become deferred-work candidates in the plan, never another loop.
-2. Shape the plan with /issue-shaper in autopilot mode. Give each leaf only the change factors that its own
+2. Shape the plan directly in this session. Never invoke the shaper through the Skill tool.
+   Give each leaf only the change factors that its own
    scope touches, and derive its workflow profile and risk from them.
 3. Review it with /issue-reviewer in a fresh context and apply the review-convergence rule.
 4. Stop when the plan under docs/product/issues/proposed/ has `product_review: pass` and

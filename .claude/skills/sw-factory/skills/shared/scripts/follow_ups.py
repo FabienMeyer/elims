@@ -37,6 +37,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from session_stream import authored_strings
 
+AREAS = frozenset(
+    {
+        "backend",
+        "frontend",
+        "utils",
+        "cli",
+        "database",
+        "instruments",
+        "com",
+        "docs",
+        "hardware",
+        "repository",
+        "ci",
+        "infrastructure",
+        "security",
+        "documentation",
+    }
+)
 FOLLOW_UP_LABEL = "follow-up"
 TYPES = frozenset({"bug", "refactor", "maintenance", "documentation", "security", "performance", "migration"})
 BLOCK = re.compile(r"```elims-follow-up[^\n]*\n(.*?)```", re.DOTALL)
@@ -57,7 +75,9 @@ class FollowUp:
         return hashlib.sha256(f"{source}:{normal}".encode()).hexdigest()[:12]
 
     def labels(self) -> list[str]:
-        areas = [f"area:{name.removeprefix('elims-')}" for name in self.components]
+        areas = [
+            f"area:{name.removeprefix('elims-')}" for name in self.components if name.removeprefix("elims-") in AREAS
+        ]
         return [FOLLOW_UP_LABEL, f"type:{self.type}", *areas]
 
     def body(self, source: str) -> str:
@@ -82,7 +102,7 @@ class FollowUp:
             "Not authorized for implementation. Triage it: a small change can go into the next issue plan, "
             "and a larger one starts with `/idea-shaper`.",
         ]
-        return "\n".join(lines) + "\n"
+        return lines[0] + "\n" + "\n".join(lines[1:]).replace("<!--", "&lt;!--") + "\n"
 
 
 def parse_item(raw: Any) -> FollowUp | None:
@@ -184,7 +204,7 @@ def summary(filed: Filed) -> str:
     lines = ["Non-blocking review findings, opened as follow-up issues (not authorized for implementation):", ""]
     lines += [f"- {url}" for url in filed.created]
     lines += [f"- {url} (already open)" for url in filed.existing]
-    return "\n".join(lines) + "\n"
+    return lines[0] + "\n" + "\n".join(lines[1:]).replace("<!--", "&lt;!--") + "\n"
 
 
 def gh(command: list[str]) -> str:

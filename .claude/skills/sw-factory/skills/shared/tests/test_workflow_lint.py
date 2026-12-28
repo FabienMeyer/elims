@@ -28,7 +28,7 @@ REVIEWED = {
     "elims-label-waves": "182c033a4357b77c7cc051aabd2b5567b6d68ea1e96950e8db2a3e9084898cd8",
     "elims-learn": "a40d65940ad6eec8959b57ee4f11fe0844d0499aff411d8f09f7bb1f474c3596",
     "elims-main-guard": "2b53f27631c041570a5958227bb4715b83c3b611dafdef65a530ce73c54be9de",
-    "elims-merge": "6bad9f30f23cc08a3d9a9bb6cc5e7d78df2d22599e0453de3c52b4faa8547667",
+    "elims-merge": "7df024ade97a6f3763094313adc4705ced5e8d8ed863f8a545a65e09937d9e35",
     "elims-report": "09f91a5d2276a38c7f2a543996c734de79a908ae8830bdaf284d3d2dfd89b71b",
     "elims-status": "fa532a005b09595f89cb113053d54a53d307d5127551874175afdebb964037a6",
 }
@@ -102,6 +102,13 @@ def read(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
 
 
+PREFLIGHT = {
+    "elims-delivery": "77abda0495ab9fa060bd115ef9c566a7e23de53bc3e4aa5294c856daecad1a5f",
+    "elims-planning": "77abda0495ab9fa060bd115ef9c566a7e23de53bc3e4aa5294c856daecad1a5f",
+    "elims-feature": "e50c8a203f9fe8e0af4025b318a1cfd3d64e2924db29a4acd368c7d7d732ed50",
+}
+
+
 def test_inventory() -> None:
     found = set()
     for path in sorted(WORKFLOWS.glob("*.y*ml")):
@@ -111,7 +118,9 @@ def test_inventory() -> None:
             assert "uncontrolled Claude install" not in lint(path.stem, key, job)
             if any(name in str(job) for name in CREDENTIALS):
                 found.add((path.stem, key))
-    assert found == set(TRUSTED.items()) | {("elims-delivery", key) for key in DELIVERY}
+    assert found == {(name, "authorize") for name in PREFLIGHT} | set(TRUSTED.items()) | {
+        ("elims-delivery", key) for key in DELIVERY
+    }
 
 
 @pytest.mark.parametrize(("name", "key"), list(TRUSTED.items()))
@@ -206,3 +215,16 @@ def test_session_client_policy(name):
         assert "CLAUDE_CODE_VERSION" not in str(job)
         job["steps"].append({"run": "npm install -g @anthropic-ai/claude-code@latest"})
         assert "uncontrolled Claude install" in lint(name, "session", job)
+
+
+@pytest.mark.parametrize("name", PREFLIGHT)
+def test_preflight_before_paid_session(name: str) -> None:
+    jobs = read(name)["jobs"]
+    job = jobs["authorize"]
+    assert hashlib.sha256(json.dumps(job, sort_keys=True).encode()).hexdigest() == PREFLIGHT[name]
+    assert "refs/heads/main" in job["if"]
+    assert "automation_identity.py" in job["steps"][-1]["run"]
+    for key, session in jobs.items():
+        if key.startswith("session"):
+            assert "authorize" in session["needs"]
+            assert "always()" not in session.get("if", "")

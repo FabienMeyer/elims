@@ -144,4 +144,4 @@ Apply `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`. Preserve the 
 
 ## Handoff
 
-After explicit human approval, the next stage is `/specification-shaper <approved-prd-path>`.
+After explicit human approval, the next stage is [human-only] `/specification-shaper <approved-prd-path>`.

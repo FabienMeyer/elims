@@ -235,8 +235,8 @@ Chapter 7. Other leaves proceed to the Chapter 8 human gate.
    The client uses the plugin from that base and works in a separate worktree.
    It has the model credential and read-only access to contents, issues and pull
    requests. It has no automation token.
-2. The producer builds a single-parent Git bundle from the final tree, including
-   receipts. The upload contains `candidate.bundle`, `outcome.json`, `report.md`
+2. The producer bundles a single-parent candidate snapshot with its receipts.
+   A successful Chapter 5 also supplies a single-parent Red snapshot. The upload contains `candidate.bundle`, `outcome.json`, `report.md`
    and `session.jsonl`. The directory is released only after a local scan.
    The artifact name includes the run, attempt and chapter. Retention is seven days.
 3. Publication downloads the artifact outside the pinned checkout. It verifies the
@@ -248,14 +248,34 @@ Chapter 7. Other leaves proceed to the Chapter 8 human gate.
    audit before pushing that chapter. Its GitHub credential is confined to the
    trusted job. A new chapter must start from the preceding published head.
 
-The transport rejects links, non-UTF-8 or NUL-containing changes, changes to
+**Red evidence and retries.** In split delivery, Chapter 5 records Red with
+`--leaf ISSUE-<GitHub issue number>` and the immutable session starting SHA as
+`--base`. A fresh retry uses the previous candidate as its Red base. The
+review anchor still uses the merge base. Stop for review if no new failing
+test can be recorded. A checkpoint that skips Chapter 5 reuses the published
+evidence for its exact candidate.
+
+The publisher checks both parents against the session start. It verifies
+that the Red snapshot excludes traceability and learning records, changes
+only recognized tests against the anchored base, and passes the transport
+scan. It reconstructs the same tree in a separate index with trusted commit
+metadata. An atomic push publishes the branch and
+`refs/elims/red/ISSUE-<number>-<candidate SHA>` together. A retry without a
+candidate diff gets a new commit to distinguish attempts. Chapter 6 fetches
+that exact ref into `refs/elims/red/ISSUE-<number>`, checks its parent and
+uses the matrix to verify the tree and replay the focused test. The trusted
+publisher never runs that test. Unsupported atomic pushes, missing references
+and mismatched evidence stop delivery. Confirm remote ref support during
+hosted qualification before enabling this workflow.
+
+The transport rejects links, unsupported binary files, changes to
 `.github/`, Git attributes, submodule configuration, MCP configuration and human
 limitation decisions. The current bound is 32 MiB per artifact file and 32 MiB
 for the combined changed blobs. Route unsupported changes through owner review.
 
 A failed job or missing download still schedules the publisher after authorization.
 It requests `Blocked` and attempts a leaf note even if the Project update fails.
-A classified client failure carries only `stop.json`. For a saved escalation,
+A classified client failure carries only `stop.json` with a bounded reason code. Raw client diagnostics stay out of the handoff. For a saved escalation,
 `resume.json` is a hint. The publisher rechecks the pushed receipt, the candidate
 and the human decision before continuing. The local CLI keeps its existing
 `--publish` and dry-run modes.
@@ -742,8 +762,13 @@ The trusted publisher checks the candidate before committing observations
 or advancing the chapter. It reads the leaf's Parallel ownership row from
 the trusted plan, preserving case and directory boundaries. Missing or
 ambiguous rows grant no ownership. The implementer can also write tests.
-The verification runner can write its assigned Chapter 6 receipt. The
-documentation writer can change docs and README.md files. Chapter 8 is
+Chapters 5 and 6 share the current plan-local leaf matrix. Chapter 6 writes
+its verification receipt and, when the evidence contract requires security
+review, the security receipt named with the GitHub issue number.
+The documentation writer can change docs and README.md files, plus Markdown
+pages in the docs directories of explicitly owned backend, frontend and
+package components. Root mkdocs.yml and CHANGELOG.md remain out of scope.
+A newly derived risk factor still requires fresh Chapter 6 evidence. Chapter 8 is
 read-only. An analyst is limited to product, specification and decision
 documents. Security and system validation use their assigned receipt,
 and electronics may also write under hardware.
@@ -856,7 +881,7 @@ records the suite results and scope of the local copy.
 
 The shared policy lives in
 `.claude/skills/sw-factory/skills/shared/scripts/claude_runtime.json`.
-The provisional local minimum is 2.1.100. There is no upper limit for
+The provisional local minimum is 2.1.324. There is no upper limit for
 stable local releases. The initial candidate is 2.1.355. Neither release
 has been qualified on this project yet. A null reference blocks autonomous
 installation before npm runs. Keep workflows disabled during bootstrap.
@@ -903,3 +928,60 @@ Dry runs log a preview marked `dry-run`. Simulated clients use
 `session.jsonl`. A failed job still exports only its safe stop marker.
 Session evidence does not authorize a gate or establish that a skill
 overrode a requested model.
+
+### Runner observation files
+
+The runner records learning observations after scope, evidence and chapter
+checks. Session writes under `.claude/learning/observations/` are denied even
+for approved infrastructure work. Chapter 7 compares the documentation
+receipt with the session diff before recording observations.
+
+For policy and implementation file lists, only a newly added regular
+`.claude/learning/observations/ISSUE-<number>.jsonl` for an in-scope leaf
+can be omitted. The file must contain unique canonical learning records
+with phases and fit within 256 KiB. Existing files, renames, unexpected paths
+and invalid data remain subject to normal policy. The merge check verifies
+the candidate tree mode and blob identity at the exact head. This structural
+check does not authenticate the author of a manually added file.
+
+### Handoff and runtime diagnostics
+
+A rejected blob reports its checked repository path, limited to 240 characters.
+The scanner preserves invalid bytes during secret detection. Files with NUL
+bytes or invalid UTF-8 require owner review except for the PNG subset below.
+A binary rejection does not establish that a file contains a secret.
+
+Both jobs accept non-executable `.png` files with a valid PNG signature and
+exactly one IHDR, IDAT and IEND chunk in that order. Each chunk must have a
+valid CRC. Use 8-bit grayscale or RGB with optional alpha, no interlacing,
+no metadata and filter type zero on every row. Each dimension is limited to
+16,384 pixels. The total decoded row budget per snapshot is 32 MiB, including
+filter bytes. The scanner checks the original bytes, decompressed rows and
+contiguous pixels against the same credential rules. Other formats, invalid
+checksums, excess data and unsupported encodings stop the handoff. The
+transport does not convert assets or change the session write scope.
+
+For AC-34, the runtime probe records the digest of the matched tool-use ID
+and only recognized response wording. It masks free-form suffixes. A denied
+rate limit, a mismatched ID, or an ambiguous result is inconclusive. Simulated
+receipts cannot qualify a live client.
+
+### Offline isolation checks and hosted qualification
+
+Before probing the client, the session runner refuses a nonempty
+`ELIMS_APP_PRIVATE_KEY`, `ELIMS_BOT_TOKEN` or `ELIMS_AUTOMATION_TOKEN`.
+The read-only job token and model credential are separate inputs. This guard
+does not grant access or verify the scopes of a token.
+
+The Linux subprocess fixture in `test_delivery_jobs.py` runs the session
+launcher against a temporary stub. A clean case must pass. Four independent
+negative controls insert a synthetic marker in the child environment, a
+temporary Git configuration, a simulated process environment or a workspace
+file. The stub emits a verdict only. It never reads host process environments
+or sends a request to GitHub or a model.
+
+HV-02 remains open. During hosted qualification, verify the actual job boundary
+and the read-only token restrictions in a disposable test repository. Record
+the candidate SHA, run ID, job permissions, observed results and independent
+review. Never attach environment dumps, credentials or raw process data.
+Keep hosted evidence separate from the simulated checks.

@@ -607,7 +607,7 @@ def test_real_rtk_keeps_exit_codes_and_the_first_error(tmp_path: Path) -> None:
     (tmp_path / "bad.py").write_text("x: int = 'a'\n", encoding="utf-8")
     env = {**os.environ, **external_tools.rtk_environment(tmp_path)}
     options = {"cwd": tmp_path, "capture_output": True, "text": True, "env": env, "check": False}
-    raw = subprocess.run([sys.executable, "-m", "mypy", "bad.py"], **options)  # type: ignore[call-overload]  # noqa: S603
+    raw = subprocess.run([sys.executable, "-m", "mypy", "bad.py"], **options)  # type: ignore[call-overload]
     compact = subprocess.run([REAL_RTK, "mypy", "bad.py"], **options)  # type: ignore[call-overload]  # noqa: S603
     assert compact.returncode == raw.returncode != 0
     assert "Incompatible types in assignment" in compact.stdout + compact.stderr

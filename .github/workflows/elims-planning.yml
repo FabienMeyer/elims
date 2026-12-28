@@ -60,6 +60,29 @@ jobs:
             admin|maintain|write) echo "Maintainer verified." ;;
             *) exit 1 ;;
           esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Mint a repository-scoped installation token
+        if: vars.ELIMS_AUTOMATION_MODE == 'app'
+        id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.ELIMS_APP_ID }}
+          private-key: ${{ secrets.ELIMS_APP_PRIVATE_KEY }}
+          permission-contents: read
+      - name: Verify automation identity and Project access
+        env:
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
+          ELIMS_AUTOMATION_MODE: ${{ vars.ELIMS_AUTOMATION_MODE }}
+          ELIMS_EXPECTED_LOGIN: ${{ vars.ELIMS_AUTOMATION_LOGIN }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PROJECT_OWNER: ${{ needs.config.outputs.owner }}
+          PROJECT_NUMBER: ${{ needs.config.outputs.project }}
+          ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
+        run: |
+          python3 -I .claude/skills/sw-factory/skills/shared/scripts/automation_identity.py
 
   session:
     needs: authorize
@@ -85,6 +108,7 @@ jobs:
           ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
           ELIMS_AUTOMATION_LOGIN: ${{ vars.ELIMS_AUTOMATION_LOGIN }}
           GH_TOKEN: ${{ github.token }}
+          ELIMS_SESSION_TIMEOUT_SECONDS: ${{ vars.ELIMS_SESSION_TIMEOUT_SECONDS || '3600' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ELIMS_AFK_PERMISSION_MODE: ${{ vars.ELIMS_AFK_PERMISSION_MODE || 'auto' }}
           ELIMS_AFK_MODEL: ${{ vars.ELIMS_AFK_MODEL }}

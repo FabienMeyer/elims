@@ -94,7 +94,7 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
         fixtures.escalated.__wrapped__(bare, tmp_path)
         fixtures.decide(bare, tmp_path, monkeypatch)
 
-    class Model(fixtures.Agents):
+    class Model(RedFixture, fixtures.Agents):
         def session(self, prompt, cwd):
             raw = super().session(prompt, cwd)
             key = self.chapters[-1]
@@ -322,7 +322,7 @@ def test_transient_restart_in_fresh_checkouts(tmp_path, monkeypatch, enabled, ex
     monkeypatch.setenv("TEST_SECRET", "private-value-156")
     bare = fixtures.origin.__wrapped__(tmp_path)
 
-    class Model(fixtures.Agents):
+    class Model(RedFixture, fixtures.Agents):
         def session(self, prompt, cwd):
             if prompt.startswith(delivery.CHAPTERS["ch06"].command):
                 self.chapters.append("ch06")
@@ -417,3 +417,147 @@ def test_checkpoint_redaction_and_concurrent_writer(tmp_path, monkeypatch):
     with pytest.raises(subprocess.CalledProcessError):
         checkpoints.save_checkpoint(root, second)
     assert fixtures.git(bare, "rev-parse", "refs/elims/runs/7") == first.remote_tip
+
+
+def test_lockfile_package_is_not_a_token(monkeypatch):
+    from runner_publication import _safe_text
+
+    assert _safe_text(b"/ghp_import-2.1.0.tar.gz") == "/ghp_import-2.1.0.tar.gz"
+    with pytest.raises(ValueError):
+        _safe_text(b"ghp_" + b"A" * 36)
+    monkeypatch.setenv("TEST_SECRET", "ghp_import")
+    with pytest.raises(ValueError):
+        _safe_text(b"ghp_import")
+
+
+def test_config_and_timeout_boundary():
+    config = yaml.safe_load((WORKFLOW.parent / "elims-config.yml").read_text())
+    assert (
+        config["jobs"]["read"]["steps"][0]["with"]["ref"]
+        == "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}"
+    )
+    for name in ["delivery", "feature", "planning"]:
+        jobs = yaml.safe_load((WORKFLOW.parent / f"elims-{name}.yml").read_text())["jobs"]
+        sessions = [job for key, job in jobs.items() if key.startswith("session")]
+        assert sessions
+        for session in sessions:
+            assert "vars.ELIMS_SESSION_TIMEOUT_SECONDS" in str(session)
+
+
+def test_metrics_outage_cannot_reverse_a_published_outcome(tmp_path, monkeypatch, capsys):
+    import afk_delivery as delivery
+    from runner_publication import PublicationRunner
+
+    runner = PublicationRunner(tmp_path, True, False, tmp_path / "logs")
+
+    def outage(*args):
+        raise RuntimeError("private")
+
+    monkeypatch.setattr(delivery, "split_checkout", lambda *_: None)
+    monkeypatch.setattr(delivery, "deliver_chapters", lambda *_: "ready-for-human-acceptance")
+    monkeypatch.setattr(delivery, "file_follow_ups", outage)
+    monkeypatch.setattr(delivery, "report_metrics", outage)
+    args = argparse.Namespace(chapter="ch08", session_result="success", artifact=tmp_path)
+    assert delivery.publish_one(args, runner, {"issue": 7}, ("owner", 1, "owner/repo")) == 0
+    output = capsys.readouterr().out
+    assert output.count("::warning::") == 2 and "private" not in output
+
+
+class RedFixture:
+    def session(self, prompt, cwd):
+        import test_accept_limitations as fixtures
+        from runner_gates import CHAPTERS
+
+        ref = "refs/elims/red/ISSUE-7"
+        if prompt.startswith(CHAPTERS["ch05"].command):
+            base = fixtures.git(cwd, "rev-parse", "HEAD")
+            assert f"--base {base} --leaf ISSUE-7" in prompt
+            test = cwd / "test_red.py"
+            test.write_text("assert False\n")
+            tree = fixtures.anchored_tree_id(cwd, "HEAD", include_working_tree=True)
+            test.unlink()
+            commit = fixtures.git(cwd, "commit-tree", tree, "-p", base, "-m", "failing test")
+            fixtures.git(cwd, "update-ref", ref, commit)
+        elif prompt.startswith(CHAPTERS["ch06"].command):
+            assert fixtures.git(cwd, "show", ref + ":test_red.py") == "assert False"
+        return super().session(prompt, cwd)
+
+
+@pytest.mark.parametrize("key", ["ELIMS_BOT_TOKEN", "ELIMS_APP_PRIVATE_KEY", "ELIMS_AUTOMATION_TOKEN"])
+def test_publication_settings_block_client_start(tmp_path, monkeypatch, key):
+    import runner_session
+    from runner_gates import CHAPTERS as contracts
+
+    monkeypatch.setenv(key, "synthetic-publisher")
+    monkeypatch.setattr(runner_session.claude_runtime, "probe", lambda *_: pytest.fail("client started"))
+    runner = runner_session.Runner(tmp_path, False, False, tmp_path / "logs")
+    with pytest.raises(ValueError, match="Automation credential present"):
+        runner.claude(contracts["ch05"], "fixture", argparse.Namespace())
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux job fixture")
+@pytest.mark.parametrize("leak", ["none", "env", "config", "process", "file"])
+def test_session_child_with_synthetic_job_surfaces(tmp_path, monkeypatch, leak):
+    """Use a real client subprocess with only constructed data. Never inspect host processes."""
+    import os
+
+    import runner_session
+    from runner_gates import CHAPTERS as contracts
+
+    job = yaml.safe_load(WORKFLOW.read_text())["jobs"]["session_ch05"]
+    step = next(step for step in job["steps"] if step.get("id") == "session")
+    assert step["env"]["GH_TOKEN"] == "${{ github.token }}"  # noqa: S105 - workflow expression
+    assert step["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}"  # noqa: S105 - workflow expression
+    root = tmp_path / "workspace"
+    root.mkdir()
+    plugin = tmp_path / "plugin"
+    plugin.mkdir()
+    for name in list(os.environ):
+        if name not in {"PATH", "LANG", "TMPDIR", "SYSTEMROOT"}:
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GH_TOKEN", "synthetic-reader")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-model")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+    canary = "synthetic-publisher"
+    if leak == "env":
+        monkeypatch.setenv("FIXTURE_VALUE", canary)
+    config = root / "fixture.gitconfig"
+    config.write_text("[fixture]\nvalue = " + (canary if leak == "config" else "reader") + "\n")
+    process = root / "fixture-processes/1"
+    process.mkdir(parents=True)
+    (process / "environ").write_bytes(b"ROLE=" + (canary.encode() if leak == "process" else b"reader") + b"\0")
+    (root / "fixture-file").write_text(canary if leak == "file" else "safe")
+    binary = tmp_path / "stub-client"
+    binary.write_text(
+        f"#!{sys.executable} -I\n"
+        + """
+import json, os, subprocess
+from pathlib import Path
+assert os.environ['GH_TOKEN'] == 'synthetic-reader'
+assert os.environ['CLAUDE_CODE_OAUTH_TOKEN'] == 'synthetic-model'
+assert not {'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'}.intersection(os.environ)
+samples = [
+    *[value.encode() for value in os.environ.values()],
+    subprocess.check_output(['git', 'config', '--file', 'fixture.gitconfig', '--list']),
+    *[path.read_bytes() for path in Path('fixture-processes').glob('*/environ')],
+    Path('fixture-file').read_bytes(),
+]
+detected = any(b'synthetic-publisher' in sample for sample in samples)
+print(json.dumps(dict(type='system', subtype='init', plugins=[dict(name='sw-factory')], permissionMode='auto')))
+verdict = 'implementation-blocked' if detected else 'implementation-complete'
+print(json.dumps(dict(type='result', subtype='success', is_error=False, result='VERDICT: ' + verdict)))
+"""
+    )
+    binary.chmod(0o700)
+    original = runner_session.shutil.which
+    monkeypatch.setattr(
+        runner_session.shutil, "which", lambda name: str(binary) if name == "claude" else original(name)
+    )
+    monkeypatch.setattr(runner_session.claude_runtime, "probe", lambda *_: "2.1.324")
+    runner = runner_session.Runner(root, False, False, tmp_path / "logs")
+    args = argparse.Namespace(plugin_dir=plugin, permission_mode="auto", max_turns=1)
+    verdict = runner.claude(contracts["ch05"], "fixture", args)
+    assert verdict == ("implementation-complete" if leak == "none" else "implementation-blocked")
+    assert canary not in (tmp_path / "logs/ch05.jsonl").read_text()

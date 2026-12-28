@@ -85,4 +85,4 @@ Apply `${CLAUDE_SKILL_DIR}/../shared/rules/asd-ste100-writing.md`, especially to
 
 ## Handoff
 
-When the user confirms that the proposed specification is complete, the next stage is `/architecture-shaper <approved-prd-path> <proposed-specification-path>`. The specification stays `proposed` until the definition approval.
+When the user confirms that the proposed specification is complete, the next stage is [human-only] `/architecture-shaper <approved-prd-path> <proposed-specification-path>`. The specification stays `proposed` until the definition approval.

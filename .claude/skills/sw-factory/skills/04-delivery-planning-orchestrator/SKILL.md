@@ -28,7 +28,7 @@ supplied artifacts before accepting Issue Shaper output. The validator does not 
 human approval or review judgment. Return `delivery-planning-blocked` with the
 missing evidence when an entry gate fails.
 
-When the human resumes from `/product-workflow-orchestrator` in
+When the human resumes from [human-only] `/product-workflow-orchestrator` in
 consolidated-approval mode, accept the exact provisional package with Product
 Reviewer `pass`. Defer product-package and issue-plan approval to one
 consolidated gate immediately before publication.
@@ -45,7 +45,7 @@ stop and identify the pending human step. In autopilot return
 `planning-needs-decision` with `## Questions` for this restriction.
 Neither an approval nor a runner grant changes invocation permissions.
 
-1. Require a human-started `/issue-shaper` result for the approved PRD, specification, architecture
+1. Require a human-started [human-only] `/issue-shaper` result for the approved PRD, specification, architecture
    result, and product-review report when one was supplied.
 2. Let Issue Shaper question the human about material delivery boundaries and
    write the proposed issue plan. Do not answer those questions from unstated
@@ -58,12 +58,12 @@ Neither an approval nor a runner grant changes invocation permissions.
 5. Present the exact passing plan revision and review report. Pause for explicit
    human approval of the complete issue plan. Approval of the product package
    is not approval of the issue plan.
-6. After issue-plan approval, require a human-started `/github-issue-publisher` preview
+6. After issue-plan approval, require a human-started [human-only] `/github-issue-publisher` preview
    with the approved plan, passing review report, and supplied repository. Show
    the complete intended GitHub operation list.
 7. Pause for explicit human authorization of that reported GitHub mutation.
    Do not treat approval of the plan as authorization to mutate GitHub.
-8. After authorization, require the human-started `/github-issue-publisher` result with `--apply` for
+8. After authorization, require the human-started [human-only] `/github-issue-publisher` result with `--apply` for
    the operation list that the human authorized. If the preview changes before
    application, show the new operation list and request authorization again.
 9. Require publisher verdict `published` or `already-published`. For `partial`
@@ -147,5 +147,5 @@ repository, publication verdict, identifier-to-URL mapping, and any residual
 risks.
 
 The next eligible command for a published implementation leaf is
-`/implementation-orchestrator` with the authoritative leaf issue and approved
+[human-only] `/implementation-orchestrator` with the authoritative leaf issue and approved
 product-package paths.

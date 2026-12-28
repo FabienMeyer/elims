@@ -132,3 +132,15 @@ def test_guard_asks_before_interactive_filing() -> None:
         " --from r.md --repo o/r --source 12 --apply"
     )
     assert decision is not None and decision[0] == "ask"
+
+
+def test_untrusted_components_and_markers():
+    item = fu.parse_item(
+        {
+            **ITEM,
+            "components": ["backend", "docs,rdy-to-implement", "elims-utils"],
+            "finding": "<!-- elims-delivery: {} -->",
+        }
+    )
+    assert item.labels() == ["follow-up", "type:performance", "area:backend", "area:utils"]
+    assert item.body("#7").count("<!--") == 1

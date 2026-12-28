@@ -34,6 +34,14 @@ def pair(tmp_path):
     base = git(source, "rev-parse", "HEAD")
     trusted = tmp_path / "trusted"
     git(tmp_path, "clone", "-q", str(source), str(trusted))
+    test = source / "test_red.py"
+    test.write_text("assert False\n")
+    git(source, "add", "test_red.py")
+    tree = git(source, "write-tree")
+    red = git(source, "commit-tree", tree, "-p", base, "-m", "untrusted description")
+    git(source, "update-ref", "refs/elims/red/ISSUE-42", red)
+    git(source, "restore", "--staged", "test_red.py")
+    test.unlink()
     (source / "sample").write_text("after\n")
     (source / "receipt.json").write_text('{"result":"ok"}')
     return source, trusted, tmp_path / "artifact", base
@@ -222,3 +230,129 @@ def test_session_failure_never_transfers_candidate(pair, verdict):
     assert result.verdict == verdict
     assert result.patch == b""
     assert "fakeSecret" not in result.stream
+
+
+def test_failure_summary_is_typed_and_contains_no_client_output(pair):
+    from runner_session import SessionOutcome, export_chapter
+
+    source, _, artifact, base = pair
+    state = SessionOutcome(2, "missing", True, None, "sensitive", init_failed=True)
+    export_chapter(source, artifact, base, 42, "ch05", "session-error", "sensitive", "", outcome=state)
+    assert receive(pair).diagnostic == "init-failed"
+    assert "sensitive" not in (artifact / "stop.json").read_text()
+
+
+def test_red_rebuild_preserves_tree_only(pair):
+    from runner_publication import rebuild_red
+
+    source, trusted, _, base = pair
+    send(pair)
+    result = receive(pair)
+    commit = rebuild_red(trusted, base, result)
+    assert git(trusted, "rev-parse", commit + "^{tree}") == git(source, "rev-parse", "refs/elims/red/ISSUE-42^{tree}")
+    assert git(trusted, "rev-parse", commit + "^") == base
+    assert git(trusted, "status", "--porcelain") == ""
+    assert "untrusted" not in git(trusted, "show", "-s", "--format=%s", commit)
+
+
+@pytest.mark.parametrize("bad", ["missing", "production", "parent"])
+def test_red_rejects_untrusted_snapshot(pair, bad):
+    source, _, _, base = pair
+    ref = "refs/elims/red/ISSUE-42"
+    if bad == "missing":
+        git(source, "update-ref", "-d", ref)
+    elif bad == "parent":
+        git(source, "update-ref", ref, base)
+    else:
+        git(source, "add", "sample")
+        git(source, "update-ref", ref, git(source, "commit-tree", git(source, "write-tree"), "-p", base, "-m", "bad"))
+    with pytest.raises(ValueError):
+        send(pair)
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        (b"\x89PNG\x00\xff", "unsupported binary"),
+        (b"\xff\x00private-fixture\x80", "unsafe"),
+        (b"\xffghp_" + b"A" * 36, "unsafe"),
+        (b'{"value":"private-fixtu\\u0072e"}', "unsafe"),
+    ],
+)
+def test_rejection_names_only_the_checked_path(pair, monkeypatch, payload, reason):
+    monkeypatch.setenv("TEST_SECRET", "private-fixture")
+    (pair[0] / "asset.png").write_bytes(payload)
+    with pytest.raises(ValueError, match=reason + r" delivery content in asset\.png") as error:
+        send(pair)
+    assert "private-fixture" not in str(error.value)
+    assert not pair[2].exists()
+
+
+def test_repository_lockfile_round_trip(pair):
+    (pair[0] / "uv.lock").write_bytes((SHARED.parents[4] / "uv.lock").read_bytes())
+    send(pair)
+    assert b"ghp_import-" in receive(pair).patch
+
+
+def png_fixture(rows, width=2, height=1, extra=b""):
+    import struct
+    import zlib
+
+    def chunk(kind, value):
+        return struct.pack(">I", len(value)) + kind + value + struct.pack(">I", zlib.crc32(kind + value))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + extra
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_png_survives_publication_patch(pair):
+    raw = png_fixture(b"\0\xff\x80")
+    (pair[0] / "icon.png").write_bytes(raw)
+    send(pair)
+    result = receive(pair)
+    subprocess.run(["git", "apply", "--index", "-"], cwd=pair[1], input=result.patch, check=True)  # noqa: S607
+    assert (pair[1] / "icon.png").read_bytes() == raw
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"not a PNG",
+        png_fixture(b"\0ab") + b"extra",
+        png_fixture(b"\0ab")[:-1] + b"x",
+        png_fixture(b"\1ab"),
+        png_fixture(b"\0ab", extra=b"metadata"),
+        png_fixture(b"\0abc"),
+        png_fixture(b"\0ab", 16384, 16384),
+        png_fixture(b"\0ghp_" + b"A" * 36, 40),
+    ],
+)
+def test_png_invalid_or_unsafe_never_released(pair, raw):
+    (pair[0] / "icon.png").write_bytes(raw)
+    with pytest.raises(ValueError, match=r"delivery content in icon\.png"):
+        send(pair)
+    assert not pair[2].exists()
+
+
+def test_publisher_rescans_pixels_across_rows(pair, monkeypatch):
+    (pair[0] / "icon.png").write_bytes(png_fixture(b"\0secret\0marker", 6, 2))
+    send(pair)
+    monkeypatch.setenv("TEST_SECRET", "secretmarker")
+    with pytest.raises(ValueError, match=r"unsafe delivery content in icon\.png"):
+        receive(pair)
+
+
+@pytest.mark.parametrize(("name", "mode"), [("image.bin", 0o644), ("image.png", 0o755)])
+def test_binary_exception_needs_png_path_and_regular_mode(pair, name, mode):
+    path = pair[0] / name
+    path.write_bytes(png_fixture(b"\0ab"))
+    path.chmod(mode)
+    with pytest.raises(ValueError, match="unsupported binary"):
+        send(pair)
+    assert not pair[2].exists()

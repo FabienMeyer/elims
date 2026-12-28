@@ -104,7 +104,9 @@ runs `status.py` from `main`. Learn, report, label waves and main guard also
 check out `main`. Main guard builds a revert in a separate worktree so the
 project helper continues to execute from the original checkout.
 
-Delivery pins both jobs to the event SHA on `main`. Each session has read-only
+Delivery pins authorization, sessions and publication to the event SHA on `main`.
+Authorization checks the automation identity and Project access before any
+model session in delivery, planning and feature workflows. Each session has read-only
 GitHub permissions and no persisted checkout credential. A separate publication
 job receives the [chapter handoff](afk-implementation.md#delivery-jobs-and-handoff),
 validates it outside the base checkout and owns remote writes. A failed session
@@ -210,3 +212,12 @@ keeps the failed leaf out of the next wave. The default parallel limit stays
 at one. If either write failed, reconcile the note and Project status before
 resuming. Resolve the failure, recheck the candidate and restore readiness
 before requesting another merge.
+
+### Final merge validation
+
+Before merging into main, the merge job checks the candidate against the
+trusted plan, changed paths (including rename sources) and chapter assessments.
+Feature delivery also requires merged leaf pull requests in the integration
+history. Where acceptance applies, follow the
+[owner receipt procedure](authentication.md#supply-acceptance-evidence-for-automated-merge).
+Incomplete evidence stops the merge.

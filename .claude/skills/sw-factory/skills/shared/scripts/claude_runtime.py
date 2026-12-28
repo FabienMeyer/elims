@@ -13,7 +13,7 @@ from pathlib import Path
 POLICY = Path(__file__).with_suffix(".json")
 FLAGS = {
     "--permission-mode",
-    "--max-turns",
+    # --max-turns is sent at runtime but omitted from some client help screens.
     "--plugin-dir",
     "--strict-mcp-config",
     "--mcp-config",

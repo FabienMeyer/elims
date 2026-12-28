@@ -48,12 +48,12 @@ pending step, return `product-workflow-blocked` and identify the command
 and inputs for the human. Resume only with verified matching results.
 Starting a skill supplies no artifact approval.
 
-1. Require the result of a human-started `/specification-shaper` session
+1. Require the result of a human-started [human-only] `/specification-shaper` session
    in orchestrated provisional mode. Let it ask
    only for risky behavioral decisions, decide the others with the recommended
    choice, and write the proposed specification. Do not request artifact
    approval.
-2. Require the result of a human-started `/architecture-shaper` session
+2. Require the result of a human-started [human-only] `/architecture-shaper` session
    in orchestrated provisional mode. Let it write
    a proposed ADR or no-ADR assessment after any required human decisions. Do
    not request artifact approval.
@@ -80,7 +80,7 @@ Starting a skill supplies no artifact approval.
    workflow then shapes, reviews, approves by policy, and publishes the issue
    plan, and the label-wave and delivery workflows take over. Do not plan or
    publish issues in this session unless the human asks for a local planning
-   run; then hand over to `/delivery-planning-orchestrator`.
+   run; then hand over to [human-only] `/delivery-planning-orchestrator`.
 
 Write the consolidated bundle identity and the human decision to the workflow
 record. A record entry is evidence of a decision only when it includes the
@@ -119,4 +119,4 @@ Report the approved artifacts, review reports, and the merge that starts the
 planning workflow.
 
 The next eligible command for a published implementation leaf is
-`/implementation-orchestrator`.
+[human-only] `/implementation-orchestrator`.

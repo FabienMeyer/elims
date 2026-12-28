@@ -485,3 +485,128 @@ def test_config_command_writes_github_output(
     assert flow.main(["--root", str(tmp_path), "config", "--github-output"]) == 0
     assert '"enabled": true' in capsys.readouterr().out
     assert output.read_text().splitlines() == ["repository=O/a", "owner=O", "project=3", "enabled=true"]
+
+
+def test_plan_risk_is_a_floor(repo):
+    data = leaf(repo, "low")
+    path = repo / data["plan"]
+    with path.open("a") as out:
+        out.write("\n### ISSUE-003: Write events\n- **Risk:** `critical`\n")
+    issue = {
+        "title": "[utils] Write events",
+        "url": "u",
+        "state": "OPEN",
+        "labels": [{"name": "risk:low"}, {"name": "type:feature"}, {"name": "workflow:standard"}],
+    }
+    assert flow.resolve_leaf(repo, 12, issue)["risk"] == "critical"
+
+
+def test_merge_rechecks_policy_and_head(repo, monkeypatch):
+    leaf(repo, "low", "leaf")
+    head = "a" * 40
+    pull = {
+        "head": {"ref": "feat/12-test", "sha": head, "repo": {"full_name": "owner/repo"}},
+        "base": {"ref": "main"},
+        "state": "open",
+        "draft": False,
+        "changed_files": 1,
+    }
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setattr(flow, "project_config", lambda *_: ("owner", 1, "owner/repo"))
+    monkeypatch.setattr(
+        flow,
+        "resolve_leaf",
+        lambda *_: dict(
+            issue=12,
+            delivery_mode="leaf",
+            workflow_profile="standard",
+            risk="low",
+            change_factors=["internal-reversible"],
+        ),
+    )
+    files = [{"filename": "backend/app/x.py"}]
+    monkeypatch.setattr(flow, "github_gate_data", lambda path: files if path.endswith("/files") else pull)
+    monkeypatch.setattr(flow, "check_assessments", lambda *_: None)
+    monkeypatch.setattr(flow, "issue_comments", lambda *_: [])
+    flow.merge_check(repo, 7, 12, head)
+    files[0]["previous_filename"] = "backend/alembic/version.py"
+    with pytest.raises(flow.FlowError, match="acceptance"):
+        flow.merge_check(repo, 7, 12, head)
+    with pytest.raises(flow.FlowError, match="head"):
+        flow.merge_check(repo, 7, 12, "b" * 40)
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", "owner")
+    receipt = dict(
+        executor="owner",
+        executed_at="2026-01-01",
+        environment="local",
+        evidence="report",
+        source="human-supplied",
+        outcome="human-accepted",
+        policy_version=flow.POLICY_VERSION,
+        issue=12,
+        candidate_commit=head,
+        scenarios=[{"result": "pass"}],
+    )
+    author = {"login": "outsider", "type": "User"}
+    monkeypatch.setattr(
+        flow, "issue_comments", lambda *_: [{"user": author, "body": "<!-- elims-acceptance -->" + json.dumps(receipt)}]
+    )
+    monkeypatch.setitem(
+        flow.valid_human_acceptance.__globals__, "authenticated_gate", lambda *a, **kw: {"owner": "owner"}
+    )
+    monkeypatch.setattr(flow, "authenticated_gate", lambda *a, **kw: {"owner": "owner"})
+    with pytest.raises(flow.FlowError, match="acceptance"):
+        flow.merge_check(repo, 7, 12, head)
+    author["login"] = "owner"
+    flow.merge_check(repo, 7, 12, head)
+    receipt["candidate_commit"] = "b" * 40
+    with pytest.raises(flow.FlowError, match="acceptance"):
+        flow.merge_check(repo, 7, 12, head)
+    files.clear()
+    with pytest.raises(flow.FlowError, match="diff"):
+        flow.merge_check(repo, 7, 12, head)
+
+
+def test_feature_needs_a_merged_leaf(monkeypatch):
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setattr(flow, "gh_json", lambda *_: [[]])
+    monkeypatch.setattr(flow, "github_gate_data", lambda *_: [])
+    with pytest.raises(flow.FlowError, match="merged"):
+        flow.verify_merged_leaves("integration/10-feature", [12], "a" * 40)
+
+
+def test_learning_files_are_data_only_for_their_leaf(tmp_path, monkeypatch):
+    path = afk.learn.observation_path(12)
+    target = tmp_path / path
+    item = afk.learn.Observation("missing-check", "Check input", "required", "ch05")
+
+    def git(*args):
+        return flow.git(tmp_path, *args)
+
+    git("init", "-q")
+    git("config", "user.email", "test@example.org")
+    git("config", "user.name", "Tester")
+    git("commit", "--allow-empty", "-m", "base")
+    afk.learn.record(target, [item])
+    git("add", ".")
+    git("commit", "-m", "observation")
+    paths = [path, ".claude/settings.json"]
+    assert afk.learn.candidate_paths(tmp_path, paths, [12], "HEAD^") == paths[1:]
+    assert afk.learn.candidate_paths(tmp_path, paths, [13], "HEAD^") == paths
+    assert afk.learn.candidate_paths(tmp_path, paths, [12], "HEAD") == paths
+    entry = {"path": path, "sha": "abc", "mode": "100644"}
+    blob = {"type": "file", "sha": "abc", "encoding": "base64", "content": flow.base64.b64encode(target.read_bytes())}
+    monkeypatch.setattr(
+        flow, "github_gate_data", lambda url: {"tree": [entry], "truncated": False} if url.startswith("git/") else blob
+    )
+    files = [{"filename": path, "status": "added", "sha": "abc"}]
+    assert flow.policy_paths(files, [12], "head") == []
+    assert flow.policy_paths(files, [13], "head") == [path]
+    entry["mode"] = "120000"
+    assert flow.policy_paths(files, [12], "head") == [path]
+    entry["mode"] = "100644"
+    blob["content"] = flow.base64.b64encode(b'{"unexpected":true}\n')
+    assert flow.policy_paths(files, [12], "head") == [path]
+    target.write_bytes(b'{"unexpected":true}\n')
+    git("commit", "-am", "invalid")
+    assert afk.learn.candidate_paths(tmp_path, paths, [12], "HEAD~2") == paths

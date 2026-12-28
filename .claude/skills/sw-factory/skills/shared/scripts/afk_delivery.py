@@ -73,6 +73,7 @@ from runner_gates import (  # noqa: E402
     ESCALATION_STOP,
     ChapterRun,
     changed_paths,
+    component_docs,
     scope_violations,
     verification_verdict,
 )
@@ -84,6 +85,7 @@ from runner_publication import (  # noqa: E402
     TRANSITIONS,
     PublicationRunner,
     inspect_chapter,
+    rebuild_red,
     resume_status,
 )
 from session_stream import redact_stream as redact_stream  # noqa: E402
@@ -101,6 +103,7 @@ from workflow_policy import (  # noqa: E402
     SESSION_PROFILES,
     delivery_chapters,
     effective_policy,
+    evidence_contract,
     human_acceptance_required,
     risk_policy,
 )
@@ -178,18 +181,33 @@ def chapter_prompt(chapter: ChapterRun, leaf: dict[str, Any], reports: dict[str,
         "ch08": f'Chapter 7 report: "{reports.get("ch07", "")}". Traceability matrix: "{matrix}". '
         "Prepare the human E2E plan and stop at ready-for-human-acceptance. Never simulate the human.",
     }[chapter.key]
+    if chapter.key == "ch05":
+        extra += f' Use this exact traceability matrix for the current leaf: "{matrix}".'
     if chapter.key == "ch06":
+        if evidence_contract(leaf["workflow_profile"], leaf.get("change_factors", [])).security_review:
+            extra += f' Write the security receipt to "{EVIDENCE_DIRECTORY}/ISSUE-{leaf["issue"]}-security.json".'
         extra += (
             f' Write the machine-readable evidence receipt to "{leaf["verification_receipt"]}". '
             f"Use policy {leaf['policy_version']}, approved profile {leaf['workflow_profile']}, "
             f"approved factors {leaf.get('change_factors', [])}, and the exact review-anchor tree."
         )
     elif chapter.key == "ch07":
+        roots = sorted(component_docs(leaf.get("ownership", [])))
+        extra += (
+            f" Additional component documentation roots (.md files only): {roots}. "
+            "Do not edit root mkdocs.yml or CHANGELOG.md."
+        )
         extra += (
             f' Write the documentation receipt to "{leaf["documentation_receipt"]}". '
             f"Use policy {leaf['policy_version']}, approved profile {leaf['workflow_profile']}, "
             f"approved factors {leaf.get('change_factors', [])}, implementation anchor "
             f"{leaf['implementation_anchor']}, and implementation files {leaf['implementation_files']}."
+        )
+    if chapter.key in {"ch05", "ch06"} and leaf.get("red_base"):
+        extra += (
+            f" For Red evidence only, use --base {leaf['red_base']} --leaf ISSUE-{leaf['issue']}. "
+            "This is the Chapter 5 starting commit, including any earlier candidate. "
+            "Keep the review anchor separate. Stop if no new failing test can be recorded or verified."
         )
     previous = {"ch06": "ch05", "ch07": "ch06", "ch08": "ch07"}.get(chapter.key)
     args = package if previous is None else f'{package} "{reports.get(previous, "")}" "{matrix}"'
@@ -339,6 +357,8 @@ def record_observations(runner: Runner, leaf: dict[str, Any], key: str) -> int:
         for item in learn.extract_stream(log.read_text(encoding="utf-8"))
     ]
     target = runner.root / learn.LEARNING / "observations" / f"ISSUE-{leaf['issue']}.jsonl"
+    if found and any(path.is_symlink() for path in (target, *target.parents[:3])):
+        raise ValueError("unsafe learning observation path")
     return learn.record(target, found)
 
 
@@ -367,13 +387,17 @@ def file_follow_ups(runner: Runner, leaf: dict[str, Any], repo: str) -> list[str
     return filed.created
 
 
+def plan_ownership(flow: ModuleType, body: str, ident: str) -> list[str]:
+    rows = [row for row in flow.table_rows(body, "Parallel ownership") if len(row) > 1 and row[0] == ident]
+    return [item.strip().strip("`") for item in rows[0][1].split(",")] if len(rows) == 1 else []
+
+
 def bind_scope(flow: ModuleType, root: Path, leaf: dict[str, Any]) -> None:
     """Resolve grants from the trusted plan before switching to the candidate checkout."""
     path = root / leaf["plan"]
     body = path.read_text(encoding="utf-8")
     ident = leaf["local_id"]
-    rows = [row for row in flow.table_rows(body, "Parallel ownership") if len(row) > 1 and row[0] == ident]
-    leaf["ownership"] = [item.strip().strip("`") for item in rows[0][1].split(",")] if len(rows) == 1 else []
+    leaf["ownership"] = plan_ownership(flow, body, ident)
     sections = re.findall(rf"^### {re.escape(ident)}:[^\n]*\n(.*?)(?=^#|\Z)", body, re.M | re.S)
     fields = re.findall(r"^- \*\*Change factors:\*\*[ \t]*(.+)$", sections[0], re.M) if len(sections) == 1 else []
     declared = len(fields) == 1 and "infrastructure" in [s.strip().strip("`") for s in fields[0].split(",")]
@@ -417,6 +441,10 @@ def check_session(runner: Runner, leaf: dict[str, Any], key: str, reference: str
         leaf.get("declared_infrastructure", False),
         leaf.get("approved_infrastructure", False),
         f"{EVIDENCE_DIRECTORY}/ISSUE-{leaf['issue']}-{key}.json",
+        local_id=leaf.get("local_id", ""),
+        issue=leaf["issue"],
+        security_review=key == "ch06"
+        and evidence_contract(leaf["workflow_profile"], leaf.get("change_factors", [])).security_review,
         protected_files=PROTECTED_FILES,
         protected_roots=PROTECTED_ROOTS,
         project_only="pyproject.toml" in paths and project_metadata_only(runner.root, reference),
@@ -453,6 +481,7 @@ def check_session(runner: Runner, leaf: dict[str, Any], key: str, reference: str
 
 def update_policy(runner: Runner, leaf: dict[str, Any], base: str) -> None:
     paths = runner.run(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"]).split("\0")
+    paths = learn.candidate_paths(runner.root, paths, [leaf["issue"]], base)
     leaf["workflow_profile"], leaf["change_factors"] = effective_policy(
         leaf["workflow_profile"], leaf.get("change_factors", []), paths
     )
@@ -589,16 +618,20 @@ def deliver_chapters(
         if key == "ch07" and not runner.dry_run:
             leaf["implementation_anchor"] = anchored_tree_id(runner.root, phase_start_head, include_working_tree=False)
             changed = runner.run(["git", "diff", "--name-only", base, phase_start_head])
-            leaf["implementation_files"] = sorted(filter(None, changed.splitlines()))
+            leaf["implementation_files"] = sorted(
+                learn.candidate_paths(runner.root, changed.splitlines(), [leaf["issue"]], base, phase_start_head)
+            )
         elif key == "ch07":
             leaf["implementation_anchor"] = "dry-run"
             leaf["implementation_files"] = []
+        diagnostic = ""
         escalations: tuple[str, ...] = ()
         if resumed:
             verdict = chapter.success
             reports[key] = saved_report
         elif single:
             result = inspect_chapter(runner.root, args.artifact, phase_start_head, leaf["issue"], key)
+            diagnostic = result.diagnostic
             if result.patch:
                 patch = runner.log_dir / "approved-input.patch"
                 patch.write_bytes(result.patch)
@@ -635,7 +668,6 @@ def deliver_chapters(
                     runner.manifest.append(
                         "effective-policy", {"profile": leaf["workflow_profile"], "factors": factors}
                     )
-                record_observations(runner, leaf, key)
         if scope_error:
             verdict = scope_error
         elif resumed or runner.dry_run:
@@ -687,6 +719,8 @@ def deliver_chapters(
             if violation is not None:
                 verdict = violation.verdict()
                 escalations = ()
+        if not (resumed or runner.dry_run) and (verdict == chapter.success or escalations):
+            record_observations(runner, leaf, key)
         verdict = redact.text(verdict)
         if runner.metrics and runner.metrics[-1].get("chapter") == key:
             runner.metrics[-1]["verdict"] = verdict
@@ -698,14 +732,24 @@ def deliver_chapters(
             runner.run(["git", "push", "-u", "origin", leaf["branch"]], mutation=True)
         if verdict != chapter.success:
             runner.manifest.block_chapter(key, verdict)
-            outcome = f"{key}: {verdict}"
+            outcome = f"{key}: {verdict}" + (f" ({diagnostic})" if diagnostic else "")
             kind = verdict.removeprefix("session-") if verdict.startswith("session-") else "blocked"
             runner.stop(leaf, config, outcome, "escalated" if escalations else kind, escalations, current=current)
             return outcome
         runner.commit(f"{title} ({key} evidence, #{leaf['issue']})")
         if key == "ch05":
             if single:
-                runner.run(["git", "push", "-u", "origin", leaf["branch"]], mutation=True, mutation_key="push:ch05")
+                candidate = runner.run(["git", "rev-parse", "HEAD"]).strip()
+                if candidate == phase_start_head:
+                    runner.run(["git", "commit", "--allow-empty", "-m", "Bind retried Red evidence"])
+                    candidate = runner.run(["git", "rev-parse", "HEAD"]).strip()
+                red_commit = rebuild_red(runner.root, phase_start_head, result)
+                remote = f"refs/elims/red/ISSUE-{leaf['issue']}-{candidate}"
+                runner.run(
+                    ["git", "push", "--atomic", "-u", "origin", leaf["branch"], f"{red_commit}:{remote}"],
+                    mutation=True,
+                    mutation_key="push:ch05",
+                )
             move(TRANSITIONS["ch05"][0])
         elif key == "ch06":
             runner.run(
@@ -906,8 +950,24 @@ def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work
         reports[previous] = report
     if key == "ch07":
         leaf["implementation_anchor"] = anchored_tree_id(runner.root, head, include_working_tree=False)
-        leaf["implementation_files"] = sorted(runner.run(["git", "diff", "--name-only", base, head]).splitlines())
+        leaf["implementation_files"] = sorted(
+            learn.candidate_paths(
+                runner.root,
+                runner.run(["git", "diff", "--name-only", base, head]).splitlines(),
+                [leaf["issue"]],
+                base,
+                head,
+            )
+        )
     args.plugin_dir = root / ".claude" / "skills" / "sw-factory"
+    if key == "ch05":
+        leaf["red_base"] = head
+    elif key == "ch06":
+        ref = f"refs/elims/red/ISSUE-{leaf['issue']}"
+        runner.run(["git", "fetch", "--no-tags", "origin", f"{ref}-{head}:{ref}"])
+        leaf["red_base"] = runner.run(["git", "rev-parse", head + "^"]).strip()
+        if runner.run(["git", "rev-list", "--parents", "-1", ref]).split()[1:] != [leaf["red_base"]]:
+            raise ValueError("Red evidence parent mismatch")
     chapter = CHAPTERS[key]
     verdict = runner.claude(chapter, chapter_prompt(chapter, leaf, reports, base), args)
     redact.receipts(directory, stem, leaf["local_id"])
@@ -920,6 +980,7 @@ def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work
         verdict,
         runner.handoff_stream(key),
         (runner.log_dir / f"{key}-report.md").read_text(encoding="utf-8"),
+        outcome=runner.last_session,
     )
     return release_handoff()
 
@@ -963,9 +1024,16 @@ def publish_one(
                 raise ValueError("invalid published head")
             with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
                 output.write(f"head={head}\nnext={next_key}\n")
-        stage = "follow-up or metrics publication failed"
-        urls = file_follow_ups(runner, leaf, repo)
-        report_metrics(runner, leaf, repo, outcome, round(time.monotonic() - started), len(urls))
+        # The published outcome and next head are final. Do not replay remote writes for telemetry.
+        urls = []
+        try:
+            urls = file_follow_ups(runner, leaf, repo)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            print("::warning::Follow-up publication failed after delivery")
+        try:
+            report_metrics(runner, leaf, repo, outcome, round(time.monotonic() - started), len(urls))
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            print("::warning::Metrics publication failed after delivery")
         return 0
     except (Exception, KeyboardInterrupt) as error:
         if runner.stop_attempted:
@@ -1036,6 +1104,9 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     return 1
                 return publish_one(args, publisher, leaf, config)
+            if args.chapter == "ch07":
+                body = (root / leaf["plan"]).read_text(encoding="utf-8")
+                leaf["ownership"] = plan_ownership(flow, body, leaf["local_id"])
             return session_one(args, root, leaf, work)
 
     from runner_session import Runner

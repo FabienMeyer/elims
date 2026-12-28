@@ -64,7 +64,7 @@ criterion mappings, review findings and resolutions, commands and examples
 tested, limitations, residual risks, receipt path, inferred deliverables, and
 assessment action.
 
-The next eligible command is `/human-acceptance-orchestrator`.
+The next eligible command is [human-only] `/human-acceptance-orchestrator`.
 
 Do not change product behavior, mark the pull request ready, merge, deploy,
 close issues, or claim human acceptance.

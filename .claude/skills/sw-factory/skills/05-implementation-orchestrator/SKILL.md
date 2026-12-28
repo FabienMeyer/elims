@@ -190,7 +190,7 @@ Green evidence, refactor evidence, review findings and resolutions, skipped
 checks, environmental limitations, and residual risks.
 
 The next eligible command is
-`/verification-and-validation-orchestrator` with the approved artifacts,
+[human-only] `/verification-and-validation-orchestrator` with the approved artifacts,
 Chapter 5 report, and traceability matrix.
 
 Do not open or ready a pull request, mutate Project status (except the

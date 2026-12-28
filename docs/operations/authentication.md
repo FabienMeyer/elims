@@ -95,6 +95,12 @@ Project. Missing configuration or denied access stops the job. Delivery
 checkpoints bind the verified login and mode to the run. Start a fresh run
 after changing identity.
 
+Delivery, planning and feature also run the identity and Project query in
+the trusted authorization job before scheduling a model session. Its App
+token requests only repository contents read access. The dedicated bot
+alternative retains its configured scopes. Neither token is passed to the
+session. Publication repeats the check with its own credential.
+
 1. Set `ELIMS_AUTOMATION_LOGIN` to the exact service login. Exclude the repository
    owner, Project owner and gate owners from automation.
 2. Prefer `ELIMS_AUTOMATION_MODE=app`. Set variable `ELIMS_APP_ID` and secret
@@ -122,3 +128,16 @@ the replacement. For rollback, keep Actions disabled, revert the identity
 change and review the restored credential paths before any restart. A code
 revert never authorizes restoring a retired PAT. See the
 [rollback drill](afk-implementation.md#factory-rollback-drill).
+
+### Supply acceptance evidence for automated merge
+
+When the base policy and full diff require acceptance, a listed human gate
+owner must post a PR comment beginning with `<!-- elims-acceptance -->`
+followed by the complete human acceptance receipt as raw JSON without code
+fences. Use the leaf issue for direct delivery and the tracking issue for a
+feature. Include the full current head SHA in `candidate_commit`. Keep secrets
+out of evidence links. Posting the receipt outside Git preserves the tested SHA.
+
+The latest marked owner comment supersedes earlier receipts. A separate
+authenticated approval on the same PR and commit is mandatory for automated
+merge even in warning mode. Repeat both steps after any head change.

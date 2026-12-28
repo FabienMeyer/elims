@@ -121,7 +121,10 @@ def test_duplicate_name(tmp_path: Path) -> None:
 def test_no_call_for_paths_or_negative_instructions(tmp_path: Path) -> None:
     root = tmp_path / "skills"
     define(root / "child/SKILL.md", HEADER.replace("sample", "child").replace("false", "true"))
-    define(root / "01-sample/SKILL.md", body="Do not invoke `/child`. Run /usr/bin/tool. See `/child`.")
+    define(
+        root / "01-sample/SKILL.md",
+        body="Do not invoke [human-only] `/child`. Run /usr/bin/tool. See [human-only] `/child`.",
+    )
     assert load().audit(root) == []
 
 
@@ -228,3 +231,17 @@ def test_matching_non_status_commands_still_collide(tmp_path: Path) -> None:
     for name in ("status", "factory-status"):
         define(tmp_path / f"commands/{name}.md", "description: Unrelated")
     assert any("built-in command collision /status" in line for line in load().audit(root))
+
+
+def test_disabled_mentions_in_prompts_and_handoffs(tmp_path: Path) -> None:
+    root = tmp_path / "skills"
+    define(root / "child/SKILL.md", HEADER.replace("sample", "child").replace("false", "true"))
+    define(root / "01-sample/SKILL.md", body="Hand off to /child. [human-only] /child and /child.")
+    scripts = root / "shared/scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "afk_example.py").write_text(
+        'ENTRY = ChapterRun("start", "/child")\ndef prompt(name):\n    return f"{name} delegates to /child"\n'
+    )
+    findings = load().audit(root)
+    assert sum("invocation prohibited" in item for item in findings) == 3
+    assert any("afk_example.py" in item for item in findings)

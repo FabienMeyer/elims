@@ -94,13 +94,28 @@ class SessionOutcome:
     init_failed: bool = False
     retryable: bool = False
     retries: int = 0
+    denials: int = 0
+    mode: str = "unknown"
+
+    def diagnostic(self) -> str:
+        if self.denials:
+            return "permission-denied"
+        if self.init_failed:
+            return "init-failed"
+        if self.subtype == "missing":
+            return "missing-result"
+        if self.returncode:
+            return "process-error"
+        if self.is_error:
+            return "client-error"
+        return "missing-verdict"
 
     def classify(self, verdict_found: bool) -> str:
         if self.interruption:
             return self.interruption
         if self.returncode in {-signal.SIGINT, -signal.SIGTERM, 130, 143}:
             return "cancelled"
-        if self.init_failed:
+        if self.init_failed or self.denials:
             return "error"
         if self.subtype == "error_max_turns":
             return "max-turns"
@@ -135,11 +150,14 @@ def session_outcome(
     *,
     required_servers: set[str] | None = None,
     require_init: bool = False,
+    expected_mode: str | None = None,
     interruption: str | None = None,
 ) -> SessionOutcome:
     """Use only typed events and process state. Never classify diagnostic prose."""
     result = None
     initialized = False
+    denials = 0
+    mode = "unknown"
     failed = False
     retries = 0
     network = False
@@ -151,11 +169,27 @@ def session_outcome(
             continue
         if not isinstance(event, dict):
             continue
+        if event.get("type") == "permission_denied" or event.get("subtype") == "permission_denied":
+            denials += 1
         if event.get("type") == "result":
+            if event.get("permission_denials"):
+                denied = event["permission_denials"]
+                denials = max(denials, len(denied) if isinstance(denied, list) else 1)
             failed |= result is not None
             result = event
         elif event.get("type") == "system":
             if event.get("subtype") == "init":
+                mode = event.get("permissionMode")
+                if not isinstance(mode, str) or mode not in {
+                    "auto",
+                    "default",
+                    "acceptEdits",
+                    "plan",
+                    "dontAsk",
+                    "bypassPermissions",
+                }:
+                    mode = "unknown"
+                failed |= initialized or (expected_mode is not None and mode != expected_mode)
                 initialized = True
                 failed |= not valid_init(event, required_servers or set())
             elif event.get("subtype") == "api_retry":
@@ -183,6 +217,8 @@ def session_outcome(
             failed,
             network or exhausted,
             retries,
+            denials,
+            mode,
         )
     failed |= (require_init or bool(required_servers)) and not initialized
     subtype = str(result.get("subtype") or ("missing" if require_init else "success"))
@@ -203,6 +239,8 @@ def session_outcome(
         failed,
         transient,
         retries,
+        denials,
+        mode,
     )
 
 
@@ -256,6 +294,10 @@ class Runner(PublicationRunner):
                 handle.write("artifacts_safe=true\n")
 
     def claude(self, chapter: ChapterRun, prompt: str, args: argparse.Namespace) -> str:
+        if not self.dry_run and any(
+            os.environ.get(key) for key in ("ELIMS_APP_PRIVATE_KEY", "ELIMS_BOT_TOKEN", "ELIMS_AUTOMATION_TOKEN")
+        ):
+            raise ValueError("Automation credential present in session environment")
         binary = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
         policy = json.loads(claude_runtime.POLICY.read_text())
         version = "dry-run" if self.dry_run else "simulated"
@@ -366,9 +408,19 @@ class Runner(PublicationRunner):
             interruption=interruption,
             required_servers=required if not self.execute else set(),
             require_init=self.execute is None,
+            expected_mode=args.permission_mode if self.execute is None else None,
         )
         kind = self.last_session.classify(verdict is not None)
-        record.append("session-ended", {"state": kind, "exit": returncode, "api_retries": self.last_session.retries})
+        record.append(
+            "session-ended",
+            {
+                "state": kind,
+                "exit": returncode,
+                "api_retries": self.last_session.retries,
+                "permission_mode": self.last_session.mode,
+                "permission_denials": self.last_session.denials,
+            },
+        )
         if kind == "verdict" and verdict is not None:
             return verdict
         return f"session-{kind}"
@@ -385,8 +437,9 @@ def export_chapter(
     report: str,
     *,
     contract: ChapterRun | None = None,
+    outcome: SessionOutcome | None = None,
 ) -> None:
-    """Snapshot the final tree only. Never upload the session's intermediate commits or raw log directory."""
+    """Export the final tree and required Red state without session history or raw logs."""
     if artifact.exists() or artifact.is_symlink() or not re.fullmatch("[0-9a-f]{40}", base):
         raise ValueError("invalid delivery destination or base")
     artifact = artifact.absolute()
@@ -397,7 +450,11 @@ def export_chapter(
         if verdict in SESSION_STOPS:
             # Never expose a partial tree, stderr or incomplete model output on a failed session.
             marker = staging / "stop.json"
-            marker.write_text(json.dumps([issue, chapter, base, verdict]), encoding="utf-8")
+            payload = [issue, chapter, base, verdict]
+            if outcome is not None:
+                payload.append(outcome.diagnostic())
+                print(f"Session stopped: {verdict} ({outcome.diagnostic()})")
+            marker.write_text(json.dumps(payload), encoding="utf-8")
             inspect_chapter(root, staging, base, issue, chapter)
             staging.rename(artifact)
             return
@@ -431,7 +488,21 @@ def export_chapter(
         handoff_git(repo, "update-ref", ref, head, extra=env)
         output = staging / "output"
         output.mkdir()
-        handoff_git(repo, "bundle", "create", str(output / PAYLOAD[0]), ref, f"^{base}", extra=env)
+        refs = [ref]
+        if chapter == "ch05" and verdict == "implementation-complete":
+            pinned = f"refs/elims/red/ISSUE-{issue}"
+            parents = handoff_git(root, "rev-list", "--parents", "-1", pinned).decode().split()
+            if parents[1:] != [base]:
+                raise ValueError("Red parent must be the session start commit")
+            red_tree = handoff_git(root, "rev-parse", parents[0] + "^{tree}").decode().strip()
+            red = (
+                handoff_git(repo, "commit-tree", red_tree, "-p", base, "-m", "Red snapshot", extra={**env, **identity})
+                .decode()
+                .strip()
+            )
+            handoff_git(repo, "update-ref", "refs/heads/red", red, extra=env)
+            refs.append("refs/heads/red")
+        handoff_git(repo, "bundle", "create", str(output / PAYLOAD[0]), *refs, f"^{base}", extra=env)
         (output / "session.jsonl").write_bytes(redact_stream(stream).encode())
         (output / "report.md").write_bytes(redact.text(report).encode())
         record = {

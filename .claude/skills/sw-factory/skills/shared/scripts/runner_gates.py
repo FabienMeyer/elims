@@ -70,6 +70,20 @@ def verification_verdict(verdict: str, action: str) -> str:
     return verdict
 
 
+def component_docs(ownership: list[str]) -> set[str]:
+    """Resolve component documentation roots from explicit plan boundaries."""
+    roots = set()
+    for entry in ownership:
+        parts = entry.removesuffix("/**").rstrip("/").split("/")
+        if any(part in {"", ".", ".."} or "*" in part or "\\" in part for part in parts):
+            continue
+        if parts[0] in {"backend", "frontend"}:
+            roots.add(parts[0] + "/docs/")
+        elif parts[0] == "packages" and len(parts) >= 2:
+            roots.add("/".join(parts[:2]) + "/docs/")
+    return roots
+
+
 def scope_violations(
     profile: str,
     paths: list[str],
@@ -81,7 +95,14 @@ def scope_violations(
     protected_files: frozenset[str],
     protected_roots: tuple[str, ...],
     project_only: bool = False,
+    local_id: str = "",
+    issue: int | None = None,
+    security_review: bool = False,
 ) -> list[str]:
+    component_roots = tuple(component_docs(ownership)) if profile == "documentation" else ()
+    evidence = "docs/product/traceability/"
+    matrix = f"{evidence}{local_id}.md" if re.fullmatch(r"ISSUE-[0-9]+", local_id) else None
+
     def allowed(path: str) -> bool:
         parts = path.split("/")
         if any(p in {"", ".", ".."} for p in parts) or not path.isprintable() or "\\" in path:
@@ -92,8 +113,22 @@ def scope_violations(
             or name in protected_files
             or (name == "pyproject.toml" and not (path == name and project_only))
         )
+        if path.startswith(".claude/learning/observations/"):
+            return False
         if protected and not (declared and approved):
             return False
+        if profile in {"implementer", "verification"} and path.startswith(evidence):
+            if path == matrix:
+                return True
+            if profile == "implementer":
+                return False
+            if (
+                security_review
+                and type(issue) is int
+                and issue > 0
+                and path == f"{evidence}ISSUE-{issue}-security.json"
+            ):
+                return True
         if profile == "implementer":
             if "tests" in parts[:-1] or (name.startswith("test_") and name.endswith(".py")):
                 return True
@@ -104,6 +139,8 @@ def scope_violations(
         if profile == "analyst":
             return path.startswith(("docs/product/", "docs/specifications/", "docs/decisions/"))
         if profile == "documentation":
+            if re.match(r"^(?:backend|frontend|packages/[^/]+)/docs/", path):
+                return path.startswith(component_roots) and name.endswith(".md")
             return path.startswith("docs/") or name == "README.md"
         if profile == "electronics" and path.startswith("hardware/"):
             return True

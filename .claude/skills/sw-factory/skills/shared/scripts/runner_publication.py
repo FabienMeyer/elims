@@ -7,9 +7,11 @@ import hashlib
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -255,6 +257,9 @@ class ChapterOutput:
     stream: str
     report: str
     patch: bytes
+    diagnostic: str = ""
+    red_patch: bytes = b""
+    red_tree: str = ""
 
 
 def handoff_git(root: Path, *args: str, extra: dict[str, str] | None = None) -> bytes:
@@ -287,12 +292,65 @@ def quarantine(root: Path, directory: Path) -> dict[str, str]:
     return {"GIT_ALTERNATE_OBJECT_DIRECTORIES": os.fsdecode(objects.rstrip(b"\n"))}
 
 
-def _safe_text(raw: bytes) -> str:
-    value = raw.decode("utf-8")
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def _scan_bytes(raw: bytes, location: str) -> str:
+    value = raw.decode("utf-8", errors="surrogateescape")
     secrets = redact.known_values()
-    if "\0" in value or redact.text(value, secrets) != value or redact._mask_escaped_json(value, secrets) != value:
-        raise ValueError("unsafe delivery content")
+    if redact.text(value, secrets) != value or redact._mask_escaped_json(value, secrets) != value:
+        raise ValueError("unsafe delivery content" + location)
     return value
+
+
+def _safe_text(raw: bytes, *, checked_path: str = "") -> str:
+    location = f" in {checked_path[:240]}" if checked_path else ""
+    value = _scan_bytes(raw, location)
+    if "\0" in value or re.search(r"[\udc80-\udcff]", value):
+        raise ValueError("unsupported binary delivery content" + location)
+    return value
+
+
+def _scan_png(raw: bytes, path: str, budget: int) -> int:
+    """Accept only a bounded metadata-free PNG with unfiltered 8-bit rows."""
+    location = f" in {path[:240]}"
+    _scan_bytes(raw, location)
+    invalid = "unsupported binary delivery content" + location
+    if not raw.startswith(PNG_SIGNATURE):
+        raise ValueError(invalid)
+    offset = len(PNG_SIGNATURE)
+    chunks = []
+    for kind in (b"IHDR", b"IDAT", b"IEND"):
+        length = int.from_bytes(raw[offset : offset + 4], "big")
+        end = offset + 8 + length
+        if end + 4 > len(raw) or raw[offset + 4 : offset + 8] != kind:
+            raise ValueError(invalid)
+        if zlib.crc32(raw[offset + 4 : end]) != int.from_bytes(raw[end : end + 4], "big"):
+            raise ValueError(invalid)
+        chunks.append(raw[offset + 8 : end])
+        offset = end + 4
+    header, data, trailer = chunks
+    if len(header) != 13 or trailer or offset != len(raw):
+        raise ValueError(invalid)
+    width, height, depth, color, compression, filtering, interlace = struct.unpack(">IIBBBBB", header)
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color)
+    if not width or not height or not channels or depth != 8 or compression or filtering or interlace:
+        raise ValueError(invalid)
+    stride = 1 + width * channels
+    expected = height * stride
+    if expected > budget or height > 16384 or width > 16384:
+        raise ValueError(invalid)
+    inflater = zlib.decompressobj()
+    try:
+        rows = inflater.decompress(data, expected + 1)
+    except zlib.error:
+        raise ValueError(invalid) from None
+    if len(rows) != expected or not inflater.eof or inflater.unused_data or any(rows[::stride]):
+        raise ValueError(invalid)
+    _scan_bytes(rows, location)
+    # Check tokens split across two or more rows by the filter bytes.
+    _scan_bytes(b"".join(rows[i + 1 : i + stride] for i in range(0, expected, stride)), location)
+    return expected
 
 
 def _candidate_patch(repo: Path, env: dict[str, str], base: str, head: str) -> bytes:
@@ -305,6 +363,7 @@ def _candidate_patch(repo: Path, env: dict[str, str], base: str, head: str) -> b
     diff = git("diff-tree", "--no-commit-id", "-r", "--raw", "--no-renames", "-z", base, head)
     records = diff.split(b"\0")[:-1]
     size = 0
+    decoded_budget = MAX_HANDOFF
     for metadata, path in zip(records[::2], records[1::2], strict=True):
         name = _safe_text(path)
         parts = name.casefold().split("/")
@@ -325,8 +384,49 @@ def _candidate_patch(repo: Path, env: dict[str, str], base: str, head: str) -> b
             size += int(git("cat-file", "-s", oid))
             if size > MAX_HANDOFF:
                 raise ValueError("candidate too large")
-            _safe_text(git("cat-file", "blob", oid))
+            raw = git("cat-file", "blob", oid)
+            if name.endswith(".png") and new == b"100644":
+                decoded_budget -= _scan_png(raw, name, decoded_budget)
+            else:
+                _safe_text(raw, checked_path=name)
     return git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", base, head)
+
+
+def inspect_red(repo: Path, env: dict[str, str], base: str, red: str) -> tuple[bytes, str]:
+    from red_state import is_test_path
+    from review_anchor import EXCLUDED_PATHS
+
+    def git(*args: str) -> bytes:
+        return handoff_git(repo, *args, extra=env)
+
+    patch = _candidate_patch(repo, env, base, red)
+    if git("ls-tree", red, "--", *EXCLUDED_PATHS):
+        raise ValueError("Red snapshot includes excluded evidence")
+    paths = git("diff", "--name-only", "--no-renames", "-z", base, red).decode().split("\0")[:-1]
+    tests = [path for path in paths if not any(path.startswith(prefix + "/") for prefix in EXCLUDED_PATHS)]
+    if not tests or not all(is_test_path(path, []) for path in tests):
+        raise ValueError("Red snapshot must change tests only")
+    return patch, git("rev-parse", red + "^{tree}").decode().strip()
+
+
+def rebuild_red(root: Path, base: str, result: ChapterOutput) -> str:
+    """Rebuild from checked bytes without importing session history or touching the candidate index."""
+    from red_state import TOOL_IDENTITY
+
+    with tempfile.TemporaryDirectory() as directory:
+        patch = Path(directory) / "red.patch"
+        patch.write_bytes(result.red_patch)
+        env = {"GIT_INDEX_FILE": str(Path(directory) / "index")}
+        handoff_git(root, "read-tree", base, extra=env)
+        handoff_git(root, "apply", "--cached", "--whitespace=nowarn", "--", str(patch), extra=env)
+        tree = handoff_git(root, "write-tree", extra=env).decode().strip()
+        if tree != result.red_tree:
+            raise ValueError("Red reconstruction mismatch")
+        return (
+            handoff_git(root, "commit-tree", tree, "-p", base, "-m", "Verified Red snapshot", extra=TOOL_IDENTITY)
+            .decode()
+            .strip()
+        )
 
 
 def inspect_chapter(
@@ -344,6 +444,16 @@ def inspect_chapter(
         for reason in SESSION_STOPS:
             if raw == json.dumps([issue, chapter, base, reason]):
                 return ChapterOutput(reason, "", "", b"")
+            for code in (
+                "init-failed",
+                "permission-denied",
+                "missing-result",
+                "process-error",
+                "client-error",
+                "missing-verdict",
+            ):
+                if raw == json.dumps([issue, chapter, base, reason, code]):
+                    return ChapterOutput(reason, "", "", b"", code)
         raise ValueError("unrecognized stop marker")
     if files != {*PAYLOAD, "outcome.json"}:
         raise ValueError("unexpected delivery files")
@@ -391,8 +501,15 @@ def inspect_chapter(
         bundle = repo / "candidate.bundle"
         bundle.write_bytes(content["candidate.bundle"])
         refs = handoff_git(repo, "bundle", "list-heads", str(bundle), extra=env)
-        if refs != f"{head} refs/heads/candidate\n".encode():
+        expected_refs = f"{head} refs/heads/candidate\n".encode()
+        red = None
+        if chapter == "ch05" and verdict == CHAPTERS["ch05"].success:
+            red = re.fullmatch(re.escape(expected_refs) + rb"([a-f0-9]{40}) refs/heads/red\n", refs)
+            if not red:
+                raise ValueError("missing or invalid Red snapshot")
+        elif refs != expected_refs:
             raise ValueError("unexpected candidate reference")
         handoff_git(repo, "-c", "transfer.fsckObjects=true", "bundle", "unbundle", str(bundle), extra=env)
         patch = _candidate_patch(repo, env, base, head)
-    return ChapterOutput(verdict, stream, report, patch)
+        red_patch, red_tree = inspect_red(repo, env, base, red[1].decode()) if red else (b"", "")
+    return ChapterOutput(verdict, stream, report, patch, red_patch=red_patch, red_tree=red_tree)

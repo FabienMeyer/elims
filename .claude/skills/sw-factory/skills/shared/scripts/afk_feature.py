@@ -36,6 +36,7 @@ for import_root in (SCRIPTS, SHARED):
     if str(import_root) not in sys.path:
         sys.path.insert(0, str(import_root))
 
+import learn  # noqa: E402
 import redact  # noqa: E402
 from afk_delivery import load_flow  # noqa: E402
 from afk_planning import document_job, job_checkout, job_runner  # noqa: E402
@@ -137,9 +138,12 @@ def finish(args: argparse.Namespace, runner: PublicationRunner, flow: Any, graph
 
     if not args.dry_run:
         paths = runner.run(["git", "diff", "--no-renames", "--name-only", "-z", args.base, "HEAD", "--"]).split("\0")
+        paths = learn.candidate_paths(runner.root, paths, flow.leaf_numbers(graph), args.base)
         profile, factors = effective_policy(profile, factors, paths)
     leaf_policy = [({f"risk:{leaf['risk']}"}, str(leaf["workflow_profile"]), leaf["change_factors"]) for leaf in leaves]
     required = feature_acceptance_required(profile, factors, leaf_policy)
+    if not args.dry_run and role != "session":
+        flow.verify_merged_leaves(branch, flow.leaf_numbers(graph), runner.run(["git", "rev-parse", "HEAD"]).strip())
     tracking_url = f"https://github.com/{repo}/issues/{tracking}"
     if required:
         prompt = acceptance_prompt(graph, leaves, tracking_url, branch)
@@ -175,7 +179,8 @@ def finish(args: argparse.Namespace, runner: PublicationRunner, flow: Any, graph
         lines += [
             "**Human acceptance is required once for the whole feature.** Check out this branch, run the E2E plan "
             "that the acceptance session wrote, record the result with `/acceptance-result-recorder` (the receipt "
-            f"names #{tracking} and this pull request's head commit), then run `/accept <this pull request>`.",
+            f"names #{tracking} and this pull request's head commit), then run `/accept <this pull request>`. "
+            "Before merge, post the receipt and approval as described in docs/operations/authentication.md."
         ]
     else:
         lines += ["No human acceptance is required. The merge workflow merges this feature after CI."]
