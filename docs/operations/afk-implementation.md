@@ -955,3 +955,23 @@ For AC-34, the runtime probe records the digest of the matched tool-use ID
 and only recognized response wording. It masks free-form suffixes. A denied
 rate limit, a mismatched ID, or an ambiguous result is inconclusive. Simulated
 receipts cannot qualify a live client.
+
+### Offline isolation checks and hosted qualification
+
+Before probing the client, the session runner refuses a nonempty
+`ELIMS_APP_PRIVATE_KEY`, `ELIMS_BOT_TOKEN` or `ELIMS_AUTOMATION_TOKEN`.
+The read-only job token and model credential are separate inputs. This guard
+does not grant access or verify the scopes of a token.
+
+The Linux subprocess fixture in `test_delivery_jobs.py` runs the session
+launcher against a temporary stub. A clean case must pass. Four independent
+negative controls insert a synthetic marker in the child environment, a
+temporary Git configuration, a simulated process environment or a workspace
+file. The stub emits a verdict only. It never reads host process environments
+or sends a request to GitHub or a model.
+
+HV-02 remains open. During hosted qualification, verify the actual job boundary
+and the read-only token restrictions in a disposable test repository. Record
+the candidate SHA, run ID, job permissions, observed results and independent
+review. Never attach environment dumps, credentials or raw process data.
+Keep hosted evidence separate from the simulated checks.

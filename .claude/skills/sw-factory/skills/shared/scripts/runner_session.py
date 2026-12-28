@@ -294,6 +294,10 @@ class Runner(PublicationRunner):
                 handle.write("artifacts_safe=true\n")
 
     def claude(self, chapter: ChapterRun, prompt: str, args: argparse.Namespace) -> str:
+        if not self.dry_run and any(
+            os.environ.get(key) for key in ("ELIMS_APP_PRIVATE_KEY", "ELIMS_BOT_TOKEN", "ELIMS_AUTOMATION_TOKEN")
+        ):
+            raise ValueError("Automation credential present in session environment")
         binary = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
         policy = json.loads(claude_runtime.POLICY.read_text())
         version = "dry-run" if self.dry_run else "simulated"
