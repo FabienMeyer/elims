@@ -95,6 +95,12 @@ Project. Missing configuration or denied access stops the job. Delivery
 checkpoints bind the verified login and mode to the run. Start a fresh run
 after changing identity.
 
+Delivery, planning and feature also run the identity and Project query in
+the trusted authorization job before scheduling a model session. Its App
+token requests only repository contents read access. The dedicated bot
+alternative retains its configured scopes. Neither token is passed to the
+session. Publication repeats the check with its own credential.
+
 1. Set `ELIMS_AUTOMATION_LOGIN` to the exact service login. Exclude the repository
    owner, Project owner and gate owners from automation.
 2. Prefer `ELIMS_AUTOMATION_MODE=app`. Set variable `ELIMS_APP_ID` and secret

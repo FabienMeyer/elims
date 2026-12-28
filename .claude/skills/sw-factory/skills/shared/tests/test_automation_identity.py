@@ -17,6 +17,14 @@ def test_permissions_and_order(name):
     flow = yaml.safe_load((WORKFLOWS / f"elims-{name}.yml").read_text())
     assert "secrets.ELIMS_AUTOMATION_TOKEN" not in str(flow)
     for key, job in flow["jobs"].items():
+        if key == "authorize" and name in {"delivery", "planning", "feature"}:
+            checkout, mint, probe = job["steps"][-3:]
+            assert checkout["with"] == {"ref": "${{ github.sha }}", "persist-credentials": False}
+            assert mint["with"]["permission-contents"] == "read"
+            assert "write" not in mint["with"].values()
+            assert "ELIMS_BOT_TOKEN" in probe["env"]["GH_TOKEN"]
+            assert "git config" not in probe["run"]
+            continue
         if not key.startswith(("publish", "merge", "label")):
             assert "ELIMS_APP_PRIVATE_KEY" not in str(job)
             assert "ELIMS_BOT_TOKEN" not in str(job)

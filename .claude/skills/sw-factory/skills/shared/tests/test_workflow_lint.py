@@ -102,6 +102,13 @@ def read(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
 
 
+PREFLIGHT = {
+    "elims-delivery": "77abda0495ab9fa060bd115ef9c566a7e23de53bc3e4aa5294c856daecad1a5f",
+    "elims-planning": "77abda0495ab9fa060bd115ef9c566a7e23de53bc3e4aa5294c856daecad1a5f",
+    "elims-feature": "e50c8a203f9fe8e0af4025b318a1cfd3d64e2924db29a4acd368c7d7d732ed50",
+}
+
+
 def test_inventory() -> None:
     found = set()
     for path in sorted(WORKFLOWS.glob("*.y*ml")):
@@ -111,7 +118,9 @@ def test_inventory() -> None:
             assert "uncontrolled Claude install" not in lint(path.stem, key, job)
             if any(name in str(job) for name in CREDENTIALS):
                 found.add((path.stem, key))
-    assert found == set(TRUSTED.items()) | {("elims-delivery", key) for key in DELIVERY}
+    assert found == {(name, "authorize") for name in PREFLIGHT} | set(TRUSTED.items()) | {
+        ("elims-delivery", key) for key in DELIVERY
+    }
 
 
 @pytest.mark.parametrize(("name", "key"), list(TRUSTED.items()))
@@ -206,3 +215,16 @@ def test_session_client_policy(name):
         assert "CLAUDE_CODE_VERSION" not in str(job)
         job["steps"].append({"run": "npm install -g @anthropic-ai/claude-code@latest"})
         assert "uncontrolled Claude install" in lint(name, "session", job)
+
+
+@pytest.mark.parametrize("name", PREFLIGHT)
+def test_preflight_before_paid_session(name: str) -> None:
+    jobs = read(name)["jobs"]
+    job = jobs["authorize"]
+    assert hashlib.sha256(json.dumps(job, sort_keys=True).encode()).hexdigest() == PREFLIGHT[name]
+    assert "refs/heads/main" in job["if"]
+    assert "automation_identity.py" in job["steps"][-1]["run"]
+    for key, session in jobs.items():
+        if key.startswith("session"):
+            assert "authorize" in session["needs"]
+            assert "always()" not in session.get("if", "")
