@@ -33,7 +33,7 @@ This specification defines the observable behavior for PRD-003. It contains:
 | Domain term | Meaning | Model, API, or UI representation | Boundary example |
 | --- | --- | --- | --- |
 | Session | One headless Claude Code process for one chapter | `claude -p` child of the runner | A forked skill inside it is not a session |
-| Trusted runner | Runner code and policy loaded from the base commit | Read-only copy of `.claude/skills/sw-factory` at the base SHA | The leaf branch copy is untrusted |
+| Trusted runner | Runner code and policy loaded from a trusted revision | Read-only copy of `.claude/skills/sw-factory` selected under PR-2 | Leaf and integration branch copies are untrusted |
 | Protected path | A path that controls gates, policy, hooks, workflows, or checkers | List in `workflow_policy.py` | `pyproject.toml` `[tool.coverage]` is protected; `[project]` is not |
 | Write scope | The paths that one execution profile may change | Profile table below | A reviewer has an empty write scope |
 | Gate record | An approval, acceptance, or limitations acceptance | Frontmatter fields or receipt JSON plus an authenticated GitHub action | A file edit alone is not a gate record |
@@ -227,6 +227,12 @@ test.
   SHA or `main`, and it never runs candidate code. It validates and applies
   the plan or the artifacts that the session job uploaded. It performs every
   push, pull request, label, comment, and Project change.
+- Owner-approved clarification of D-2 and AC-3 (SFV2-022). For
+  `elims-merge` targeting `main`, load runner code and policy at the exact
+  `github.event.pull_request.base.sha`. For a valid integration target,
+  load them from `refs/heads/main`. Pass the integration base SHA only as
+  `--base-sha` to `integration-merge`. Reject any other target before
+  minting an automation token.
 - The automation credential has no `workflow` scope, and the scope stays
   absent. The planned credential is a GitHub App installation token or a bot
   account token. The owner creates the App.
@@ -281,7 +287,7 @@ the outcome state and the blocking reason in plain words.
 | --- | --- | --- | --- | --- |
 | AC-1 | PR-1 | A delivery run | A session reads its environment, git configuration, `/proc/<pid>/environ` of every process of its job, and the job's files | No automation credential is present anywhere in the session job, because the credential exists only in the second job |
 | AC-2 | PR-1 | A session with `GH_TOKEN` | It tries a label, push, or Project write | GitHub refuses it |
-| AC-3 | PR-2 | A leaf branch that changes `flow.py` | `elims-merge` runs | The job runs `flow.py` from the base SHA |
+| AC-3 | PR-2 | A leaf branch that changes `flow.py` | `elims-merge` runs | For a target of `main`, the job runs `flow.py` at the exact event base SHA. For an integration target, it runs `flow.py` from `refs/heads/main` and passes the integration base SHA only as data |
 | AC-4 | PR-3 | Authenticated gates on | A session writes `status: approved` with the owner's name | The runner reports no valid approval |
 | AC-5 | PR-3 | A valid approval | The approved artifact changes | The approval is stale |
 | AC-6 | PR-4 | A Chapter 5 session | It changes `guard_gated_mutations.py` | The chapter stops blocked and names the path |
@@ -343,7 +349,7 @@ weaken the contract.
 | Acceptance criterion | Evidence types | Environment or boundary | Required artifact |
 | --- | --- | --- | --- |
 | AC-1, AC-2 | System, security | GitHub Actions run with a stub session | Workflow log and receipt |
-| AC-3, AC-21 | Operational | GitHub Actions on a test leaf | Workflow log |
+| AC-3, AC-21 | Operational | GitHub Actions on test leaves targeting main and integration | Workflow logs showing checkout revisions and merge arguments |
 | AC-4 to AC-20, AC-23 to AC-25, AC-30 to AC-33, AC-35 | Focused tests | pytest | Test report |
 | AC-27 | Performance | pytest timing and a workflow run | Manifest timing record |
 | AC-28, AC-29 | Rollback | Flag-off test run; revert on a test branch | Test report |
@@ -395,7 +401,7 @@ split, how gates are authenticated, and how the runner is decomposed.
 ```text
 [HUMAN-DECISION] D-2: How is the credential split enforced?
 - Options: a second job with the credential applies the session's output; the same job with a changed environment
-- Choice: a second job. The session job has no credential. The second job runs base-SHA code
+- Choice: a second job. The session job has no credential. The second job runs trusted code (see AC-3 for merge targets)
 - Decided by: Fabien Meyer, 2026-12-16
 - Reason: one job and one user cannot hide a credential from a session (`/proc`)
 - Reversal: medium; workflow and runner change
