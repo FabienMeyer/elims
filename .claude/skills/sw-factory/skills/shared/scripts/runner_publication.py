@@ -243,6 +243,13 @@ class PublicationRunner:
 
 # The artifact may be produced by untrusted code. Its checksums detect corruption,
 # not authorization. Expected identity must come from the trusted job.
+SESSION_CONTROLS = (
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".claude/hooks",
+    ".claude/skills/sw-factory/skills/shared/hooks",
+    ".mcp.json",
+)
 PAYLOAD = ("candidate.bundle", "session.jsonl", "report.md")
 SESSION_STOPS = (
     "session-error",

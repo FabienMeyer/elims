@@ -560,3 +560,32 @@ print(json.dumps(dict(type='result', subtype='success', is_error=False, result='
     verdict = runner.claude(contracts["ch05"], "fixture", args)
     assert verdict == ("implementation-complete" if leak == "none" else "implementation-blocked")
     assert canary not in (tmp_path / "logs/ch05.jsonl").read_text()
+
+
+@pytest.mark.parametrize("delivery", [True, False])
+def test_changed_hook_blocks_candidate_checkout(tmp_path, delivery):
+    import afk_delivery
+    import afk_planning
+
+    hooks = ".claude/skills/sw-factory/skills/shared/hooks"
+
+    class Checkout:
+        log_dir = tmp_path / "logs"
+
+        def run(self, command, **kwargs):
+            if command[1] == "diff":
+                if delivery:
+                    assert hooks in command
+                else:
+                    assert "--no-renames" in command
+                return hooks + "/guard_mcp.py"
+            if command[1] == "for-each-ref":
+                return "feat/1-test"
+            return "base"
+
+    with pytest.raises(ValueError, match="session control"):
+        if delivery:
+            leaf = {"state": "OPEN", "ready": True, "issue": 1}
+            afk_delivery.split_checkout(argparse.Namespace(chapter="ch05"), Checkout(), leaf)
+        else:
+            afk_planning.job_checkout(Checkout(), "integration/1-test", planning=False)

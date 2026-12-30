@@ -82,6 +82,7 @@ from runner_gates import (  # noqa: E402
 )
 from runner_publication import (  # noqa: E402
     GITHUB_PR,
+    SESSION_CONTROLS,
     TRANSITIONS,
     PublicationRunner,
     inspect_chapter,
@@ -889,8 +890,7 @@ def split_checkout(args: argparse.Namespace, runner: PublicationRunner, leaf: di
     if args.chapter != "ch05" and (not branches or head != os.environ.get("EXPECTED_HEAD")):
         raise ValueError("publication head mismatch")
     # A candidate must never replace plugin or project hooks used by the next session.
-    controls = [".claude/settings.json", ".claude/settings.local.json", ".claude/hooks", ".mcp.json"]
-    if runner.run(["git", "diff", "--name-only", base, head, "--", *controls]).strip():
+    if runner.run(["git", "diff", "--name-only", base, head, "--", *SESSION_CONTROLS]).strip():
         raise ValueError("candidate changes session control files")
     candidate = runner.log_dir.parent / "candidate"
     runner.run(["git", "worktree", "add", "-b", leaf["branch"], str(candidate), head])

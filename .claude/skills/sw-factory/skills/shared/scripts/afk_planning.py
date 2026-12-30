@@ -48,7 +48,7 @@ import redact  # noqa: E402
 from afk_delivery import load_flow  # noqa: E402
 from merge_readiness import comment_author, comment_pages  # noqa: E402
 from runner_gates import ChapterRun  # noqa: E402
-from runner_publication import PublicationRunner, inspect_chapter  # noqa: E402
+from runner_publication import SESSION_CONTROLS, PublicationRunner, inspect_chapter  # noqa: E402
 
 PLANNING_LABEL = "elims-planning"
 RUNNER_MARKER = "<!-- elims-planning-runner -->"
@@ -343,13 +343,11 @@ def job_checkout(runner: PublicationRunner, branch: str, *, planning: bool) -> N
                 "origin/main",
             ]
         )
-        paths = runner.run(["git", "diff", "--name-only", "-z", base, "HEAD"]).split("\0")
+        paths = runner.run(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"]).split("\0")
         for path in filter(None, paths):
             if planning and not allowed_document(path, SHAPE):
                 raise ValueError("planning branch requires review before reuse")
-            if path in {".mcp.json", ".claude/settings.json", ".claude/settings.local.json"} or path.startswith(
-                ".claude/hooks/"
-            ):
+            if any(path == item or path.startswith(item + "/") for item in SESSION_CONTROLS):
                 raise ValueError("changed session controls")
 
 
