@@ -144,8 +144,13 @@ session. Publication repeats the check with its own credential.
    those scopes span its accessible resources. Grant repository write and
    Project edit access. There is no automatic credential fallback.
 
-A service label or claim cannot establish human acceptance. Delivery labels
-require a User sender with write access. App events cannot start this path.
+A service label or claim cannot establish human acceptance. For delivery
+and merge labels, a User sender must have write, maintain or admin permission.
+In App mode a Bot sender must exactly match the configured installation login,
+including the `[bot]` suffix. The job must also verify the App identity and
+Project access before proceeding. Dispatches use the same sender checks.
+A dedicated bot account with a User identity still needs write access.
+Confirm actual event types and installation permissions on the hosted runner.
 Check the handoff on a test leaf before relying on unattended delivery.
 Keep the human merge check and verify owner approval on a service-authored
 pull request against the exact revision. Record the run, login, mode and

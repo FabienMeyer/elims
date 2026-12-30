@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[6] / ".github/workflows"
-BASE = "${{ github.event.pull_request.base.sha }}"
+BASE = "${{ github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha || 'refs/heads/main' }}"
 CREDENTIALS = ("ELIMS_AUTOMATION_TOKEN", "ELIMS_APP_PRIVATE_KEY", "ELIMS_BOT_TOKEN")
 TRUSTED = {
     "elims-planning": "publish",
@@ -28,7 +28,7 @@ REVIEWED = {
     "elims-label-waves": "182c033a4357b77c7cc051aabd2b5567b6d68ea1e96950e8db2a3e9084898cd8",
     "elims-learn": "a40d65940ad6eec8959b57ee4f11fe0844d0499aff411d8f09f7bb1f474c3596",
     "elims-main-guard": "2b53f27631c041570a5958227bb4715b83c3b611dafdef65a530ce73c54be9de",
-    "elims-merge": "7df024ade97a6f3763094313adc4705ced5e8d8ed863f8a545a65e09937d9e35",
+    "elims-merge": "0de14d0907c673722293bc3ee3bff3ee4c89dbd87d6ea36999a7623fd8c723df",
     "elims-report": "09f91a5d2276a38c7f2a543996c734de79a908ae8830bdaf284d3d2dfd89b71b",
     "elims-status": "fa532a005b09595f89cb113053d54a53d307d5127551874175afdebb964037a6",
 }
@@ -103,9 +103,9 @@ def read(name: str) -> dict:
 
 
 PREFLIGHT = {
-    "elims-delivery": "77abda0495ab9fa060bd115ef9c566a7e23de53bc3e4aa5294c856daecad1a5f",
-    "elims-planning": "77abda0495ab9fa060bd115ef9c566a7e23de53bc3e4aa5294c856daecad1a5f",
-    "elims-feature": "e50c8a203f9fe8e0af4025b318a1cfd3d64e2924db29a4acd368c7d7d732ed50",
+    "elims-delivery": "ac078b4e28ea3761ae254bd92177179cb4282a6ef4ed0290e8e5be5ad745db90",
+    "elims-planning": "ac078b4e28ea3761ae254bd92177179cb4282a6ef4ed0290e8e5be5ad745db90",
+    "elims-feature": "9f9beea41e3e19843332654d2f136bb4f5425cf8f43ca647f31bcf1366b388e6",
 }
 
 
@@ -164,7 +164,15 @@ def test_reject_unsafe_steps(bad: dict, reason: str) -> None:
     assert reason in lint("elims-merge", "merge", {"steps": [*steps, bad]})
 
 
-@pytest.mark.parametrize("ref", [None, "main", "${{ github.sha }}", "${{ github.event.pull_request.head.sha }}"])
+@pytest.mark.parametrize(
+    "ref",
+    [
+        None,
+        "${{ github.event.pull_request.base.sha }}",
+        "${{ github.sha }}",
+        "${{ github.event.pull_request.head.sha }}",
+    ],
+)
 def test_reject_wrong_merge_ref(ref: str | None) -> None:
     job = read("elims-merge")["jobs"]["merge"]
     job["steps"][0]["with"] = {"ref": ref}
@@ -274,3 +282,53 @@ def test_builds_do_not_restore_session_caches(workflow):
     setup = [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@")]
     assert setup and all(step["with"]["enable-cache"] is False for step in setup)
     assert not any(step.get("uses", "").lower().startswith("actions/cache") for step in steps)
+
+
+@pytest.mark.parametrize("name", ["delivery", "feature", "planning", "merge"])
+def test_trigger_authority_matrix(name):
+    import subprocess
+
+    workflow = read("elims-" + name)
+    jobs = workflow["jobs"]
+    job = jobs["merge" if name == "merge" else "authorize"]
+    digest = (REVIEWED if name == "merge" else PREFLIGHT)["elims-" + name]
+    assert hashlib.sha256(json.dumps(job, sort_keys=True).encode()).hexdigest() == digest
+    if name in {"delivery", "merge"}:
+        condition = jobs["config"]["if"]
+        assert "github.event.sender.type == 'Bot'" in condition
+        assert "github.event.sender.login == vars.ELIMS_AUTOMATION_LOGIN" in condition
+    step = next(step for step in job["steps"] if "SENDER_TYPE" in step.get("env", {}))
+    assert step["env"]["SENDER_TYPE"] == "${{ github.event.sender.type }}"
+    assert any("automation_identity.py" in step.get("run", "") for step in job["steps"])
+    guard, end, _ = step["run"].partition("\nfi\n")
+    assert end
+    script = 'gh() { printf "%s" "$PERMISSION"; }\n' + guard + end
+    for sender, kind, mode, permission, allowed in [
+        ("owner", "User", "app", "admin", True),
+        ("service", "User", "bot", "write", True),
+        ("outsider", "User", "app", "read", False),
+        ("factory[bot]", "Bot", "app", "none", True),
+        ("factory[bot]", "Bot", "bot", "write", False),
+        ("other[bot]", "Bot", "app", "admin", False),
+        ("factory[bot]", "User", "app", "write", False),
+        ("owner", "Bot", "app", "admin", False),
+    ]:
+        env = dict(
+            SENDER=sender,
+            SENDER_TYPE=kind,
+            TRIGGER_MODE=mode,
+            PERMISSION=permission,
+            ELIMS_AUTOMATION_LOGIN="factory[bot]",
+            REPOSITORY="example/repo",
+            PATH="",
+        )
+        result = subprocess.run(["/bin/bash", "-euc", script], env=env, check=False)  # noqa: S603
+        assert (result.returncode == 0) == allowed, (name, sender, kind, mode)
+
+
+def test_merge_uses_integration_sha_only_as_input():
+    steps = read("elims-merge")["jobs"]["merge"]["steps"]
+    assert steps[0]["with"]["ref"] == BASE
+    merge = next(step for step in steps if "integration-merge" in step.get("run", ""))
+    assert merge["env"]["BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
+    assert '--base-sha "$BASE_SHA"' in merge["run"]

@@ -30,6 +30,10 @@ def test_permissions_and_order(name):
             assert "ELIMS_BOT_TOKEN" not in str(job)
             continue
         steps = job["steps"]
+        if name == "merge":
+            assert steps[1]["env"] == {"TARGET": "${{ github.event.pull_request.base.ref }}"}
+            assert "exit 1" in steps[1]["run"]
+            steps = [steps[0], *steps[2:]]
         assert "config" in job["needs"]
         assert steps[0]["with"]["persist-credentials"] is False
         assert steps[1]["uses"] == "actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349"

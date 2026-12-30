@@ -55,7 +55,9 @@ jobs:
   config:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.label.name == 'rdy-to-implement' && github.event.sender.type == 'User')
+      (github.event.label.name == 'rdy-to-implement' && (github.event.sender.type == 'User' ||
+       (github.event.sender.type == 'Bot' && vars.ELIMS_AUTOMATION_MODE == 'app' &&
+        github.event.sender.login == vars.ELIMS_AUTOMATION_LOGIN)))
     uses: ./.github/workflows/elims-config.yml
 
 
@@ -68,13 +70,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          SENDER_TYPE: ${{ github.event.sender.type }}
+          TRIGGER_MODE: ${{ vars.ELIMS_AUTOMATION_MODE }}
           SENDER: ${{ github.event.sender.login || github.actor }}
         run: |
-          permission="$(gh api "repos/$REPOSITORY/collaborators/$SENDER/permission" --jq .permission)"
-          case "$permission" in
-            admin|maintain|write) echo "Maintainer verified." ;;
-            *) exit 1 ;;
-          esac
+          if [[ "$SENDER_TYPE" == "Bot" ]]; then
+            [[ "$TRIGGER_MODE" == "app" && "$SENDER" == *"[bot]" && "$SENDER" == "$ELIMS_AUTOMATION_LOGIN" ]] || exit 1
+          else
+            [[ "$SENDER_TYPE" == "User" && "$SENDER" =~ ^[A-Za-z0-9-]+$ ]] || exit 1
+            permission="$(gh api "repos/$REPOSITORY/collaborators/$SENDER/permission" --jq .permission)"
+            case "$permission" in admin|maintain|write) ;; *) exit 1 ;; esac
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}

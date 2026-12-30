@@ -98,8 +98,12 @@ production, or infrastructure changes.
 
 ### Trusted checkout and cache policy
 
-The merge job reads the pull request base SHA, including when the base is
-an integration branch. It runs the base copy of `flow.py`. The status job
+For a PR targeting `main`, the merge job runs the base revision of `flow.py`.
+For integration targets it checks out `refs/heads/main` and passes the
+integration base SHA to the merge check as data. It rejects other targets
+before minting the App token. This exception to the literal base SHA rule
+in SPEC-003 AC-3 requires owner review. The reusable configuration job
+reads its scripts and settings from `main`. The status job
 runs `status.py` from `main`. Learn, report, label waves and main guard also
 check out `main`. Main guard builds a revert in a separate worktree so the
 project helper continues to execute from the original checkout.
@@ -113,7 +117,10 @@ validates it outside the base checkout and owns remote writes. A failed session
 still schedules its publisher after maintainer authorization. Only the publisher
 may select the next chapter and its starting head.
 
-Automation jobs disable the setup-uv cache. Jobs using setup-node also disable
+Automation, documentation and release jobs disable the setup-uv cache.
+The runner removes `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`, `GITHUB_ENV` and
+`GITHUB_PATH` from child environments. This limits accidental writes and
+does not replace job isolation. Jobs using setup-node also disable
 automatic package-manager caching. Do not add cache save or restore steps.
 Planning and feature use the same pinned checkout, read-only session and
 separate publisher. The workflow inventory allows no mixed credential job.

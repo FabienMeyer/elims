@@ -432,10 +432,7 @@ def test_lockfile_package_is_not_a_token(monkeypatch):
 
 def test_config_and_timeout_boundary():
     config = yaml.safe_load((WORKFLOW.parent / "elims-config.yml").read_text())
-    assert (
-        config["jobs"]["read"]["steps"][0]["with"]["ref"]
-        == "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}"
-    )
+    assert config["jobs"]["read"]["steps"][0]["with"]["ref"] == "refs/heads/main"
     for name in ["delivery", "feature", "planning"]:
         jobs = yaml.safe_load((WORKFLOW.parent / f"elims-{name}.yml").read_text())["jobs"]
         sessions = [job for key, job in jobs.items() if key.startswith("session")]
