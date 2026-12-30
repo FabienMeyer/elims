@@ -1523,6 +1523,7 @@ def git_user(root: Path) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.allow_abbrev = False
     parser.add_argument("--root", type=Path, default=Path.cwd())
     sub = parser.add_subparsers(dest="command", required=True)
     gate_p = sub.add_parser("gate-record", help="show verified approval evidence as JSON")
@@ -1574,6 +1575,9 @@ def main(argv: list[str] | None = None) -> int:
     limits_p.add_argument("--gate-pr", type=int, help="PR carrying the decision for owner approval")
     limits_p.add_argument("--date", default=dt.date.today().isoformat())
     limits_p.add_argument("--apply", action="store_true")
+    # Subparsers do not inherit allow_abbrev.
+    for child in sub.choices.values():
+        child.allow_abbrev = False
     args = parser.parse_args(argv)
     root = args.root.resolve()
 

@@ -42,6 +42,7 @@ def view(repo: str, branch: str) -> dict[str, object] | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Inspect or mutate a pull request. Mutation requires --apply.")
+    parser.allow_abbrev = False
     parser.add_argument("--repo", required=True, help="OWNER/REPOSITORY")
     parser.add_argument("--branch", required=True)
     parser.add_argument("--open-draft", action="store_true")

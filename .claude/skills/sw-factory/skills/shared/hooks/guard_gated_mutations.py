@@ -43,7 +43,19 @@ PUBLISHER_SCRIPTS = frozenset({"github_issue.py", "github_labels.py"})
 
 SHELL_WRAPPERS = frozenset({"bash", "sh", "zsh", "pwsh", "powershell", "cmd"})
 SHELL_COMMAND_FLAGS = frozenset({"-c", "-command", "/c", "-encodedcommand"})
-PREFIX_WORDS = frozenset({"sudo", "command", "exec", "env", "nohup", "time", "&"})
+PREFIX_WORDS = frozenset({"if", "then", "elif", "else", "while", "until", "do", "{", "!", "&"})
+WRAPPER_ARGS = {
+    "sudo": {"-u", "--user"},
+    "command": set(),
+    "exec": {"-a"},
+    "nohup": set(),
+    "time": {"-o"},
+    "timeout": {"-s", "-k", "--signal", "--kill-after"},
+    "nice": {"-n"},
+    "setsid": set(),
+    "xargs": {"-n", "-I"},
+    "stdbuf": {"-o", "-i", "-e"},
+}
 # RTK (optional, see external_tools.py) runs its argument as a command: `rtk git push`, `rtk run gh ...`.
 RTK_RUNNERS = frozenset({"run", "bypass", "proxy", "err", "test", "summary"})
 RTK_OPTIONS_WITH_VALUE = frozenset({"--shell"})
@@ -142,7 +154,24 @@ def strip_prefix(words: list[str]) -> list[str]:
     index = 0
     while index < len(words):
         word = words[index]
-        if program_name(word) == "env":
+        wrapper = program_name(word)
+        if wrapper in WRAPPER_ARGS:
+            index += 1
+            while index < len(words) and words[index].startswith("-"):
+                option = words[index]
+                index += 1
+                if option == "--":
+                    break
+                if option in WRAPPER_ARGS[wrapper]:
+                    index += 1
+                elif wrapper == "stdbuf" and re.fullmatch(r"-[oie]\d+", option):
+                    continue
+                elif option not in {"-p", "-E", "-H", "-v"}:
+                    return words[index - 1 :]
+            if wrapper == "timeout":
+                index += 1
+            continue
+        if wrapper == "env":
             if index + 1 < len(words) and words[index + 1].startswith("-"):
                 break
             index += 1
@@ -221,7 +250,9 @@ def check_gh_api(args: list[str]) -> Decision | None:
         option, _, inline = word.partition("=")
         if option in {"-X", "--method"}:
             method = (inline or (args[index + 1] if index + 1 < len(args) else "")).upper()
-        elif option in GH_API_FIELD_FLAGS:
+        elif option.startswith("-X"):
+            method = option[2:].upper()
+        elif option in GH_API_FIELD_FLAGS or word.startswith(("-f", "-F")):
             has_fields = True
     text = " ".join(args)
     is_graphql = any(word.strip("/") == "graphql" for word in args if not word.startswith("-"))
@@ -248,7 +279,10 @@ def check_gh(args: list[str]) -> Decision | None:
         return check_gh_api(args[1:])
     if len(args) < 2:
         return None
-    group, action = args[0], args[1]
+    actions = skip_options(args[1:], GH_OPTIONS_WITH_VALUE)
+    if not actions:
+        return None
+    group, action = args[0], actions[0]
     if (group, action) in GH_DENY:
         return "deny", GH_DENY[(group, action)]
     if group in {"issue", "pr"} and action == "edit" and mentions_ready_label(args):
@@ -286,7 +320,8 @@ def publication_granted(name: str, words: list[str], flag: str) -> bool:
 
 
 def check_script(words: list[str]) -> Decision | None:
-    flag = next((word.split("=")[0] for word in words if word.split("=")[0] in GATED_FLAGS), None)
+    options = (word.partition("=")[0] for word in words if word.startswith("--") and len(word) > 2)
+    flag = next((opt for opt in options if any(full.startswith(opt) for full in GATED_FLAGS)), None)
     if flag is None:
         return None
     scripts = [word for word in words if word.lower().endswith(".py")]
@@ -299,17 +334,30 @@ def check_script(words: list[str]) -> Decision | None:
 
 
 def check_segment(words: list[str], depth: int) -> Decision | None:
+    original = words
     words = strip_prefix(words)
     if not words:
         return None
     program = program_name(words[0])
     args = words[1:]
+    if program.startswith(("-", "$")) or program in {"busybox", "uvx"}:
+        return "ask", "This command wrapper requires human review."
     if program in {"eval", "source", ".", "env"}:
         return "deny", "Dynamic shell evaluation and env options are unavailable."
-    if program == "uv" and args[:1] == ["run"] and len(args) > 1 and depth < MAX_NESTING:
+    if program == "uv" and args[:1] == ["run"] and len(args) > 1:
+        if depth >= MAX_NESTING:
+            return "deny", "Too many nested commands."
         nested = args[1:]
-        while nested and nested[0] in {"--locked", "--frozen", "--no-sync", "--no-project", "--offline", "--"}:
-            nested = nested[1:]
+        while nested and nested[0].startswith("-"):
+            option = nested[0]
+            if option in {"--with", "--python"}:
+                nested = nested[2:]
+            elif option in {"--locked", "--frozen", "--no-sync", "--no-project", "--offline", "--quiet", "--"}:
+                nested = nested[1:]
+            else:
+                break
+        if nested and nested[0].startswith("-"):
+            return "ask", "Unrecognized uv run options require human review."
         return check_segment(nested, depth + 1)
     if program == "git":
         for index, arg in enumerate(args):
@@ -322,6 +370,8 @@ def check_segment(words: list[str], depth: int) -> Decision | None:
         r"(?:python|pypy)[0-9.]*", program
     )
     if interpreter:
+        if program in {"node", "perl", "ruby"} and any(a.startswith(("-e", "-E", "--eval", "-p")) for a in args):
+            return "deny", "Inline interpreter commands are unavailable."
         for arg in args:
             if arg in {"--", "-m"} or not arg.startswith("-"):
                 break
@@ -337,7 +387,10 @@ def check_segment(words: list[str], depth: int) -> Decision | None:
         return check_git(args)
     if program == "gh":
         return check_gh(args)
-    return check_script(words)
+    decision = check_script(words)
+    if decision and decision[0] == "allow" and original != words:
+        return "ask", "Publication grants require an unwrapped command."
+    return decision
 
 
 def check_rtk(args: list[str], depth: int) -> Decision | None:

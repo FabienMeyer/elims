@@ -27,6 +27,7 @@ def checked(*args: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Inspect or apply an authorized Chapter 8 GitHub transition.")
+    parser.allow_abbrev = False
     parser.add_argument("--repo", required=True, help="OWNER/REPOSITORY")
     parser.add_argument("--pr", required=True, type=int)
     parser.add_argument("--project-owner")

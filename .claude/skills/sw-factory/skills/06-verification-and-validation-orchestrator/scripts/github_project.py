@@ -51,6 +51,7 @@ def legal_transition(current: str | None, target: str) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Read or transition Project Status. Mutation requires --apply.")
+    parser.allow_abbrev = False
     parser.add_argument("--owner", required=True)
     parser.add_argument("--project", required=True, type=int)
     parser.add_argument("--url", required=True, help="Issue or pull-request URL")

@@ -610,3 +610,15 @@ def test_learning_files_are_data_only_for_their_leaf(tmp_path, monkeypatch):
     target.write_bytes(b'{"unexpected":true}\n')
     git("commit", "-am", "invalid")
     assert afk.learn.candidate_paths(tmp_path, paths, [12], "HEAD~2") == paths
+
+
+@pytest.mark.parametrize("flag", ["--a", "--ap", "--app", "--appl"])
+def test_accept_rejects_abbreviated_apply(flag, capsys, monkeypatch):
+    def stop_dispatch(*args, **kwargs):
+        pytest.fail("abbreviated flag reached dispatch")
+
+    monkeypatch.setattr(flow, "accept", stop_dispatch)
+    with pytest.raises(SystemExit) as error:
+        flow.main(["accept", "--pr", "42", flag])
+    assert error.value.code == 2
+    assert f"unrecognized arguments: {flag}" in capsys.readouterr().err

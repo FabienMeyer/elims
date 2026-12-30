@@ -696,6 +696,7 @@ def wait_for_ci(runner: PublicationRunner, repo: str, sha: str, attempts: int, i
 @redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
     parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.allow_abbrev = False
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--prd", help="plan only this PRD identifier")
     parser.add_argument(

@@ -425,6 +425,7 @@ def run_gh(command: list[str]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.allow_abbrev = False
     parser.add_argument("--repo", required=True, help="OWNER/REPOSITORY")
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--days", type=int, default=7)

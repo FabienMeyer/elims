@@ -1051,6 +1051,7 @@ def publish_one(
 @redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
     parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.allow_abbrev = False
     parser.add_argument("--issue", type=int, required=True)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--base", default="origin/main")

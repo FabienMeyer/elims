@@ -278,6 +278,8 @@ LABEL_SCRIPT = ".claude/skills/sw-factory/skills/04-delivery-planning-issue-publ
         (f"uv run python {LABEL_SCRIPT} --repo owner/repo --name rdy-to-implement --apply", "allow"),
         (f"uv run python {ISSUE_SCRIPT} --repo other/repo --stable-id ISSUE-201 --apply", "ask"),
         (f"uv run python {ISSUE_SCRIPT} --repo owner/repo --label rdy-to-implement --apply", "ask"),
+        (f"timeout 60 python {ISSUE_SCRIPT} --repo owner/repo --apply", "ask"),
+        (f"python {ISSUE_SCRIPT} --repo owner/repo --appl", "ask"),
         (f"cd x && uv run python {ISSUE_SCRIPT} --repo owner/repo --apply", "ask"),
         (f"bash -c 'python {ISSUE_SCRIPT} --repo owner/repo --apply'", "deny"),
         (
