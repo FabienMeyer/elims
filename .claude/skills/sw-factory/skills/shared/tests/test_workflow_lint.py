@@ -266,3 +266,11 @@ def test_sparse_config_entrypoint(tmp_path):
         shutil.copyfile(WORKFLOWS.parents[1] / name, target)
     script = next(name for name in files if name.endswith("/flow.py"))
     subprocess.run([sys.executable, "-I", "-S", script, "config"], cwd=tmp_path, check=True)  # noqa: S603
+
+
+@pytest.mark.parametrize("workflow", ["docs", "release"])
+def test_builds_do_not_restore_session_caches(workflow):
+    steps = [step for job in read(workflow)["jobs"].values() for step in job.get("steps", [])]
+    setup = [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@")]
+    assert setup and all(step["with"]["enable-cache"] is False for step in setup)
+    assert not any(step.get("uses", "").lower().startswith("actions/cache") for step in steps)

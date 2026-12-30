@@ -108,8 +108,12 @@ class PublicationRunner:
         if self.execute:
             result = self.execute(command, self.root)
         else:
-            # Only the runner writes step summaries and the upload approval.
-            env = {k: v for k, v in os.environ.items() if k not in {"GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"}}
+            # Keep workflow command files out of child processes.
+            env = {
+                k: v
+                for k, v in os.environ.items()
+                if k not in {"GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_ENV", "GITHUB_PATH"}
+            }
             result = subprocess.run(  # noqa: S603 - runner supplies argv directly
                 command, cwd=self.root, env=env, timeout=timeout, capture_output=True, text=True, check=False
             )

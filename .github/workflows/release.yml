@@ -46,7 +46,7 @@ jobs:
           ref: ${{ needs.release.outputs.sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        with: { version: "0.13.7" }
+        with: { version: "0.13.7", enable-cache: false }
       - name: Build public Python distributions
         run: |
           for package in elims-cli elims-com elims-database elims-instruments elims-utils; do

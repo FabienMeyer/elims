@@ -520,6 +520,8 @@ def test_session_child_with_synthetic_job_surfaces(tmp_path, monkeypatch, leak):
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-model")
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+    monkeypatch.setenv("GITHUB_ENV", str(tmp_path / "env"))
+    monkeypatch.setenv("GITHUB_PATH", str(tmp_path / "path"))
     canary = "synthetic-publisher"
     if leak == "env":
         monkeypatch.setenv("FIXTURE_VALUE", canary)
@@ -537,7 +539,7 @@ import json, os, subprocess
 from pathlib import Path
 assert os.environ['GH_TOKEN'] == 'synthetic-reader'
 assert os.environ['CLAUDE_CODE_OAUTH_TOKEN'] == 'synthetic-model'
-assert not {'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'}.intersection(os.environ)
+assert not {'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'GITHUB_ENV', 'GITHUB_PATH'}.intersection(os.environ)
 samples = [
     *[value.encode() for value in os.environ.values()],
     subprocess.check_output(['git', 'config', '--file', 'fixture.gitconfig', '--list']),
