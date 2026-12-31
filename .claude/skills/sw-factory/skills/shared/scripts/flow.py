@@ -88,6 +88,8 @@ from workflow_policy import (  # noqa: E402
     LEAF_MODE,
     MERGE_LABEL,
     POLICY_VERSION,
+    PROTECTED_FILES,
+    PROTECTED_ROOTS,
     READY_LABEL,
     TYPE_TO_BRANCH,
     delivery_mode,
@@ -360,7 +362,8 @@ def plan_approval(
             fields["approval_basis"] = "human plan approval after independent review"
         if gate_pr is not None:
             fields["gate_pr"] = str(gate_pr)
-        if strict_gates() and not (gate_pr or artifact.meta.get("gate_pr")):
+        needs_gate = strict_gates() or (artifact.kind == "issue-plan" and plan_needs_owner(artifact))
+        if needs_gate and not (gate_pr or artifact.meta.get("gate_pr")):
             raise FlowError("pass --gate-pr with the approval pull request number")
         destination = approved_destination(artifact.path, artifact.kind) if move else artifact.path
         changes.append(Change(artifact, fields, destination))
@@ -376,6 +379,26 @@ def human_approver(artifact: Artifact) -> str | None:
     return humans[0] if humans else None
 
 
+def protected_leaves(body: str) -> set[str]:
+    """Find explicit protected ownership before any delivery session starts."""
+    # The sparse config checkout omits runner modules.
+    from runner_gates import protected_path
+
+    return {
+        row[0]
+        for row in table_rows(body, "Parallel ownership")
+        if len(row) > 1
+        for entry in row[1].split(",")
+        if protected_path(
+            entry.strip().strip("`").removesuffix("/**"), PROTECTED_FILES, PROTECTED_ROOTS, project_only=True
+        )
+    }
+
+
+def plan_needs_owner(plan: Artifact) -> bool:
+    return strict_gates() or bool(protected_leaves(plan.path.read_text(encoding="utf-8")))
+
+
 def plan_policy_approval(path: Path, root: Path, today: str) -> Change:
     """Plan the policy approval of a reviewed issue plan.
 
@@ -384,7 +407,7 @@ def plan_policy_approval(path: Path, root: Path, today: str) -> Change:
     reviews pass. The approval names that human decision as its basis.
     """
     plan = load(path if path.is_absolute() else root / path)
-    if strict_gates():
+    if plan_needs_owner(plan):
         raise FlowError("automated policy approval cannot replace an authenticated owner gate")
     if plan.kind != "issue-plan":
         raise FlowError(f"{plan.ident} is not an issue plan")
@@ -509,7 +532,7 @@ def next_step(root: Path, target: str | None = None) -> Step:
     )
     if plan is None or plan.meta.get("issue_review") != "pass":
         return Step(None, automatic)
-    if not plan.approved and strict_gates():
+    if not plan.approved and plan_needs_owner(plan):
         return Step(
             "owner plan approval", f"Obtain an authenticated owner review of {rel(root, plan)} on its approval PR"
         )

@@ -84,6 +84,11 @@ def test_plan_grant_is_independent_of_issue(tmp_path, declared, pr, granted):
     delivery.bind_scope(flow, tmp_path, leaf)
     assert leaf["ownership"] == [".claude/a"]
     assert leaf["approved_infrastructure"] is granted
+    if not granted:
+        with pytest.raises(ValueError, match=r"infrastructure change factor|owner review"):
+            delivery.preflight_scope(flow, tmp_path, leaf)
+    else:
+        delivery.preflight_scope(flow, tmp_path, leaf)
     if granted:
         assert human_acceptance_required({"risk:low"}, "trivial", leaf["change_factors"])
 

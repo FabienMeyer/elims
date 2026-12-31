@@ -10,7 +10,7 @@ status transitions, or minimum evidence.
 | 1. Discovery | Assessed change and focused PRD | Profile and evidence contract | PRD approval |
 | 2. Definition | Specification and architecture result | Acceptance-to-evidence mapping | Definition approval |
 | 3. Product validation | Independently reviewed package | Policy and planted-case checks | Required findings resolved |
-| 4. Delivery planning | Approved, published leaf graph | Dependencies, ownership, retry budget, per-leaf factors | None: the definition approval authorizes the reviewed plan |
+| 4. Delivery planning | Approved, published leaf graph | Dependencies, ownership, retry budget, per-leaf factors | Owner review of the plan PR for protected paths or when authenticated gates are enforced |
 | 5. Implementation | Reviewed implementation | TDD, traceability, review anchor | Independent code review |
 | 6. Verification | Verified and agent-validated candidate | Evidence receipt and confidence assessment | Medium confidence or blockers |
 | 7. Documentation | Reviewed reader-facing documentation | Impact, freshness, and drift assessment | Required documentation findings |
@@ -83,9 +83,23 @@ does not establish that an operational step has passed.
 ## Automation boundary
 
 The planning runner executes Chapters 3–4 after the human definition approval
-and records the plan's policy approval; it stops at any decision that changes
-approved scope or behavior, accepts a new risk, or lowers a profile. The AFK
-runner can execute Chapters 5–7 and prepare Chapter 8. It can continue
+and stops if a decision changes approved scope or behavior, accepts a new
+risk, or lowers a profile. With authenticated gates enabled, every plan
+requires owner review. Otherwise, policy approval is available only when
+the Parallel ownership table lists no protected paths.
+
+For example, a leaf that owns `.github/workflows/build.yml` must declare
+`infrastructure` in its Change factors. Configure `ELIMS_GATE_OWNERS`,
+prepare the final plan with `/approve --gate-pr <number>`, and obtain
+an authenticated owner review of that exact PR head before publication.
+An issue label or a policy approval cannot grant this exception. For an
+already published plan, delivery checks each affected leaf before starting
+a model session. If the check fails, correct the plan and obtain review
+before retrying. Other leaves keep their existing scope. The final diff
+check still applies, including to tooling changes in the root
+`pyproject.toml` where project metadata alone is exempt.
+
+The AFK runner can execute Chapters 5–7 and prepare Chapter 8. It can continue
 past a gate only when the policy, receipts, anchors, and run manifest agree.
 It cannot approve requirements, lower a profile, resolve its own blocker,
 simulate human acceptance, authorize production access, or waive sensitive

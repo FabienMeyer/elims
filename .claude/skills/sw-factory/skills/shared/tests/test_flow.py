@@ -622,3 +622,23 @@ def test_accept_rejects_abbreviated_apply(flag, capsys, monkeypatch):
         flow.main(["accept", "--pr", "42", flag])
     assert error.value.code == 2
     assert f"unrecognized arguments: {flag}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("path", [".github/workflows/build.yml", "scripts/**", "backend/pytest.ini"])
+def test_protected_leaf_requires_owner_even_without_strict_gates(repo, monkeypatch, path):
+    monkeypatch.delenv("ELIMS_AUTHENTICATED_GATES", raising=False)
+    approve(repo, prd(repo))
+    approve(repo, *add_definition(repo))
+    plan = add_plan(repo, status="proposed", published="pending")
+    plan.write_text(
+        plan.read_text() + "\n## Parallel ownership\n| Leaf | Paths |\n| --- | --- |\n"
+        f"| ISSUE-002 | src/a.py, `{path}` |\n| ISSUE-003 | src/b.py |\n"
+        "### ISSUE-002: Update tooling\n- **Change factors:** infrastructure\n"
+    )
+    assert flow.protected_leaves(plan.read_text()) == {"ISSUE-002"}
+    assert flow.next_step(repo).gate == "owner plan approval"
+    with pytest.raises(flow.FlowError, match="authenticated owner"):
+        flow.plan_policy_approval(plan, repo, "2026-12-02")
+    with pytest.raises(flow.FlowError, match="--gate-pr"):
+        flow.plan_approval([plan], repo, "Owner", "2026-12-02")
+    assert flow.plan_approval([plan], repo, "Owner", "2026-12-02", gate_pr=42)[0].fields["gate_pr"] == "42"

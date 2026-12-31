@@ -393,8 +393,8 @@ def plan_ownership(flow: ModuleType, body: str, ident: str) -> list[str]:
     return [item.strip().strip("`") for item in rows[0][1].split(",")] if len(rows) == 1 else []
 
 
-def bind_scope(flow: ModuleType, root: Path, leaf: dict[str, Any]) -> None:
-    """Resolve grants from the trusted plan before switching to the candidate checkout."""
+def bind_scope(flow: ModuleType, root: Path, leaf: dict[str, Any]) -> bool:
+    """Resolve trusted grants and report whether this leaf owns protected paths."""
     path = root / leaf["plan"]
     body = path.read_text(encoding="utf-8")
     ident = leaf["local_id"]
@@ -410,6 +410,15 @@ def bind_scope(flow: ModuleType, root: Path, leaf: dict[str, Any]) -> None:
         leaf["approved_infrastructure"] = bool(record and record.pull_request > 0 and plan.status == "approved")
         if "infrastructure" not in leaf["change_factors"]:
             leaf["change_factors"].append("infrastructure")
+    return ident in flow.protected_leaves(body)
+
+
+def preflight_scope(flow: ModuleType, root: Path, leaf: dict[str, Any]) -> None:
+    if bind_scope(flow, root, leaf):
+        if not leaf["declared_infrastructure"]:
+            raise ValueError(f"{leaf['local_id']}: protected ownership requires the infrastructure change factor")
+        if not leaf["approved_infrastructure"]:
+            raise ValueError(f"{leaf['local_id']}: obtain an authenticated owner review of the plan PR before delivery")
 
 
 def project_metadata_only(root: Path, reference: str) -> bool:
@@ -1105,9 +1114,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     return 1
                 return publish_one(args, publisher, leaf, config)
-            if args.chapter == "ch07":
-                body = (root / leaf["plan"]).read_text(encoding="utf-8")
-                leaf["ownership"] = plan_ownership(flow, body, leaf["local_id"])
+            preflight_scope(flow, root, leaf)
             return session_one(args, root, leaf, work)
 
     from runner_session import Runner
@@ -1115,7 +1122,7 @@ def main(argv: list[str] | None = None) -> int:
     runner = Runner(root=root, publish=args.publish, dry_run=args.dry_run, log_dir=log_dir)
     try:
         if not args.dry_run:
-            bind_scope(flow, root, leaf)
+            preflight_scope(flow, root, leaf)
             runner.run(["git", "fetch", "--quiet", "origin", args.base.removeprefix("origin/")])
         if leaf.get("delivery_mode") == FEATURE_MODE and leaf.get("integration_branch"):
             args.base = ensure_integration_branch(runner, str(leaf["integration_branch"]), args.base)

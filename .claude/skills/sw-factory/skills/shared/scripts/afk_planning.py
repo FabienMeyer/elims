@@ -189,7 +189,12 @@ def publish_approved(runner: PublicationRunner, repo: str, path: Path, plan_id: 
     record = flow.publication_path(path)
     if record.exists() or record.is_symlink():
         raise ValueError("publication record already exists")
-    if flow.strict_gates() and (not flow.load(path).approved or path.read_bytes() != before):
+    if flow.protected_leaves(text):
+        plan = flow.load(path)
+        gate = plan.gate_record()
+        if plan.status != "approved" or not gate or gate.pull_request <= 0 or path.read_bytes() != before:
+            raise ValueError("protected paths require an authenticated owner review of the plan PR")
+    elif flow.strict_gates() and (not flow.load(path).approved or path.read_bytes() != before):
         raise ValueError("publication requires an authenticated owner approval")
     declared = flow.read_meta(path).get("github_repository")
     if declared and declared != repo:
@@ -602,7 +607,7 @@ class Planner:
         if target.stage == "approve":
             if target.plan is None:
                 raise RuntimeError(f"{prd_id}: no issue plan to approve")
-            if self.flow.strict_gates():
+            if self.flow.plan_needs_owner(target.plan):
                 message = (
                     f"Owner approval required for {target.plan.ident} on {branch}. "
                     "Prepare the final plan with /approve --gate-pr, obtain a review of the exact head, "
