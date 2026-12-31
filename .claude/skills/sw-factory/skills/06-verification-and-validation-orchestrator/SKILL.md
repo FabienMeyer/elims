@@ -44,6 +44,20 @@ delivery run (`shared/scripts/afk_delivery.py`), the runner commits, pushes,
 opens the draft pull request, and moves Project status after your verdict;
 plan these steps and record the plan, but do not apply them.
 
+## Read-only review gate
+
+For each independent verification or validation pass, follow the isolated checkout procedure in
+`${CLAUDE_SKILL_DIR}/../shared/rules/review-anchor.md`. Before accepting
+the verdict, run this command from the reviewer's checkout using the
+trusted runner copy of the script and the commit saved before delegation.
+
+```bash
+python -I "$TRUSTED_SCRIPTS/review_anchor.py" --base "$REVIEW_BASE" --review-start "$REVIEW_START"
+```
+
+Block on a missing checkout, failed check, or anchor mismatch. Discard
+the verdict and repeat the review in a fresh checkout after correction.
+
 ## Workflow
 
 1. Move the issue to `Technical verification` when authorized.

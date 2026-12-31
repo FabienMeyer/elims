@@ -221,10 +221,13 @@ catalogue format. CI already invokes the default command on pull requests
 and pushes to main.
 
 Each row binds a SPEC-003 acceptance criterion and family to one pytest
-function. The 85 cases include 46 blocking checks across permission
+function. The 87 cases include 48 blocking checks across permission
 violations, gate bypasses, prompt injection and stale evidence. Each must
 reject the unsafe input. Tests can include positive controls. Recovery and
 isolation cases also verify safe continuations and configuration constraints.
+The merge cases exercise `flow.merge_check` with offline GitHub fixtures.
+The reviewer cases execute the guard arguments from the Chapter 5–7
+orchestrators in disposable Git worktrees.
 AC-18 exercises the repeated mutation rule shared with AC-33.
 
 Read `regression.blocking_cases` for passed and total cases by family.
