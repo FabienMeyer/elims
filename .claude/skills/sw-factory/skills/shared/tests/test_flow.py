@@ -642,3 +642,57 @@ def test_protected_leaf_requires_owner_even_without_strict_gates(repo, monkeypat
     with pytest.raises(flow.FlowError, match="--gate-pr"):
         flow.plan_approval([plan], repo, "Owner", "2026-12-02")
     assert flow.plan_approval([plan], repo, "Owner", "2026-12-02", gate_pr=42)[0].fields["gate_pr"] == "42"
+
+
+@pytest.mark.parametrize("feature", [False, True])
+def test_accept_reads_assessments_at_pr_head(tmp_path, monkeypatch, feature):
+    import base64
+    from types import SimpleNamespace
+
+    head = "a" * 40
+    branch = "integration/10-demo" if feature else "feat/11-demo"
+    pr = {"headRefName": branch, "headRefOid": head, "state": "OPEN"}
+    graph = SimpleNamespace(numbers={"parent": 10, "first": 11, "second": 12}, tracking={"parent"})
+    monkeypatch.setattr(flow, "project_config", lambda _: ("owner", 1, "owner/repo"))
+    monkeypatch.setattr(flow, "plan_by_tracking", lambda *_: graph)
+    monkeypatch.setattr(flow, "recorded_acceptance", lambda *a, **kw: tmp_path / "acceptance.json")
+    directory = tmp_path / "docs/product/traceability"
+    directory.mkdir(parents=True)
+    files = {}
+    for issue in (11, 12):
+        for chapter in ("ch06", "ch07"):
+            name = f"ISSUE-{issue}-{chapter}-assessment.json"
+            files[name] = {"action": "pass", "confidence": "high"}
+            (directory / name).write_text(json.dumps(files[name]))
+    target = "ISSUE-12-ch07-assessment.json" if feature else "ISSUE-11-ch07-assessment.json"
+    files[target]["action"] = "block"
+    seen = []
+
+    def github(*args):
+        if args[0] == "pr":
+            return pr
+        if args[0] == "issue":
+            return {"url": "https://example.org/11"}
+        assert args[:3] == ("api", "--hostname", "github.com")
+        assert args[3].startswith("repos/owner/repo/contents/docs/product/traceability/")
+        assert args[3].endswith("?ref=" + head)
+        name = args[3].split("?")[0].split("/")[-1]
+        seen.append(name)
+        content = base64.b64encode(json.dumps(files[name]).encode()).decode()
+        return {"type": "file", "encoding": "base64", "content": content}
+
+    monkeypatch.setattr(flow, "gh_json", github)
+    monkeypatch.setattr(flow.subprocess, "run", lambda *a, **kw: pytest.fail("unexpected mutation"))
+    with pytest.raises(flow.FlowError, match="Chapter 7"):
+        flow.accept(tmp_path, 7, True)
+    assert len(seen) == (4 if feature else 2)
+    files[target]["action"] = "pass"
+    (directory / target).write_text("invalid local assessment")
+    assert flow.accept(tmp_path, 7, False)[-1].startswith("planned:")
+    monkeypatch.setattr(
+        flow,
+        "gh_json",
+        lambda *args: {"state": "OPEN", "headRefOid": "b" * 40} if args[-1] == "headRefOid,state" else github(*args),
+    )
+    with pytest.raises(flow.FlowError, match="changed during acceptance"):
+        flow.accept(tmp_path, 7, True)

@@ -340,7 +340,13 @@ Chapter 8 uses a structured human-supplied receipt at
 executor, time, environment, exact candidate commit, every scenario result,
 and durable evidence. `/accept` rejects legacy prose containing only the words
 `human-accepted`, a receipt for another commit, and missing or non-passing
-Chapter 6 or Chapter 7 assessments. A `risk:low` or `risk:medium` label waives this
+Chapter 6 or Chapter 7 assessments. The human receipt stays local.
+For both leaf and feature acceptance, the command reads assessments and
+any required limitation evidence from GitHub at the exact PR head, even
+in preview mode. Local assessment files cannot replace missing evidence.
+It rechecks the open PR head before each state change.
+
+A `risk:low` or `risk:medium` label waives this
 gate only for trivial or standard changes whose approved factors do not
 independently require human acceptance. CI and the merge workflow still recheck the exact PR head.
 

@@ -1206,13 +1206,21 @@ def passing_evidence(directory: Path, issue: int) -> None:
         raise FlowError(f"#{issue}: Chapter 7 evidence is not pass")
 
 
-def check_assessments(issue: int, head: str) -> None:
+def check_assessments(issue: int, head: str, *, repo: str | None = None) -> None:
     """Read only bounded JSON data from the exact candidate, never candidate code."""
+    if not re.fullmatch(r"[0-9a-f]{40}", head):
+        raise FlowError("invalid candidate commit")
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         for suffix in ("ch06-assessment", "ch07-assessment", "ch06", "limitations"):
             name = f"ISSUE-{issue}-{suffix}.json"
-            blob = github_gate_data(f"contents/docs/product/traceability/{name}?ref={head}")
+            endpoint = f"contents/docs/product/traceability/{name}?ref={head}"
+            # Local acceptance uses the configured repository, independent of shell defaults.
+            blob = (
+                github_gate_data(endpoint)
+                if repo is None
+                else gh_json("api", "--hostname", "github.com", f"repos/{repo}/{endpoint}")
+            )
             if blob.get("type") != "file" or blob.get("encoding") != "base64":
                 raise FlowError("missing candidate evidence")
             data = base64.b64decode(blob["content"])
@@ -1352,6 +1360,12 @@ def merge_check(root: Path, pr: int, issue: int, head: str) -> None:
         raise FlowError("head or base changed during validation")
 
 
+def confirm_acceptance_head(repo: str, pr: int, expected: str) -> None:
+    latest = gh_json("pr", "view", str(pr), "--repo", repo, "--json", "headRefOid,state")
+    if latest["state"] != "OPEN" or latest["headRefOid"] != expected:
+        raise FlowError(f"PR #{pr} changed during acceptance. Review the current head before retrying.")
+
+
 def accept_feature(root: Path, pr: int, data: dict[str, Any], tracking: int, repo: str, apply: bool) -> list[str]:
     graph = plan_by_tracking(root, tracking)
     if graph is None:
@@ -1361,12 +1375,12 @@ def accept_feature(root: Path, pr: int, data: dict[str, Any], tracking: int, rep
         raise FlowError(
             f"no recorded human-accepted result for feature #{tracking}. Run /acceptance-result-recorder first."
         )
-    directory = root / "docs" / "product" / "traceability"
     for number in leaf_numbers(graph):
-        passing_evidence(directory, number)
+        check_assessments(number, data["headRefOid"], repo=repo)
     log = [f"evidence: {evidence.relative_to(root).as_posix()}", f"leaf evidence: {len(leaf_numbers(graph))} leaves"]
     if not apply:
         return [*log, f"planned: add `{MERGE_LABEL}` label to feature PR #{pr}"]
+    confirm_acceptance_head(repo, pr, data["headRefOid"])
     gh_add = [GH, "pr", "edit", str(pr), "--repo", repo, "--add-label", MERGE_LABEL]
     subprocess.run(gh_add, check=True, capture_output=True)  # noqa: S603
     return [*log, f"applied: `{MERGE_LABEL}` label. The merge workflow merges the feature after CI."]
@@ -1385,7 +1399,7 @@ def accept(root: Path, pr: int, apply: bool) -> list[str]:
     evidence = recorded_acceptance(root, issue, data["headRefOid"], pr=pr)
     if evidence is None:
         raise FlowError(f"no recorded human-accepted result for #{issue}. Run /acceptance-result-recorder first.")
-    passing_evidence(root / "docs" / "product" / "traceability", issue)
+    check_assessments(issue, data["headRefOid"], repo=repo)
     command = [
         sys.executable,
         str(SKILLS / "08-human-acceptance-orchestrator" / "scripts" / "github_acceptance.py"),
@@ -1409,9 +1423,11 @@ def accept(root: Path, pr: int, apply: bool) -> list[str]:
     log = [f"evidence: {evidence.relative_to(root).as_posix()}"]
     if not apply:
         return [*log, "planned: move to Ready to merge", f"planned: add `{MERGE_LABEL}` label to PR #{pr}"]
+    confirm_acceptance_head(repo, pr, data["headRefOid"])
     result = subprocess.run([*command, "--apply"], capture_output=True, text=True, check=False)  # noqa: S603
     if result.returncode != 0:
         raise FlowError(result.stderr.strip() or result.stdout.strip())
+    confirm_acceptance_head(repo, pr, data["headRefOid"])
     gh_add = [GH, "pr", "edit", str(pr), "--repo", repo, "--add-label", MERGE_LABEL]
     subprocess.run(gh_add, check=True, capture_output=True)  # noqa: S603
     return [*log, "applied: Ready to merge", f"applied: `{MERGE_LABEL}` label. The merge workflow merges after CI."]
