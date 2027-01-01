@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import redact
 import usage_metrics
 
 MARKER = "<!-- elims-metrics -->"
@@ -423,8 +424,9 @@ def run_gh(command: list[str]) -> str:
     return result.stdout
 
 
+@redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.allow_abbrev = False
     parser.add_argument("--repo", required=True, help="OWNER/REPOSITORY")
     parser.add_argument("--root", type=Path, default=Path.cwd())
@@ -439,12 +441,12 @@ def main(argv: list[str] | None = None) -> int:
         "follow_ups": count(run_gh, args.repo, f"is:issue label:follow-up created:>={since.isoformat()}"),
         "lessons": lesson_count(args.root),
     }
-    report = render(aggregate(records), since, extra)
+    report = redact.text(render(aggregate(records), since, extra))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(report, encoding="utf-8")
     print(report)
     if args.apply:
-        print(f"Report issue: {publish(run_gh, args.repo, args.output)}")
+        print(redact.text(f"Report issue: {publish(run_gh, args.repo, args.output)}"))
     return 0
 
 

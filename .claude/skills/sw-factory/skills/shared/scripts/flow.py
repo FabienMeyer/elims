@@ -66,6 +66,7 @@ for import_root in (SCRIPTS, SHARED):
     if str(import_root) not in sys.path:
         sys.path.insert(0, str(import_root))
 
+import redact  # noqa: E402
 from merge_readiness import (  # noqa: E402
     GateRecord,
     authenticated_gate,
@@ -1081,7 +1082,7 @@ def integration_merge(root: Path, args: argparse.Namespace) -> None:
     waiting = False
     failure = "integration-failure"
     if not args.apply:
-        print(f"planned: check CI and squash PR #{args.pr} into {args.base}")
+        print(redact.text(f"planned: check CI and squash PR #{args.pr} into {args.base}"))
         return
     try:
         for _ in range(70):
@@ -1544,8 +1545,9 @@ def git_user(root: Path) -> str:
     return result.stdout.strip()
 
 
+@redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.allow_abbrev = False
     parser.add_argument("--root", type=Path, default=Path.cwd())
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1613,7 +1615,7 @@ def main(argv: list[str] | None = None) -> int:
             record = artifact.gate_record()
             if not record or artifact.status not in {"approved", "accepted", "frozen"}:
                 raise FlowError("no authenticated approval for this revision")
-            print(json.dumps(asdict(record), sort_keys=True))
+            print(json.dumps(redact.data(asdict(record)), sort_keys=True))
             return 0
         if args.command == "approve":
             by = args.by or git_user(root)
@@ -1623,30 +1625,30 @@ def main(argv: list[str] | None = None) -> int:
             for change in changes:
                 moved = change.destination != change.artifact.path
                 target = f" -> {change.destination.relative_to(root).as_posix()}" if moved else ""
-                print(f"{'approve' if args.apply else 'planned'} {rel(root, change.artifact)}{target}")
+                print(redact.text(f"{'approve' if args.apply else 'planned'} {rel(root, change.artifact)}{target}"))
             if not args.apply:
                 return 2
             for line in apply_approval(changes, root):
-                print(line)
+                print(redact.text(line))
             if strict_gates() or args.gate_pr:
                 print("next: commit the final files on the approval PR and obtain an owner review of its exact head")
                 return 0
             step = next_step(root)
-            print(f"next: {step.command}")
+            print(redact.text(f"next: {step.command}"))
         elif args.command == "next":
             step = next_step(root, args.target)
-            print(json.dumps({"gate": step.gate, "command": step.command}))
+            print(json.dumps(redact.data({"gate": step.gate, "command": step.command})))
         elif args.command == "leaf":
-            print(json.dumps(resolve_leaf(root, args.issue), indent=2))
+            print(json.dumps(redact.data(resolve_leaf(root, args.issue)), indent=2))
         elif args.command == "approve-plan":
             change = plan_policy_approval(args.path, root, args.date)
             target = change.destination.relative_to(root).as_posix()
-            print(f"{'approve' if args.apply else 'planned'} {rel(root, change.artifact)} -> {target}")
-            print(f"basis: {change.fields['approval_basis']}")
+            print(redact.text(f"{'approve' if args.apply else 'planned'} {rel(root, change.artifact)} -> {target}"))
+            print(redact.text(f"basis: {change.fields['approval_basis']}"))
             if not args.apply:
                 return 2
             for line in apply_approval([change], root):
-                print(line)
+                print(redact.text(line))
         elif args.command == "merge-check":
             merge_check(root, args.pr, args.issue, args.head)
         elif args.command == "integration-merge":
@@ -1663,7 +1665,7 @@ def main(argv: list[str] | None = None) -> int:
                         continue
                     notes = delivery_notes(issue_comments(repo, number))
                     decision = retry_decision(notes, now, args.wait_minutes, args.budget)
-                    print(f"#{number}: {decision}")
+                    print(redact.text(f"#{number}: {decision}"))
                     if decision == "retry" and args.apply:
                         retry_id = uuid.uuid4().hex
                         marker = {"class": "retrying", "retry_id": retry_id, "at": now.isoformat(timespec="seconds")}
@@ -1675,7 +1677,7 @@ def main(argv: list[str] | None = None) -> int:
                         dispatch += ["-f", f"issue={number}", "-f", f"retry_id={retry_id}"]
                         subprocess.run(dispatch, check=True, capture_output=True)  # noqa: S603
                         started += 1
-            print(f"started {started} delivery run(s)")
+            print(redact.text(f"started {started} delivery run(s)"))
         elif args.command == "waves":
             graphs = published_plans(root)
             states = issue_states(sorted({n for graph in graphs for n in graph.numbers.values()}))
@@ -1686,7 +1688,7 @@ def main(argv: list[str] | None = None) -> int:
             mark_merge_blocks(root, states)
             planned = plan_waves(graphs, states, max_parallel(args.limit))
             for plan_id, number in planned:
-                print(f"{'label' if args.apply else 'planned'} #{number} ({plan_id}) with {READY_LABEL}")
+                print(redact.text(f"{'label' if args.apply else 'planned'} #{number} ({plan_id}) with {READY_LABEL}"))
                 if args.apply:
                     edit = [GH, "issue", "edit", str(number), "--add-label", READY_LABEL]
                     subprocess.run(edit, check=True, capture_output=True)  # noqa: S603
@@ -1701,7 +1703,7 @@ def main(argv: list[str] | None = None) -> int:
             waiting = sorted(n for n, state in states.items() if not state.get("done"))
             if waiting:
                 raise FlowError("leaves not completed: " + ", ".join(f"#{n}" for n in waiting))
-            print(f"{feature_graph.plan.ident}: every leaf of #{args.tracking} is completed")
+            print(redact.text(f"{feature_graph.plan.ident}: every leaf of #{args.tracking} is completed"))
         elif args.command == "config":
             config = read_project_config(root)
             data = {
@@ -1710,6 +1712,8 @@ def main(argv: list[str] | None = None) -> int:
                 "project": config.number,
                 "enabled": config.enabled_for(os.environ.get("GITHUB_REPOSITORY")),
             }
+            if redact.data(data) != data:
+                raise FlowError("refusing to export credentials in project configuration")
             print(json.dumps(data))
             output = os.environ.get("GITHUB_OUTPUT")
             if args.github_output and output:
@@ -1718,7 +1722,7 @@ def main(argv: list[str] | None = None) -> int:
                         handle.write(f"{key}={str(value).lower() if isinstance(value, bool) else value}\n")
         elif args.command == "accept":
             for line in accept(root, args.pr, args.apply):
-                print(line)
+                print(redact.text(line))
             return 0 if args.apply else 2
         elif args.command == "accept-limitations":
             if hasattr(sys.stdout, "reconfigure"):
@@ -1733,10 +1737,10 @@ def main(argv: list[str] | None = None) -> int:
                 gate_pr=args.gate_pr,
                 apply=args.apply,
             ):
-                print(line)
+                print(redact.text(line))
             return 0 if args.apply else 2
     except FlowError as error:
-        print(f"blocked: {error}", file=sys.stderr)
+        print(redact.text(f"blocked: {error}"), file=sys.stderr)
         return 1
     return 0
 
