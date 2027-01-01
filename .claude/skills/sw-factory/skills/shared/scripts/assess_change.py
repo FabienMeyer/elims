@@ -10,9 +10,12 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 SHARED = SCRIPTS.parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
 
+from merge_readiness import configured_owner  # noqa: E402
 from workflow_policy import (  # noqa: E402
     POLICY_VERSION,
     PROFILE_ORDER,
@@ -57,8 +60,10 @@ def assess_change(
     if changed_paths:
         selected = min(selected, recommended, key=PROFILE_ORDER.index)
     reduction = PROFILE_ORDER.index(selected) > PROFILE_ORDER.index(recommended)
-    if reduction and (not override_by or not override_reason):
+    if reduction and (not override_by or not override_reason or not override_reason.strip()):
         raise AssessmentError(f"reducing {recommended} to {selected} requires --override-by and --override-reason")
+    if reduction and override_by and not configured_owner(override_by):
+        raise AssessmentError("--override-by must name a human GitHub login in ELIMS_GATE_OWNERS")
     if not reduction and (override_by or override_reason):
         raise AssessmentError("override attribution is valid only when reducing the recommended profile")
 
@@ -80,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--factor", action="append", default=[], help="Change factor; repeat as needed.")
     parser.add_argument("--changed-path", action="append", help="Repository-relative path; repeat for each change.")
     parser.add_argument("--profile", choices=tuple(WORKFLOW_PROFILES))
-    parser.add_argument("--override-by")
+    parser.add_argument("--override-by", help="Human GitHub login listed in ELIMS_GATE_OWNERS.")
     parser.add_argument("--override-reason")
     args = parser.parse_args(argv)
     try:

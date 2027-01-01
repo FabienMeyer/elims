@@ -95,13 +95,19 @@ def github_gate_data(endpoint: str) -> Any:
     return value
 
 
-def _owner(user: dict[str, Any]) -> str:
-    login = user.get("login", "")
-    if (
-        user.get("type") == "User"
+def configured_owner(login: str) -> bool:
+    """Check attribution against configured human logins without authenticating a GitHub event."""
+    return (
+        isinstance(login, str)
+        and re.fullmatch(r"[A-Za-z0-9-]+", login) is not None
         and login.casefold() in _logins("ELIMS_GATE_OWNERS")
         and not automation_identity(login)
-    ):
+    )
+
+
+def _owner(user: dict[str, Any]) -> str:
+    login = user.get("login", "")
+    if user.get("type") == "User" and configured_owner(login):
         return login
     return ""
 
