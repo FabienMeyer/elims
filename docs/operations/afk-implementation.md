@@ -681,8 +681,8 @@ of this repository does nothing until its own file names it. The scripts read
 the same file, so it is the only place that names the repository and Project.
 
 Follow the [automation identity setup](authentication.md#trusted-publication)
-for planning, delivery, feature, label waves and merge. Retain the legacy
-secret for the remaining consumers. Model access is configured separately.
+for all nine publication workflows, including learn, main guard, status
+and report. Model access is configured separately.
 
 - `CLAUDE_CODE_OAUTH_TOKEN`: created with `claude setup-token`. `ELIMS planning`,
   `ELIMS delivery`, and `ELIMS feature` use it. Their runs use the owner's Claude

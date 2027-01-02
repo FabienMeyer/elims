@@ -10,6 +10,7 @@ import yaml
 WORKFLOWS = Path(__file__).resolve().parents[6] / ".github/workflows"
 BASE = "${{ github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha || 'refs/heads/main' }}"
 CREDENTIALS = ("ELIMS_AUTOMATION_TOKEN", "ELIMS_APP_PRIVATE_KEY", "ELIMS_BOT_TOKEN")
+MAINTENANCE = {"elims-learn", "elims-report", "elims-status", "elims-main-guard"}
 TRUSTED = {
     "elims-planning": "publish",
     "elims-feature": "publish",
@@ -26,11 +27,11 @@ REVIEWED = {
     "elims-planning": "2767a81ff4a9c2d443908d10e2689cf646700b7b9229fab1015ff33858d09d08",
     "elims-feature": "c308fc5808ed4f86a3fa8f75e6621cc788cbdce53abc5a664d007e08bdeaca83",
     "elims-label-waves": "182c033a4357b77c7cc051aabd2b5567b6d68ea1e96950e8db2a3e9084898cd8",
-    "elims-learn": "a40d65940ad6eec8959b57ee4f11fe0844d0499aff411d8f09f7bb1f474c3596",
-    "elims-main-guard": "2b53f27631c041570a5958227bb4715b83c3b611dafdef65a530ce73c54be9de",
+    "elims-learn": "a4d1d4024f86f9771baddcf6474f5950fac9eb607cabea5c8162db7cfd55553f",
+    "elims-main-guard": "25571f7f9e3729d325aac2360ca0811405f395cab960420008d637611b679c4b",
     "elims-merge": "0de14d0907c673722293bc3ee3bff3ee4c89dbd87d6ea36999a7623fd8c723df",
-    "elims-report": "09f91a5d2276a38c7f2a543996c734de79a908ae8830bdaf284d3d2dfd89b71b",
-    "elims-status": "fa532a005b09595f89cb113053d54a53d307d5127551874175afdebb964037a6",
+    "elims-report": "351aac3f0ec33931e759b4b552ece8f21df663b4a1a628c4a3cb106904ac8987",
+    "elims-status": "0880a662b8d2e31fe11cce05267c624dfee33aeb2a1ed87a4384cfae1d15943f",
 }
 DELIVERY = {
     "publish_ch05": "1412fd830519ae0b2a87923d3166844ecd1a4a18b67f77a5d1ea7f045555bfa1",
@@ -53,6 +54,10 @@ def lint(name: str, job_id: str, job: dict) -> set[str]:
         if action == "actions/checkout":
             checkouts.append(step)
             expected = BASE if name == "elims-merge" else "main"
+            if name in MAINTENANCE:
+                expected = "refs/heads/main"
+                if inputs.get("persist-credentials") is not False or "token" in inputs:
+                    errors.add("persistent checkout credential")
             if publication:
                 expected = "${{ github.sha }}"
             if inputs.get("ref") != expected or "repository" in inputs or "path" in inputs:
@@ -70,7 +75,7 @@ def lint(name: str, job_id: str, job: dict) -> set[str]:
                 errors.add("artifact in trusted checkout")
             continue
         if (
-            name in {"elims-delivery", "elims-feature", "elims-planning", "elims-label-waves", "elims-merge"}
+            name in {*TRUSTED, "elims-delivery"}
             and step.get("uses") == "actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349"
         ):
             if not checkouts or "permission-workflows" in inputs or "owner" in inputs or "repositories" in inputs:

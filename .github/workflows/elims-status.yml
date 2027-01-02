@@ -4,8 +4,7 @@ name: ELIMS status
 # what agents are doing, the next tasks, and the leaf board. It runs after each
 # workflow event that can change the state, after pushes to main, and daily.
 #
-# Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml). Reading the
-# user-owned Project needs it.
+# Publication requires a verified App or dedicated bot (docs/operations/authentication.md).
 
 on:
   issues:
@@ -42,13 +41,37 @@ jobs:
 
   update:
     needs: config
-    if: needs.config.outputs.enabled == 'true'
+    if: needs.config.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: main
+          ref: refs/heads/main
+          persist-credentials: false
+
+      - name: Mint a repository-scoped installation token
+        if: vars.ELIMS_AUTOMATION_MODE == 'app'
+        id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.ELIMS_APP_ID }}
+          private-key: ${{ secrets.ELIMS_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-actions: read
+          permission-issues: write
+          permission-pull-requests: read
+      - name: Verify automation identity and Project access
+        env:
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
+          ELIMS_AUTOMATION_MODE: ${{ vars.ELIMS_AUTOMATION_MODE }}
+          ELIMS_EXPECTED_LOGIN: ${{ vars.ELIMS_AUTOMATION_LOGIN }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PROJECT_OWNER: ${{ needs.config.outputs.owner }}
+          PROJECT_NUMBER: ${{ needs.config.outputs.project }}
+          ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
+        run: |
+          python3 -I .claude/skills/sw-factory/skills/shared/scripts/automation_identity.py
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with: { version: "0.13.7", enable-cache: false }
@@ -57,12 +80,12 @@ jobs:
         env:
           ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
           ELIMS_AUTOMATION_LOGIN: ${{ vars.ELIMS_AUTOMATION_LOGIN }}
-          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
         run: uv run --no-project --python 3.13 python .claude/skills/sw-factory/skills/shared/scripts/status.py > status.md
 
       - name: Update the pinned status issue
         env:
-          GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
           REPOSITORY: ${{ needs.config.outputs.repository }}
         run: |
           cat status.md >> "$GITHUB_STEP_SUMMARY"

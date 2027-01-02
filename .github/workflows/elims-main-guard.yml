@@ -14,8 +14,7 @@ name: ELIMS main guard
 # When the rerun passes, the failure was flaky: open a `follow-up` issue that
 # names the failed jobs (see .claude/skills/sw-factory/skills/shared/rules/flaky-tests.md).
 #
-# Required secret: ELIMS_AUTOMATION_TOKEN (see elims-delivery.yml), so that the
-# revert pull request starts CI.
+# Publication requires a verified App or dedicated bot (docs/operations/authentication.md).
 
 on:
   workflow_dispatch:
@@ -38,21 +37,21 @@ jobs:
 
   guard:
     needs: config
-    if: needs.config.outputs.enabled == 'true'
+    if: needs.config.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       actions: write
     env:
-      GH_TOKEN: ${{ github.token }}
-      AUTOMATION_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
       REPOSITORY: ${{ needs.config.outputs.repository }}
       OWNER: ${{ needs.config.outputs.owner }}
       PROJECT: ${{ needs.config.outputs.project }}
       RUN_ID: ${{ inputs.run_id }}
     steps:
       - name: Wait for the CI run and read its state
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "run_id must be a number."; exit 1; }
           for _ in $(seq 1 60); do
@@ -73,50 +72,79 @@ jobs:
             echo "RUN_URL=$url"
           } >> "$GITHUB_ENV"
       - name: Rerun the failed jobs once
+        env:
+          GH_TOKEN: ${{ github.token }}
         id: rerun
         if: env.CONCLUSION == 'failure' && env.ATTEMPT == '1'
         run: |
           gh run rerun "$RUN_ID" --repo "$REPOSITORY" --failed
           echo "Rerunning the failed jobs of $RUN_URL once before any revert."
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          fetch-depth: 50
+
+      - name: Mint a repository-scoped installation token
+        if: vars.ELIMS_AUTOMATION_MODE == 'app' && (env.CONCLUSION == 'success' || (env.CONCLUSION == 'failure' && env.ATTEMPT != '1'))
+        id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.ELIMS_APP_ID }}
+          private-key: ${{ secrets.ELIMS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-actions: read
+          permission-issues: write
+          permission-pull-requests: write
+      - name: Verify automation identity and Project access
+        if: env.CONCLUSION == 'success' || (env.CONCLUSION == 'failure' && env.ATTEMPT != '1')
+        env:
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
+          ELIMS_AUTOMATION_MODE: ${{ vars.ELIMS_AUTOMATION_MODE }}
+          ELIMS_EXPECTED_LOGIN: ${{ vars.ELIMS_AUTOMATION_LOGIN }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PROJECT_OWNER: ${{ needs.config.outputs.owner }}
+          PROJECT_NUMBER: ${{ needs.config.outputs.project }}
+          ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
+        run: |
+          python3 -I .claude/skills/sw-factory/skills/shared/scripts/automation_identity.py
+          git config --local credential.https://github.com.helper '!gh auth git-credential'
+
       - name: Record a flaky failure
+        env:
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
         if: env.CONCLUSION == 'success'
         run: |
           failed="$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/1/jobs" \
             --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')"
           [ -n "$failed" ] || exit 0
           title="Stabilize flaky CI jobs: $failed"
-          if GH_TOKEN="$AUTOMATION_TOKEN" gh issue list --repo "$REPOSITORY" --state open --label follow-up \
+          if gh issue list --repo "$REPOSITORY" --state open --label follow-up \
               --search "\"$title\" in:title" --json number --jq '.[0].number' | grep -q .; then
             echo "A follow-up already tracks these jobs."; exit 0
           fi
-          GH_TOKEN="$AUTOMATION_TOKEN" gh label create follow-up --repo "$REPOSITORY" --color C5DEF5 \
+          gh label create follow-up --repo "$REPOSITORY" --color C5DEF5 \
             --description "Non-blocking review finding to triage" >/dev/null 2>&1 || true
           body="CI on main failed in the first attempt of $RUN_URL ($SHA) and passed on the rerun.
           Failed jobs: $failed.
 
           Quarantine or fix the flaky test (see \`.claude/skills/sw-factory/skills/shared/rules/flaky-tests.md\`).
           Not authorized for implementation: triage it first."
-          GH_TOKEN="$AUTOMATION_TOKEN" gh issue create --repo "$REPOSITORY" --title "$title" \
+          gh issue create --repo "$REPOSITORY" --title "$title" \
             --label follow-up --label type:maintenance --body "$body" ||
-            GH_TOKEN="$AUTOMATION_TOKEN" gh issue create --repo "$REPOSITORY" --title "$title" \
+            gh issue create --repo "$REPOSITORY" --title "$title" \
               --label follow-up --body "$body"
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        if: env.CONCLUSION == 'failure' && env.ATTEMPT != '1'
-        with:
-          ref: main
-          fetch-depth: 50
-          token: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         if: env.CONCLUSION == 'failure' && env.ATTEMPT != '1'
         with: { version: "0.13.7", enable-cache: false }
 
       - name: Revert an automatic merge, or report the failure
+        env:
+          GH_TOKEN: ${{ vars.ELIMS_AUTOMATION_MODE == 'app' && steps.app.outputs.token || vars.ELIMS_AUTOMATION_MODE == 'bot' && secrets.ELIMS_BOT_TOKEN || '' }}
         if: env.CONCLUSION == 'failure' && env.ATTEMPT != '1'
         run: |
-          export GH_TOKEN="$AUTOMATION_TOKEN"
           read -r pr branch title merged_label < <(gh api "repos/$REPOSITORY/commits/$SHA/pulls" \
             --jq '.[0] | "\(.number // "") \(.head.ref // "") \(.title // "" | @base64) \([.labels[].name] | index("auto-merge") != null)"')
           title="$(printf '%s' "$title" | base64 -d 2>/dev/null || true)"

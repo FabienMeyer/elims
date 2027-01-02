@@ -178,3 +178,56 @@ def test_owner_can_review_automation_pr_but_service_cannot_approve(monkeypatch):
     review["user"] = {"login": "Owner", "type": "User"}
     record = gates.authenticated_gate(2, issue=1, commit=head)
     assert record and record.actor == "Owner" and record.commit == head
+
+
+@pytest.mark.parametrize(
+    ("name", "job_id", "permissions", "writes"),
+    [
+        ("learn", "learn", {"contents": "write", "pull-requests": "write"}, 1),
+        ("report", "report", {"contents": "read", "issues": "write"}, 1),
+        ("status", "update", {"contents": "read", "actions": "read", "issues": "write", "pull-requests": "read"}, 2),
+        (
+            "main-guard",
+            "guard",
+            {"contents": "write", "actions": "read", "issues": "write", "pull-requests": "write"},
+            2,
+        ),
+    ],
+)
+def test_maintenance_identity(name, job_id, permissions, writes):
+    job = yaml.safe_load((WORKFLOWS / f"elims-{name}.yml").read_text())["jobs"][job_id]
+    assert "github.ref == 'refs/heads/main'" in job["if"]
+    assert "secrets." not in str(job.get("env", {}))
+    steps = job["steps"]
+    if name == "main-guard":
+        for step in steps[:2]:
+            assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
+        steps = steps[2:]
+    checkout, mint, probe = steps[:3]
+    assert checkout["with"]["ref"] == "refs/heads/main"
+    assert checkout["with"]["persist-credentials"] is False and "token" not in checkout["with"]
+    assert mint["uses"] == "actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349"
+    assert mint["if"].startswith("vars.ELIMS_AUTOMATION_MODE == 'app'")
+    assert {
+        k.removeprefix("permission-"): v for k, v in mint["with"].items() if k.startswith("permission-")
+    } == permissions
+    assert "automation_identity.py" in probe["run"]
+    assert ("!gh auth git-credential" in probe["run"]) == (name in {"learn", "main-guard"})
+    assert probe["env"]["ELIMS_GATE_OWNERS"] == "${{ vars.ELIMS_GATE_OWNERS }}"
+    assert probe["env"]["ELIMS_EXPECTED_LOGIN"] == "${{ vars.ELIMS_AUTOMATION_LOGIN }}"
+    token = probe["env"]["GH_TOKEN"]
+    assert "steps.app.outputs.token" in token and "secrets.ELIMS_BOT_TOKEN" in token
+    consumers = [step for step in steps[3:] if "run" in step]
+    assert len(consumers) == writes
+    for step in consumers:
+        assert step["env"]["GH_TOKEN"] == token
+        assert "always()" not in step.get("if", "")
+        if name == "main-guard":
+            assert step["if"] in probe["if"]
+        else:
+            assert "if" not in probe
+
+
+def test_no_legacy_token_in_workflows():
+    for path in WORKFLOWS.glob("*.y*ml"):
+        assert "ELIMS_AUTOMATION_TOKEN" not in path.read_text(), path

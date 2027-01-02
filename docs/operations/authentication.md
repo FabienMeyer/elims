@@ -117,8 +117,8 @@ investigate the warning before reenabling it.
 
 ## Trusted publication
 
-Keep Actions disabled during setup. Delivery, planning, feature, label waves
-and merge require an explicit identity. Before publication, the trusted job
+Keep Actions disabled during setup. Delivery, planning, feature, label waves,
+merge, learn, main guard, status and report require an explicit identity. Before publication, the trusted job
 checks the authenticated viewer and update access to the configured user
 Project. Missing configuration or denied access stops the job. Delivery
 checkpoints bind the verified login and mode to the run. Start a fresh run
@@ -156,9 +156,26 @@ Keep the human merge check and verify owner approval on a service-authored
 pull request against the exact revision. Record the run, login, mode and
 revision, never HTTP headers or credentials.
 
-Keep `ELIMS_AUTOMATION_TOKEN` for learn, main guard, status and report.
-The owner retires it only after migrating those consumers and validating
-the replacement. For rollback, keep Actions disabled, revert the identity
+Learn and main guard use the GitHub CLI credential helper for pushes.
+Checkout never persists a publication token. Main guard uses the built-in
+job token to inspect CI and retry failed jobs once. Its issue and revert
+steps use the verified service identity. Manual runs of these four
+maintenance workflows must target `main`.
+
+| Workflow | App repository permissions |
+| --- | --- |
+| Learn | Contents and pull requests write |
+| Main guard | Contents, issues and pull requests write, Actions read |
+| Status | Contents, pull requests and Actions read, issues write |
+| Report | Contents read, issues write |
+
+No workflow in this revision reads `ELIMS_AUTOMATION_TOKEN`. Before the
+owner retires the old token, verify the deployed revision and test a
+lesson PR, a status issue update, a report update and the main guard's
+retry, follow-up and revert paths in a test repository. Confirm the actor
+on each write and verify that denied Project access stops publication.
+Record the run IDs and outcomes without credentials.
+For rollback, keep Actions disabled, revert the identity
 change and review the restored credential paths before any restart. A code
 revert never authorizes restoring a retired PAT. See the
 [rollback drill](afk-implementation.md#factory-rollback-drill).
