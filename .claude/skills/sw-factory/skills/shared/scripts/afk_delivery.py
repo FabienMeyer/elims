@@ -515,23 +515,28 @@ def deliver_chapters(
     checkpoint = runner.manifest.snapshot()
     published = durable and runner.manifest.published(args.chapter, head)
     retry_id = ""
-    retry = False
     if durable and checkpoint["last_head"] == head and args.chapter in checkpoint["completed_chapters"]:
         runner.manifest.remote_tip = None
         return checkpoint["outcome"] or "chapter-complete"
-    if (
-        durable
-        and (blocker := checkpoint["blocker"])
-        and blocker["chapter"] == args.chapter
-        and blocker["verdict"] in RETRYABLE_STOPS
-    ):
-        if retry_id := os.environ.get("ELIMS_RETRY_ID", ""):
+    if published and getattr(args, "session_result", None) == "cancelled":
+        raise ValueError("session cancelled after publication")
+    if durable and not published:
+        blocker = checkpoint["blocker"]
+        if blocker and blocker["chapter"] == args.chapter and blocker["verdict"] in RETRYABLE_STOPS:
+            runner.manifest.append("chapter-retry", {"chapter": args.chapter})
+        if not runner.manifest.snapshot()["blocker"] and (retry_id := os.environ.get("ELIMS_RETRY_ID", "")):
             flow = load_flow()
             notes = flow.delivery_notes(flow.issue_comments(repo, leaf["issue"]))
             if not notes or notes[-1].get("class") != "retrying" or notes[-1].get("retry_id") != retry_id:
                 raise ValueError("retry dispatch does not match the latest delivery note")
-        runner.manifest.append("chapter-retry", {"chapter": args.chapter})
-        retry = True
+        if getattr(args, "session_result", None) == "cancelled":
+            runner.manifest.assert_resumable(head)
+            pending = next((key for key in CHAPTERS if key not in checkpoint["completed_chapters"]), None)
+            if checkpoint["outcome"] or pending != args.chapter:
+                raise ValueError("unexpected cancelled chapter")
+            runner.manifest.start_chapter(pending, int(leaf.get("retry_budget", 3)), retry_id=retry_id)
+            runner.manifest.block_chapter(pending, "session-cancelled")
+            return "session-cancelled"
     if not runner.dry_run:
         update_policy(runner, leaf, base)
     if single and args.chapter != "ch05":
@@ -598,7 +603,10 @@ def deliver_chapters(
 
     def move(to: str) -> None:
         nonlocal current
-        runner.status(leaf, owner, project, current, to)
+        if durable and current == "Blocked":
+            runner.status(leaf, owner, project, current, to, reconcile=True)
+        else:
+            runner.status(leaf, owner, project, current, to)
         current = to
 
     if published:
@@ -613,8 +621,12 @@ def deliver_chapters(
         elif actual != current:
             raise ValueError("Project status differs from the publication checkpoint")
         current = "Implementation" if pending == "ch05" else resume_status(completed)
-    elif retry and completed and runner.project_status(leaf, owner, project) == "Blocked":
-        runner.status(leaf, owner, project, "Blocked", current)
+    elif durable and completed and not saved:
+        actual = runner.project_status(leaf, owner, project)
+        if actual == "Blocked":
+            runner.status(leaf, owner, project, actual, current, reconcile=True)
+        elif actual != current:
+            raise ValueError("Project status differs from the chapter checkpoint")
     if not published and (not completed or saved):
         # A re-run after a stop starts from the real Project status (Blocked, or a later chapter).
         actual = runner.project_status(leaf, owner, project)
@@ -1027,7 +1039,10 @@ def publish_one(
     key = args.chapter
     started = time.monotonic()
     try:
-        if args.session_result != "success" or args.artifact.is_symlink() or not args.artifact.is_dir():
+        cancelled = args.session_result == "cancelled" and runner_checkpoint.enabled()
+        if not cancelled and (
+            args.session_result != "success" or args.artifact.is_symlink() or not args.artifact.is_dir()
+        ):
             raise ValueError("no successful session")
         stage = "candidate checkout failed"
         split_checkout(args, runner, leaf)
@@ -1035,6 +1050,9 @@ def publish_one(
         outcome = deliver_chapters(args, runner, leaf, config)
         if runner.manifest is not None:
             runner_checkpoint.save_checkpoint(runner.root, runner.manifest)
+        if cancelled:
+            runner.failure(leaf, config, key, stage, cancelled=True)
+            return 1
         if not outcome.startswith(("chapter-complete", "ready-to-merge", "ready-for-human-acceptance")):
             if not runner.stop_attempted:
                 runner.failure(leaf, config, key, "unexpected chapter outcome")

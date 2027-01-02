@@ -383,15 +383,20 @@ Each delivery writes append-only events to
 policy version, workflow profile, risk, and approved artifact hashes. Chapter
 checkpoints additionally bind the candidate head and report.
 
-On restart, the runner skips only completed chapters whose identity and head
-still match. It also skips remote mutations with completed idempotency keys.
+On restart, the runner skips completed chapters whose identity and head
+still match. A matching publication checkpoint also lets it skip the model
+session for an unfinished chapter. It skips recorded remote mutations except
+when restoring the observed Blocked status to the expected chapter status.
 Changed artifacts, branch, base, policy, profile, risk, or candidate head stop
 recovery. Retryable session stops can resume automatically. A human gate
 still requires a recorded decision. Never delete or edit manifest events
 to clear a blocker. A restart reuses the current chapter
 attempt and skips mutations recorded for that attempt. Only a fresh
 `flow.py retry --apply` dispatch matching the latest trusted retry note advances
-the attempt on a stored retryable stop. Replaying the same dispatch consumes
+an existing unpublished attempt, even if the previous job left no blocker.
+If the trusted publisher runs after a session cancellation, it records
+a retryable stop without reading the handoff. A cancelled publisher itself
+may leave no event. Replaying the same dispatch consumes
 no additional attempt. The leaf budget includes the first attempt. Without
 durable recovery, separate jobs do not share attempt history.
 

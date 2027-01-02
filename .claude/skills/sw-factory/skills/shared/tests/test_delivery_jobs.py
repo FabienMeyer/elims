@@ -85,6 +85,7 @@ def test_missing_artifact_blocks(tmp_path):
     [
         (False, None),
         (True, None),
+        *[(False, key) for key in CHAPTERS],
         *[
             (False, item)
             for item in (
@@ -181,6 +182,19 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume, interrup
             max_turns=10,
             permission_mode="auto",
         )
+        if interrupt == chapter and not restarted:
+            args.role = "publish"
+            args.session_result = "cancelled"
+            runner = PublicationRunner(trusted, True, False, stage / "publication/logs", execute=agents)
+            assert delivery.publish_one(args, runner, leaf(), fixtures.CONFIG) == 1
+            assert agents.project == "Blocked"
+            events = fixtures.git(bare, "show", "refs/elims/runs/7:events.jsonl")
+            assert json.loads(events.splitlines()[-1])["data"] == {"chapter": chapter, "verdict": "session-cancelled"}
+            schedule_retry(delivery, monkeypatch)
+            remaining = list(CHAPTERS)
+            previous = None
+            restarted = True
+            continue
         work = stage / "session-work"
         work.mkdir()
         assert delivery.session_one(args, source, leaf(), work) == 0
@@ -211,6 +225,8 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume, interrup
         assert not (trusted / "sample.py").exists()
         assert fixtures.git(bare, "show", f"{fixtures.BRANCH}:sample.py") == "VALUE = 1"
         if chapter == "ch08":
+            if interrupt in CHAPTERS:
+                assert runner.manifest.snapshot()["attempts"][interrupt] == 2
             assert not output.exists()
             break
         result = dict(line.split("=") for line in output.read_text().splitlines())
