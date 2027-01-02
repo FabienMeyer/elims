@@ -42,7 +42,11 @@ jobs:
 
   authorize:
     needs: config
-    if: needs.config.outputs.enabled == 'true' && github.ref == 'refs/heads/main'
+    environment: factory-production
+    if: >-
+      needs.config.outputs.enabled == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-feature.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     steps:
       - name: Allow completed leaf events
@@ -132,7 +136,11 @@ jobs:
 
   publish:
     needs: [config, authorize, session]
-    if: always() && needs.authorize.result == 'success'
+    environment: factory-production
+    if: >-
+      always() && needs.authorize.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-feature.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:

@@ -118,7 +118,8 @@ investigate the warning before reenabling it.
 ## Trusted publication
 
 Keep Actions disabled during setup. Delivery, planning, feature, label waves,
-merge, learn, main guard, status and report require an explicit identity. Before publication, the trusted job
+merge, learn, main guard, status and report require an explicit identity.
+Before publication, the trusted job
 checks the authenticated viewer and update access to the configured user
 Project. Missing configuration or denied access stops the job. Delivery
 checkpoints bind the verified login and mode to the run. Start a fresh run
@@ -129,6 +130,30 @@ the trusted authorization job before scheduling a model session. Its App
 token requests only repository contents read access. The dedicated bot
 alternative retains its configured scopes. Neither token is passed to the
 session. Publication repeats the check with its own credential.
+
+### Configure the publication environment
+
+Complete these steps before enabling Actions. A workflow reference can
+create an empty environment automatically. It does not configure branch
+restrictions or move any secrets.
+
+1. In **Settings → Environments**, create `factory-production`. Under
+   **Deployment branches and tags**, choose **Selected branches and tags**.
+   Add only the branch `main` and no tags. Leave required reviewers and wait
+   timers unset. If branch restrictions are unavailable, keep publication
+   disabled until the repository supports them.
+2. Protect `main` and review changes to workflow files and trusted runner
+   code. Any workflow allowed on that branch can request the environment.
+   The environment alone does not enforce a workflow allowlist.
+3. Store only the selected publication credential (`ELIMS_APP_PRIVATE_KEY`
+   or `ELIMS_BOT_TOKEN`) as an environment secret. Remove repository copies
+   and exclude this repository from organization secrets of the same names.
+   Otherwise a job outside the environment could still read a copy. Keep
+   the model credential separate. Model jobs do not use this environment.
+4. Keep nonsecret mode, login, owner and App ID variables at repository
+   scope so trigger checks can read them before job admission.
+
+### Select the service identity
 
 1. Set `ELIMS_AUTOMATION_LOGIN` to the exact service login. Exclude the repository
    owner, Project owner and gate owners from automation.
@@ -179,6 +204,32 @@ For rollback, keep Actions disabled, revert the identity
 change and review the restored credential paths before any restart. A code
 revert never authorizes restoring a retired PAT. See the
 [rollback drill](afk-implementation.md#factory-rollback-drill).
+
+### Verify workflow provenance (HV-05)
+
+Merge and status use `pull_request_target` for same-repository PR events.
+The 15 jobs that use publication credentials require both
+`refs/heads/main` and their own workflow path at that ref. A different
+workflow ref blocks the job. CI still uses `pull_request` and checks the
+candidate separately. Under SPEC-003 AC-3 the merge runner checks out
+the event base SHA for a main target and trusted main for an integration
+target. The integration SHA is input data only. Never run PR head code
+or consume candidate artifacts in the privileged PR jobs.
+
+During hosted qualification, use a test repository and synthetic secrets.
+
+1. Confirm an off-main dispatch, a tag and a PR from a fork cannot start
+   privileged PR work. Verify an off-main environment deployment is denied
+   even when the test workflow omits its own ref check.
+2. Change a harmless marker in a candidate workflow. For both main and
+   integration targets, verify the trusted definition runs, the PR marker
+   is absent, and the checkout matches AC-3. Record the event, workflow
+   ref, checkout SHA, candidate SHA and deployment result. If GitHub reports
+   an integration ref instead of main, keep the job blocked.
+3. Confirm that a model job cannot read either publication secret and
+   that missing credentials stop publication. Check only presence flags.
+   Never log values. Confirm that authorized publication needs no extra
+   environment review and still enforces the existing human gates.
 
 ### Supply acceptance evidence for automated merge
 

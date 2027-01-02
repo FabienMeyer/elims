@@ -192,7 +192,8 @@ permissions:
 Use a verified service identity for ELIMS publication. Follow
 `docs/operations/authentication.md` to configure a repository-scoped GitHub
 App or a dedicated bot with access to the user-owned Project. Keep the
-private key and bot token in Actions secrets. The publication jobs verify
+selected private key or bot token only in the main-only GitHub environment
+`factory-production`. The publication jobs verify
 the expected login and Project access before writing. Never use the
 maintainer's personal token for automation.
 

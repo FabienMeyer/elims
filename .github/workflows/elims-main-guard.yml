@@ -37,7 +37,11 @@ jobs:
 
   guard:
     needs: config
-    if: needs.config.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    environment: factory-production
+    if: >-
+      needs.config.outputs.enabled == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-main-guard.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

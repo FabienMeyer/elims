@@ -24,20 +24,20 @@ TRUSTED = {
 # Shell text cannot be proven safe by substring checks. Review changed jobs
 # against the trusted base before accepting a new digest, including env and actions.
 REVIEWED = {
-    "elims-planning": "2767a81ff4a9c2d443908d10e2689cf646700b7b9229fab1015ff33858d09d08",
-    "elims-feature": "c308fc5808ed4f86a3fa8f75e6621cc788cbdce53abc5a664d007e08bdeaca83",
-    "elims-label-waves": "182c033a4357b77c7cc051aabd2b5567b6d68ea1e96950e8db2a3e9084898cd8",
-    "elims-learn": "a4d1d4024f86f9771baddcf6474f5950fac9eb607cabea5c8162db7cfd55553f",
-    "elims-main-guard": "25571f7f9e3729d325aac2360ca0811405f395cab960420008d637611b679c4b",
-    "elims-merge": "0de14d0907c673722293bc3ee3bff3ee4c89dbd87d6ea36999a7623fd8c723df",
-    "elims-report": "351aac3f0ec33931e759b4b552ece8f21df663b4a1a628c4a3cb106904ac8987",
-    "elims-status": "0880a662b8d2e31fe11cce05267c624dfee33aeb2a1ed87a4384cfae1d15943f",
+    "elims-planning": "ce938a0be2bdcfb182824eee389690a0f8a300982664f21d524e21cda8bc9492",
+    "elims-feature": "9ffc7ebf8b14b21623ad7fe75be6538952b7f815b5579032ade492119b704c8d",
+    "elims-label-waves": "3eb649695d3d038b312d0a2a39345d9c07cec6b7def6fd454466efcb440be24d",
+    "elims-learn": "a13f2d2a496d7eba5086fb655763bbd67fd010e28dee3f210cfa88753fd3c0a5",
+    "elims-main-guard": "c1eea9e2ae5f56500100afd89264b8bd405214a98aa04f510164dd83a55efeae",
+    "elims-merge": "d9358b1e0aedea405cd9e878a8b2dd8c6617715de89ef83437994c7790f26ee5",
+    "elims-report": "78241d9c423304f6c8ed7841b7e522b1f061b87ffe4f222841095d216b8fe806",
+    "elims-status": "fca78b80eeb57d1c821247e2b6abec9ce866bba77ebccb625b2cdb1902efc094",
 }
 DELIVERY = {
-    "publish_ch05": "1412fd830519ae0b2a87923d3166844ecd1a4a18b67f77a5d1ea7f045555bfa1",
-    "publish_ch06": "446c7e17fc14fe80e4e314abe8535e8ecaacb3be40c20d1df644b2ebbb9643f1",
-    "publish_ch07": "27cab74e85907fed0fbe8e55d0c06d462d4aa60642fb04a3f9f1d197e1af3623",
-    "publish_ch08": "55821d7f8c49a85010ed57ed8d973563ee42d0da4d34e062acfc38d7177e20f1",
+    "publish_ch05": "306f5d29502637b70514b9458a6423c32f6a593651447c3ad861aa25f867e6b1",
+    "publish_ch06": "c3d46a01f0f91708359e263789652a4e8e4b03340c3065943a6603abfe890233",
+    "publish_ch07": "725190b385acd00b9f921799ba6969832ba1a45a5a4e406fdfaf1282b01f4505",
+    "publish_ch08": "37edb7e53499566abd2ae891317c45779f8c551b43d08e7c54110a7e50176b25",
 }
 
 
@@ -108,9 +108,9 @@ def read(name: str) -> dict:
 
 
 PREFLIGHT = {
-    "elims-delivery": "ac078b4e28ea3761ae254bd92177179cb4282a6ef4ed0290e8e5be5ad745db90",
-    "elims-planning": "ac078b4e28ea3761ae254bd92177179cb4282a6ef4ed0290e8e5be5ad745db90",
-    "elims-feature": "9f9beea41e3e19843332654d2f136bb4f5425cf8f43ca647f31bcf1366b388e6",
+    "elims-delivery": "7b6919040ac30ec875a4560ff68c619359beeeaa6c2c1ffa1c96ffb662c7e7e0",
+    "elims-planning": "feacdfeb7a1eb4f5850e00d260c0b22496db64d24cfabd83f837886b89d249a7",
+    "elims-feature": "22e7c696fe05a186b33dd4f59ad2b2e52dcff8da2f0071a35872f60bd95e92ed",
 }
 
 
@@ -337,3 +337,52 @@ def test_merge_uses_integration_sha_only_as_input():
     merge = next(step for step in steps if "integration-merge" in step.get("run", ""))
     assert merge["env"]["BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
     assert '--base-sha "$BASE_SHA"' in merge["run"]
+
+
+def test_publication_environment_is_exclusive_to_trusted_jobs():
+    expected = set(TRUSTED.items()) | {(name, "authorize") for name in PREFLIGHT}
+    expected.update(("elims-delivery", key) for key in DELIVERY)
+    protected = set()
+    for path in WORKFLOWS.glob("*.y*ml"):
+        workflow = read(path.stem)
+        for key, job in workflow["jobs"].items():
+            environment = job.get("environment")
+            if isinstance(environment, dict):
+                environment = environment["name"]
+            if environment == "factory-production":
+                protected.add((path.stem, key))
+                suffix = (
+                    " && github.ref == 'refs/heads/main' && "
+                    "github.workflow_ref == "
+                    f"format('{{0}}/.github/workflows/{path.name}@refs/heads/main', github.repository)"
+                )
+                assert job["if"].endswith(suffix)
+                assert " || " not in job["if"]
+                assert "CLAUDE_CODE_OAUTH_TOKEN" not in str(job)
+            if any(secret in str(job) for secret in CREDENTIALS):
+                assert environment == "factory-production"
+            if path.stem.startswith("elims-") and key.startswith("session"):
+                assert environment is None
+    assert protected == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "events"),
+    [("elims-merge", ["labeled"]), ("elims-status", ["opened", "closed", "ready_for_review", "labeled"])],
+)
+def test_privileged_pr_events_use_trusted_workflow(name, events):
+    workflow = read(name)
+    triggers = workflow[True]  # PyYAML resolves the unquoted on key as True.
+    assert "pull_request" not in triggers
+    assert triggers["pull_request_target"] == {"types": events}
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in workflow["jobs"]["config"]["if"]
+    assert set(workflow["permissions"].values()) == {"read"}
+    job = workflow["jobs"][TRUSTED[name]]
+    checkout = job["steps"][0]["with"]
+    assert checkout == {"ref": BASE if name == "elims-merge" else "refs/heads/main", "persist-credentials": False}
+    for step in job["steps"]:
+        assert "github.event.pull_request" not in step.get("run", "")
+        assert "download-artifact" not in step.get("uses", "")
+    if name == "elims-merge":
+        assert "pull_request" in read("ci")[True]
+        assert any("-f event=pull_request " in step.get("run", "") for step in job["steps"])

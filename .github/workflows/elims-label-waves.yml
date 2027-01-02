@@ -48,7 +48,11 @@ jobs:
 
   label:
     needs: config
-    if: needs.config.outputs.enabled == 'true'
+    environment: factory-production
+    if: >-
+      needs.config.outputs.enabled == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-label-waves.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

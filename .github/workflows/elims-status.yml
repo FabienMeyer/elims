@@ -9,7 +9,8 @@ name: ELIMS status
 on:
   issues:
     types: [opened, closed, reopened, labeled, unlabeled]
-  pull_request:
+  # Privileged work runs from main. PR revisions are data only.
+  pull_request_target:
     types: [opened, closed, ready_for_review, labeled]
   workflow_run:
     workflows: [ELIMS delivery, ELIMS merge, ELIMS label waves, ELIMS planning, ELIMS feature, ELIMS main guard]
@@ -36,12 +37,17 @@ env:
 jobs:
   config:
     if: >-
+      (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository) &&
       !(github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'elims-status'))
     uses: ./.github/workflows/elims-config.yml
 
   update:
     needs: config
-    if: needs.config.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    environment: factory-production
+    if: >-
+      needs.config.outputs.enabled == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-status.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

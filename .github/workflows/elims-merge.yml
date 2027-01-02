@@ -18,7 +18,8 @@ name: ELIMS merge
 # Publisher identity and token migration: docs/operations/authentication.md
 
 on:
-  pull_request:
+  # Privileged work runs from main. PR revisions are data only.
+  pull_request_target:
     types: [labeled]
 
 permissions:
@@ -46,7 +47,11 @@ jobs:
 
   merge:
     needs: config
-    if: needs.config.outputs.enabled == 'true'
+    environment: factory-production
+    if: >-
+      needs.config.outputs.enabled == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-merge.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

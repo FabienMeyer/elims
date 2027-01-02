@@ -63,7 +63,11 @@ jobs:
 
   authorize:
     needs: config
-    if: needs.config.outputs.enabled == 'true' && github.ref == 'refs/heads/main'
+    environment: factory-production
+    if: >-
+      needs.config.outputs.enabled == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-delivery.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     steps:
       - name: Verify the initiating maintainer before scheduling either job
@@ -161,7 +165,11 @@ jobs:
 
   publish_ch05:
     needs: [config, authorize, session_ch05]
-    if: always() && needs.authorize.result == 'success'
+    environment: factory-production
+    if: >-
+      always() && needs.authorize.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-delivery.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -239,7 +247,11 @@ jobs:
 
   publish_ch06:
     needs: [config, authorize, publish_ch05, session_ch06]
-    if: always() && needs.authorize.result == 'success' && needs.publish_ch05.result == 'success' && needs.publish_ch05.outputs.next == 'ch06'
+    environment: factory-production
+    if: >-
+      always() && needs.authorize.result == 'success' && needs.publish_ch05.result == 'success' && needs.publish_ch05.outputs.next == 'ch06' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-delivery.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -268,7 +280,11 @@ jobs:
 
   publish_ch07:
     needs: [config, authorize, publish_ch06, session_ch07]
-    if: always() && needs.authorize.result == 'success' && needs.publish_ch06.result == 'success' && needs.publish_ch06.outputs.next == 'ch07'
+    environment: factory-production
+    if: >-
+      always() && needs.authorize.result == 'success' && needs.publish_ch06.result == 'success' && needs.publish_ch06.outputs.next == 'ch07' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-delivery.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -297,7 +313,11 @@ jobs:
 
   publish_ch08:
     needs: [config, authorize, publish_ch07, session_ch08]
-    if: always() && needs.authorize.result == 'success' && needs.publish_ch07.result == 'success' && needs.publish_ch07.outputs.next == 'ch08'
+    environment: factory-production
+    if: >-
+      always() && needs.authorize.result == 'success' && needs.publish_ch07.result == 'success' && needs.publish_ch07.outputs.next == 'ch08' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-delivery.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
