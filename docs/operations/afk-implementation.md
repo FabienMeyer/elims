@@ -189,12 +189,17 @@ runner applies them itself; `--publish` and the `rdy-to-implement` label are the
 human authorization. Logs and chapter reports are in `artifacts/afk-delivery/<issue>/`.
 
 The delivery, planning and feature runners replace known credential values and
-tokens beginning with `ghp_`, `github_pat_` or `sk-ant-` with `[REDACTED]` in
+tokens beginning with `ghp_`, `ghs_`, `github_pat_` or `sk-ant-` with `[REDACTED]` in
 logs, reports, comments, manifests, receipts and uploaded files. The runner
 checks the whole upload directory again after redaction. If a secret remains
 or a file cannot be checked, the chapter stops. The workflow uploads files
 only after the runner signals a successful scan, even when a chapter blocks.
 Treat files left behind after a failed scan as sensitive.
+
+The learning, factory report, status and flow commands also mask these
+values in diagnostics and generated output. Project configuration exports
+stop if masking would change a value. This prevents a masked placeholder
+from becoming a workflow input.
 
 Chapter 6 also writes `ISSUE-<number>-ch06.json` and
 `ISSUE-<number>-ch06-assessment.json` under `docs/product/traceability/`. The
@@ -295,7 +300,7 @@ and lists the limitations in a comment on the issue.
 - **To accept them**, run `/accept-limitations <issue> <reason>` in Claude Code.
   It shows each limitation and, after your confirmation, adds
   `ISSUE-<number>-limitations.json` to the leaf branch. Your checkout does not
-  change. Then re-run the delivery. It continues at Chapter 7 and does not
+  change. Complete the owner check below before resuming. Delivery continues at Chapter 7 and does not
   repeat Chapters 5 and 6.
 - **To reject them**, delete the leaf branch, fix the cause, and re-run the
   delivery. It starts at Chapter 5.
@@ -305,11 +310,19 @@ uses no Claude session. The decision applies only to the listed limitations,
 the exact evidence receipt, and the exact code. If one of them changes, the
 decision is not valid. Only the pushed leaf branch counts, and the runner
 blocks a chapter whose agents added or changed a decision file. The record
-contains your Git user name and your reason, and the repository keeps it.
+contains the approver name and reason. Automation identities cannot accept
+limitations, even in warning mode.
 
-The runner cannot verify who pushed the decision. Anyone with write access to
-the repository can push a file to the leaf branch, the same as for the other
-evidence files.
+In strict mode, prepare a separate review PR from the saved candidate against
+the delivery base before applying the decision. Use a branch such as
+`proof/limitations-42` so it cannot be mistaken for the delivery branch.
+Pass `--gate-pr <number> --by <owner-login>` to the apply command. Advance the
+proof branch to the resulting decision commit. The named gate owner must
+approve that PR head or apply a commit-bound `elims-approved` label. Keep
+the proof head fixed while the delivery branch advances. Do not merge the
+proof PR. Each check compares the canonical decision JSON with the file
+changed by that PR and checks the current approval. The PR number alone
+does not authorize a waiver. Missing proof warns outside strict mode.
 
 ### Documentation and acceptance evidence
 
@@ -327,7 +340,13 @@ Chapter 8 uses a structured human-supplied receipt at
 executor, time, environment, exact candidate commit, every scenario result,
 and durable evidence. `/accept` rejects legacy prose containing only the words
 `human-accepted`, a receipt for another commit, and missing or non-passing
-Chapter 6 or Chapter 7 assessments. A `risk:low` or `risk:medium` label waives this
+Chapter 6 or Chapter 7 assessments. The human receipt stays local.
+For both leaf and feature acceptance, the command reads assessments and
+any required limitation evidence from GitHub at the exact PR head, even
+in preview mode. Local assessment files cannot replace missing evidence.
+It rechecks the open PR head before each state change.
+
+A `risk:low` or `risk:medium` label waives this
 gate only for trivial or standard changes whose approved factors do not
 independently require human acceptance. CI and the merge workflow still recheck the exact PR head.
 
@@ -407,16 +426,17 @@ fix, a merge conflict of the integration branch, or the feature acceptance.
 
 `.claude/skills/sw-factory/skills/shared/scripts/afk_planning.py` plans every approved package
 whose plan is not published. It works on `chore/no-issue-plan-<prd>` and keeps
-the proposed plan there. The publisher records policy approval locally and pushes
-the approval with the verified publication mapping. An interrupted publication
+the proposed plan there. In warning mode the publisher records policy approval locally. In strict
+mode it stops for [owner review](authentication.md#publish-a-plan-with-strict-gates).
+The verified issue mapping is separate from the approved document. An interrupted publication
 can retry from the proposal. Review a conflicting issue or a branch containing
 changes beyond proposed planning documents before restarting.
 
 | Stage | Who | Result |
 | --- | --- | --- |
 | shape | headless `/delivery-planning-orchestrator` (autopilot mode) | Product review when needed, proposed plan with `product_review: pass` and `issue_review: pass` |
-| approve | the runner: `flow.py approve-plan <plan> --apply` | `approved_by: ELIMS autopilot`, `approval_basis` naming your definition approval, `delivery_mode: feature` |
-| publish | trusted runner using the base issue and label helpers | Issues and hierarchy on GitHub without `rdy-to-implement`; mapping recorded in the plan |
+| approve (warning mode only) | the runner: `flow.py approve-plan <plan> --apply` | `approved_by: ELIMS autopilot`, `approval_basis` naming your definition approval, `delivery_mode: feature` |
+| publish | trusted runner using the base issue and label helpers | Issues and hierarchy on GitHub without `rdy-to-implement`; mapping recorded beside the plan |
 | merge | the runner | Plan pull request merged after CI; the push starts the label waves |
 
 The agents take the recommended option for reversible delivery decisions and
@@ -448,7 +468,7 @@ Use the issue-plan template with the tracking identifier, one draft per child,
 parents before children, and explicit planned labels. All stable identifiers
 are checked before the first issue write. A conflicting issue stops publication.
 The runner checks the returned numbers, titles, URLs, markers and labels, then
-writes the publication table. The label-wave workflow owns readiness.
+writes the publication record. The label-wave workflow owns readiness.
 A failed planning session opens or updates the planning issue.
 
 ```powershell
@@ -661,8 +681,8 @@ of this repository does nothing until its own file names it. The scripts read
 the same file, so it is the only place that names the repository and Project.
 
 Follow the [automation identity setup](authentication.md#trusted-publication)
-for planning, delivery, feature, label waves and merge. Retain the legacy
-secret for the remaining consumers. Model access is configured separately.
+for all nine publication workflows, including learn, main guard, status
+and report. Model access is configured separately.
 
 - `CLAUDE_CODE_OAUTH_TOKEN`: created with `claude setup-token`. `ELIMS planning`,
   `ELIMS delivery`, and `ELIMS feature` use it. Their runs use the owner's Claude
@@ -768,7 +788,9 @@ review, the security receipt named with the GitHub issue number.
 The documentation writer can change docs and README.md files, plus Markdown
 pages in the docs directories of explicitly owned backend, frontend and
 package components. Root mkdocs.yml and CHANGELOG.md remain out of scope.
-A newly derived risk factor still requires fresh Chapter 6 evidence. Chapter 8 is
+Chapter 7 cannot rewrite approved or accepted artifacts, decision assessments
+or change packages. Its only writable traceability file is its assigned
+Chapter 7 receipt. A newly derived risk factor still requires fresh Chapter 6 evidence. Chapter 8 is
 read-only. An analyst is limited to product, specification and decision
 documents. Security and system validation use their assigned receipt,
 and electronics may also write under hardware.

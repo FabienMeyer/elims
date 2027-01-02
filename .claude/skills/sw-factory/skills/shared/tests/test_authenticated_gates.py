@@ -215,3 +215,58 @@ def test_empty_owner_list_never_authenticates(evidence, monkeypatch):
     path, _ = evidence
     monkeypatch.delenv("ELIMS_GATE_OWNERS")
     assert not flow.load(path).approved
+
+
+def test_app_acting_for_owner_cannot_supply_human_evidence(evidence):
+    path, api = evidence
+    app = {"slug": "chatgpt-codex-connector"}
+    assert not gates.comment_author({"user": OWNER, "performed_via_github_app": app})
+    assert gates.comment_author({"user": OWNER, "performed_via_github_app": None})
+    api["pulls/7/reviews"].append({**api["pulls/7/reviews"][0], "performed_via_github_app": app})
+    assert not flow.load(path).approved
+    api["pulls/7"]["labels"] = [{"name": "elims-approved"}]
+    api["issues/7/events"].append(
+        dict(
+            event="labeled", label={"name": "elims-approved"}, actor=OWNER, commit_id=HEAD, performed_via_github_app=app
+        )
+    )
+    assert not flow.load(path).approved
+
+
+def test_strict_limitation_decision_needs_owner_on_exact_content(evidence):
+    import json
+
+    _, api = evidence
+    receipt = {"review_anchor": "abc"}
+    decision = gates.limitation_decision(12, receipt, ["one"], "Owner", "reason", "2026-12-01")
+
+    def problem():
+        return gates.limitation_decision_problem(decision, 12, receipt, ["one"])
+
+    assert problem()
+    decision["gate_pr"] = 7
+    path = "docs/product/traceability/ISSUE-12-limitations.json"
+    api["pulls/7/files"] = [{"filename": path, "status": "added"}]
+    blob = {
+        "encoding": "base64",
+        "content": base64.b64encode((json.dumps(decision, indent=2, sort_keys=True) + "\n").encode()).decode(),
+    }
+    api[f"contents/{path}?ref={HEAD}"] = blob
+    assert problem() is None
+    decision["reason"] = "other"
+    assert problem()
+    decision["reason"] = "reason"
+    review = api["pulls/7/reviews"][0]
+    review["user"] = {"login": "Other", "type": "User"}
+    assert problem()
+    review["user"] = OWNER
+    review["commit_id"] = "b" * 40
+    assert problem()
+
+
+@pytest.mark.parametrize("actor", ["ELIMS autopilot", "github-actions[bot]", "@Service"])
+def test_limitation_automation_is_invalid_even_in_warning_mode(monkeypatch, actor):
+    monkeypatch.setenv("ELIMS_AUTOMATION_LOGIN", "service")
+    monkeypatch.delenv("ELIMS_AUTHENTICATED_GATES", raising=False)
+    decision = gates.limitation_decision(12, {}, ["one"], actor, "reason", "2026-12-01")
+    assert gates.limitation_decision_problem(decision, 12, {}, ["one"])

@@ -15,6 +15,8 @@ FLAGS = {
     "--permission-mode",
     # --max-turns is sent at runtime but omitted from some client help screens.
     "--plugin-dir",
+    "--settings",
+    "--setting-sources",
     "--strict-mcp-config",
     "--mcp-config",
     "--output-format",

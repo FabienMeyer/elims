@@ -10,7 +10,7 @@ status transitions, or minimum evidence.
 | 1. Discovery | Assessed change and focused PRD | Profile and evidence contract | PRD approval |
 | 2. Definition | Specification and architecture result | Acceptance-to-evidence mapping | Definition approval |
 | 3. Product validation | Independently reviewed package | Policy and planted-case checks | Required findings resolved |
-| 4. Delivery planning | Approved, published leaf graph | Dependencies, ownership, retry budget, per-leaf factors | None: the definition approval authorizes the reviewed plan |
+| 4. Delivery planning | Approved, published leaf graph | Dependencies, ownership, retry budget, per-leaf factors | Owner review of the plan PR for protected paths or when authenticated gates are enforced |
 | 5. Implementation | Reviewed implementation | TDD, traceability, review anchor | Independent code review |
 | 6. Verification | Verified and agent-validated candidate | Evidence receipt and confidence assessment | Medium confidence or blockers |
 | 7. Documentation | Reviewed reader-facing documentation | Impact, freshness, and drift assessment | Required documentation findings |
@@ -83,9 +83,23 @@ does not establish that an operational step has passed.
 ## Automation boundary
 
 The planning runner executes Chapters 3–4 after the human definition approval
-and records the plan's policy approval; it stops at any decision that changes
-approved scope or behavior, accepts a new risk, or lowers a profile. The AFK
-runner can execute Chapters 5–7 and prepare Chapter 8. It can continue
+and stops if a decision changes approved scope or behavior, accepts a new
+risk, or lowers a profile. With authenticated gates enabled, every plan
+requires owner review. Otherwise, policy approval is available only when
+the Parallel ownership table lists no protected paths.
+
+For example, a leaf that owns `.github/workflows/build.yml` must declare
+`infrastructure` in its Change factors. Configure `ELIMS_GATE_OWNERS`,
+prepare the final plan with `/approve --gate-pr <number>`, and obtain
+an authenticated owner review of that exact PR head before publication.
+An issue label or a policy approval cannot grant this exception. For an
+already published plan, delivery checks each affected leaf before starting
+a model session. If the check fails, correct the plan and obtain review
+before retrying. Other leaves keep their existing scope. The final diff
+check still applies, including to tooling changes in the root
+`pyproject.toml` where project metadata alone is exempt.
+
+The AFK runner can execute Chapters 5–7 and prepare Chapter 8. It can continue
 past a gate only when the policy, receipts, anchors, and run manifest agree.
 It cannot approve requirements, lower a profile, resolve its own blocker,
 simulate human acceptance, authorize production access, or waive sensitive
@@ -98,8 +112,12 @@ production, or infrastructure changes.
 
 ### Trusted checkout and cache policy
 
-The merge job reads the pull request base SHA, including when the base is
-an integration branch. It runs the base copy of `flow.py`. The status job
+For a PR targeting `main`, the merge job runs the base revision of `flow.py`.
+For integration targets it checks out `refs/heads/main` and passes the
+integration base SHA to the merge check as data. It rejects other targets
+before minting the App token. This exception to the literal base SHA rule
+in SPEC-003 AC-3 requires owner review. The reusable configuration job
+reads its scripts and settings from `main`. The status job
 runs `status.py` from `main`. Learn, report, label waves and main guard also
 check out `main`. Main guard builds a revert in a separate worktree so the
 project helper continues to execute from the original checkout.
@@ -113,7 +131,10 @@ validates it outside the base checkout and owns remote writes. A failed session
 still schedules its publisher after maintainer authorization. Only the publisher
 may select the next chapter and its starting head.
 
-Automation jobs disable the setup-uv cache. Jobs using setup-node also disable
+Automation, documentation and release jobs disable the setup-uv cache.
+The runner removes `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`, `GITHUB_ENV` and
+`GITHUB_PATH` from child environments. This limits accidental writes and
+does not replace job isolation. Jobs using setup-node also disable
 automatic package-manager caching. Do not add cache save or restore steps.
 Planning and feature use the same pinned checkout, read-only session and
 separate publisher. The workflow inventory allows no mixed credential job.

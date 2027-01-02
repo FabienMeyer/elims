@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -261,6 +262,24 @@ def result_text(stream: str) -> str:
     return text
 
 
+def session_settings(candidate: Path) -> str:
+    """Bind both guards to the runner checkout, independent of the working directory."""
+    groups = []
+    for matcher, script in (("Bash|PowerShell", "guard_gated_mutations.py"), ("mcp__.*", "guard_mcp.py")):
+        path = SHARED / "hooks" / script
+        if path.resolve(strict=True) != path or not path.is_file() or path.is_relative_to(candidate.resolve()):
+            raise ValueError("Session guard must be a regular file outside the candidate")
+        hook = {
+            "type": "command",
+            "command": shlex.join([sys.executable, "-I", "-S", str(path)]),
+            "shell": "bash",
+            "timeout": 15,
+            "onFailure": "block",
+        }
+        groups.append({"matcher": matcher, "hooks": [hook]})
+    return json.dumps({"hooks": {"PreToolUse": groups}})
+
+
 def plugin_hash(root: Path) -> str:
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*")):
@@ -339,6 +358,9 @@ class Runner(PublicationRunner):
         command = [binary, "-p", "--permission-mode", args.permission_mode, "--max-turns", str(args.max_turns)]
         # Headless sessions skip project-enabled plugins, so load the factory plugin explicitly.
         command += ["--plugin-dir", str(plugin)]
+        if getattr(args, "role", None) == "session":
+            # Ignore user/project/local settings, including candidate-controlled hook commands.
+            command += ["--setting-sources", "", "--settings", session_settings(self.root)]
         # MCP tool definitions cost context on every turn, so start no MCP server unless the chapter needs one.
         command += ["--strict-mcp-config"]
         if chapter.browser:

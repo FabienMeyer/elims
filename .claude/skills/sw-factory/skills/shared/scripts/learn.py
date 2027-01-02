@@ -34,6 +34,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import redact
 from session_stream import authored_strings
 
 LEARNING = Path(".claude/learning")
@@ -116,7 +117,7 @@ def record(path: Path, observations: Iterable[Observation]) -> int:
         existing = {line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()}
     lines = []
     for item in observations:
-        line = json.dumps(item.record(), sort_keys=True, ensure_ascii=False)
+        line = json.dumps(redact.data(item.record()), sort_keys=True, ensure_ascii=False)
         if line not in existing:
             existing.add(line)
             lines.append(line)
@@ -189,7 +190,7 @@ class Candidate:
     def line(self) -> str:
         seen = ", ".join(self.sources)
         reason = f"{self.overrides} human override(s)" if self.overrides else f"seen in {len(self.sources)} sources"
-        return f"- {self.lesson} ({reason}: {seen}) <!-- pattern: {self.pattern} -->"
+        return redact.text(f"- {self.lesson} ({reason}: {seen}) <!-- pattern: {self.pattern} -->")
 
 
 def candidates(
@@ -231,8 +232,9 @@ def lesson_count(text: str) -> int:
     return len(KNOWN.findall(active))
 
 
+@redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--threshold", type=int, default=3, help="distinct sources before a pattern is a lesson")
     parser.add_argument("--override-threshold", type=int, default=2, help="sources with a human override")

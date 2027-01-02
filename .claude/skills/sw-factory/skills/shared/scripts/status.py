@@ -60,6 +60,7 @@ def load_flow() -> ModuleType:
 
 flow = load_flow()
 
+import redact  # noqa: E402
 from merge_readiness import GATE_OFFLINE, comment_pages, strict_gates  # noqa: E402
 
 
@@ -371,18 +372,19 @@ def build(root: Path, offline: bool) -> Report:
     return report
 
 
+@redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     report = build(args.root.resolve(), args.offline)
     if args.json:
-        print(json.dumps(asdict(report), indent=2))
+        print(json.dumps(redact.data(asdict(report)), indent=2))
     else:
         generated = dt.datetime.now(dt.UTC).strftime("%Y-%m-%d %H:%M UTC")
-        print(render(report, generated))
+        print(redact.text(render(report, generated)))
     return 0
 
 

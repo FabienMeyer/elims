@@ -77,6 +77,8 @@ def main() -> int:
         if args.head:
             parser.error("--review-start requires the actual reviewer worktree")
         reference = git("rev-parse", "--verify", "--end-of-options", f"{args.review_start}^{{commit}}", cwd=root)
+        if git("rev-parse", "HEAD", cwd=root) != reference:
+            raise SystemExit("review-invalid: reviewer HEAD changed")
         changed = session_changes(root, reference)
         if changed:
             raise SystemExit("review-invalid: " + json.dumps(changed))

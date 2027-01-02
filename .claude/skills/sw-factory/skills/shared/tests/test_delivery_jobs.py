@@ -432,10 +432,7 @@ def test_lockfile_package_is_not_a_token(monkeypatch):
 
 def test_config_and_timeout_boundary():
     config = yaml.safe_load((WORKFLOW.parent / "elims-config.yml").read_text())
-    assert (
-        config["jobs"]["read"]["steps"][0]["with"]["ref"]
-        == "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}"
-    )
+    assert config["jobs"]["read"]["steps"][0]["with"]["ref"] == "refs/heads/main"
     for name in ["delivery", "feature", "planning"]:
         jobs = yaml.safe_load((WORKFLOW.parent / f"elims-{name}.yml").read_text())["jobs"]
         sessions = [job for key, job in jobs.items() if key.startswith("session")]
@@ -520,6 +517,8 @@ def test_session_child_with_synthetic_job_surfaces(tmp_path, monkeypatch, leak):
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-model")
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+    monkeypatch.setenv("GITHUB_ENV", str(tmp_path / "env"))
+    monkeypatch.setenv("GITHUB_PATH", str(tmp_path / "path"))
     canary = "synthetic-publisher"
     if leak == "env":
         monkeypatch.setenv("FIXTURE_VALUE", canary)
@@ -537,7 +536,7 @@ import json, os, subprocess
 from pathlib import Path
 assert os.environ['GH_TOKEN'] == 'synthetic-reader'
 assert os.environ['CLAUDE_CODE_OAUTH_TOKEN'] == 'synthetic-model'
-assert not {'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'}.intersection(os.environ)
+assert not {'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'GITHUB_ENV', 'GITHUB_PATH'}.intersection(os.environ)
 samples = [
     *[value.encode() for value in os.environ.values()],
     subprocess.check_output(['git', 'config', '--file', 'fixture.gitconfig', '--list']),
@@ -561,3 +560,32 @@ print(json.dumps(dict(type='result', subtype='success', is_error=False, result='
     verdict = runner.claude(contracts["ch05"], "fixture", args)
     assert verdict == ("implementation-complete" if leak == "none" else "implementation-blocked")
     assert canary not in (tmp_path / "logs/ch05.jsonl").read_text()
+
+
+@pytest.mark.parametrize("delivery", [True, False])
+def test_changed_hook_blocks_candidate_checkout(tmp_path, delivery):
+    import afk_delivery
+    import afk_planning
+
+    hooks = ".claude/skills/sw-factory/skills/shared/hooks"
+
+    class Checkout:
+        log_dir = tmp_path / "logs"
+
+        def run(self, command, **kwargs):
+            if command[1] == "diff":
+                if delivery:
+                    assert hooks in command
+                else:
+                    assert "--no-renames" in command
+                return hooks + "/guard_mcp.py"
+            if command[1] == "for-each-ref":
+                return "feat/1-test"
+            return "base"
+
+    with pytest.raises(ValueError, match="session control"):
+        if delivery:
+            leaf = {"state": "OPEN", "ready": True, "issue": 1}
+            afk_delivery.split_checkout(argparse.Namespace(chapter="ch05"), Checkout(), leaf)
+        else:
+            afk_planning.job_checkout(Checkout(), "integration/1-test", planning=False)

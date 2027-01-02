@@ -70,6 +70,7 @@ def attach_sub_issue(repo: str, parent: int, child: int) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Find or upsert an issue by its ELIMS stable identifier.")
+    parser.allow_abbrev = False
     parser.add_argument("--repo", required=True, help="OWNER/REPOSITORY")
     parser.add_argument("--stable-id", required=True)
     parser.add_argument("--title")

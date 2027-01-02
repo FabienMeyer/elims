@@ -10,6 +10,12 @@ The factory checks the GitHub action and the revision it covers. A name, a date
 or an approval status in a file cannot establish who acted. This rule concerns
 factory gates only. It does not authorize access to application routes.
 
+A GitHub comment, review or label event attributed to an application through
+`performed_via_github_app` cannot establish a human decision, even when the
+displayed login is a gate owner. A dedicated automation account can still
+acknowledge a planning answer. See the [limitations procedure](afk-implementation.md#accept-limitations)
+for the approval of a verification exception.
+
 ### Configuration and rollout
 
 The owner controls these values in the trusted runner environment. A workflow
@@ -23,10 +29,10 @@ must explicitly pass its configuration to the process.
 | `ELIMS_AUTOMATION_LOGIN` | Dedicated automation login to exclude even if it appears in the owner list. Keep bot and service accounts out of that list. |
 | `GITHUB_REPOSITORY` | Trusted GitHub repository in `owner/name` form. Local checks can use `GH_REPO` when this value is absent. |
 
-The delivery workflow passes the durable recovery variable. Trusted
-publication jobs read the gate owner list. Current workflow files do not
-forward `ELIMS_AUTHENTICATED_GATES` to the runner. Setting only the repository
-variable leaves those jobs in warning mode. Before claiming enforcement,
+The planning, delivery, feature, label-wave, merge and status workflows
+forward the gate mode, gate owners and automation login from repository
+variables. An unset mode still selects warning mode. Delivery also passes
+the durable recovery variable. Before claiming enforcement,
 review the trusted workflow mapping and test that missing or stale approval
 blocks the exact candidate. Follow the
 [owner checklist](workflow-reference.md#owner-rollout-checklist).
@@ -39,9 +45,11 @@ to a document or receipt.
 
 ### Approve a document
 
-1. Open the approval pull request. Put its numeric identifier in the document's
-   front matter, for example `gate_pr: 42`. Complete the approval fields and
-   commit the final file before requesting approval.
+1. Have a separate account open the approval PR. GitHub does not allow PR
+   authors to approve their own PR. On that branch, run
+   `/approve <paths> --gate-pr 42 --by <owner-login>` with the real number.
+   The command writes the locator and approval fields. It does not approve
+   the PR. Commit the final files before requesting review.
 2. Have a listed owner approve that exact head. The check looks up the current
    head, the review state, the list of files changed in that PR and the file
    contents at that head. A dismissed review or a later request for changes
@@ -57,6 +65,27 @@ actor, action, PR number, commit and SHA-256 of the exact bytes. It fails if
 there is no proof, including in warning mode. Save the output with the run
 evidence. A saved record is an audit aid. Every live check reads GitHub again.
 A new head needs fresh approval. Line-ending changes also change the digest.
+
+### Publish a plan with strict gates
+
+1. After the independent reviews pass, the planning runner stops at the
+   proposed plan and requests owner review. It cannot grant policy approval.
+2. Use a separate approval PR based on main that includes the reviewed
+   proposal and required product review. Apply the document procedure above
+   to the proposed plan. Keep the approval PR head fixed. Merge the approved
+   files into main without changing their bytes. Retire the old planning
+   branch after preserving the work so a fresh run starts from main.
+3. Verify the PRD, specification, architecture result and plan with
+   `flow.py gate-record` before resuming planning for the PRD. Revisions
+   beyond a historical baseline need new proof. Never update the historical
+   digest to bypass review.
+4. The trusted publisher writes a sibling `<plan-stem>.publication.json`
+   containing the repository, plan ID, SHA-256 of the approved file and
+   verified issue numbers. It leaves the approved plan unchanged, including
+   its original pending field. Review the mapping on its own publication
+   PR. A missing approval, stale digest or invalid mapping blocks strict
+   delivery. The wave runner checks the issue markers before labeling.
+   Existing published plans with inline tables remain readable.
 
 ### Accept a candidate
 
@@ -88,8 +117,9 @@ investigate the warning before reenabling it.
 
 ## Trusted publication
 
-Keep Actions disabled during setup. Delivery, planning, feature, label waves
-and merge require an explicit identity. Before publication, the trusted job
+Keep Actions disabled during setup. Delivery, planning, feature, label waves,
+merge, learn, main guard, status and report require an explicit identity.
+Before publication, the trusted job
 checks the authenticated viewer and update access to the configured user
 Project. Missing configuration or denied access stops the job. Delivery
 checkpoints bind the verified login and mode to the run. Start a fresh run
@@ -100,6 +130,30 @@ the trusted authorization job before scheduling a model session. Its App
 token requests only repository contents read access. The dedicated bot
 alternative retains its configured scopes. Neither token is passed to the
 session. Publication repeats the check with its own credential.
+
+### Configure the publication environment
+
+Complete these steps before enabling Actions. A workflow reference can
+create an empty environment automatically. It does not configure branch
+restrictions or move any secrets.
+
+1. In **Settings → Environments**, create `factory-production`. Under
+   **Deployment branches and tags**, choose **Selected branches and tags**.
+   Add only the branch `main` and no tags. Leave required reviewers and wait
+   timers unset. If branch restrictions are unavailable, keep publication
+   disabled until the repository supports them.
+2. Protect `main` and review changes to workflow files and trusted runner
+   code. Any workflow allowed on that branch can request the environment.
+   The environment alone does not enforce a workflow allowlist.
+3. Store only the selected publication credential (`ELIMS_APP_PRIVATE_KEY`
+   or `ELIMS_BOT_TOKEN`) as an environment secret. Remove repository copies
+   and exclude this repository from organization secrets of the same names.
+   Otherwise a job outside the environment could still read a copy. Keep
+   the model credential separate. Model jobs do not use this environment.
+4. Keep nonsecret mode, login, owner and App ID variables at repository
+   scope so trigger checks can read them before job admission.
+
+### Select the service identity
 
 1. Set `ELIMS_AUTOMATION_LOGIN` to the exact service login. Exclude the repository
    owner, Project owner and gate owners from automation.
@@ -115,19 +169,67 @@ session. Publication repeats the check with its own credential.
    those scopes span its accessible resources. Grant repository write and
    Project edit access. There is no automatic credential fallback.
 
-A service label or claim cannot establish human acceptance. Delivery labels
-require a User sender with write access. App events cannot start this path.
+A service label or claim cannot establish human acceptance. For delivery
+and merge labels, a User sender must have write, maintain or admin permission.
+In App mode a Bot sender must exactly match the configured installation login,
+including the `[bot]` suffix. The job must also verify the App identity and
+Project access before proceeding. Dispatches use the same sender checks.
+A dedicated bot account with a User identity still needs write access.
+Confirm actual event types and installation permissions on the hosted runner.
 Check the handoff on a test leaf before relying on unattended delivery.
 Keep the human merge check and verify owner approval on a service-authored
 pull request against the exact revision. Record the run, login, mode and
 revision, never HTTP headers or credentials.
 
-Keep `ELIMS_AUTOMATION_TOKEN` for learn, main guard, status and report.
-The owner retires it only after migrating those consumers and validating
-the replacement. For rollback, keep Actions disabled, revert the identity
+Learn and main guard use the GitHub CLI credential helper for pushes.
+Checkout never persists a publication token. Main guard uses the built-in
+job token to inspect CI and retry failed jobs once. Its issue and revert
+steps use the verified service identity. Manual runs of these four
+maintenance workflows must target `main`.
+
+| Workflow | App repository permissions |
+| --- | --- |
+| Learn | Contents and pull requests write |
+| Main guard | Contents, issues and pull requests write, Actions read |
+| Status | Contents, pull requests and Actions read, issues write |
+| Report | Contents read, issues write |
+
+No workflow in this revision reads `ELIMS_AUTOMATION_TOKEN`. Before the
+owner retires the old token, verify the deployed revision and test a
+lesson PR, a status issue update, a report update and the main guard's
+retry, follow-up and revert paths in a test repository. Confirm the actor
+on each write and verify that denied Project access stops publication.
+Record the run IDs and outcomes without credentials.
+For rollback, keep Actions disabled, revert the identity
 change and review the restored credential paths before any restart. A code
 revert never authorizes restoring a retired PAT. See the
 [rollback drill](afk-implementation.md#factory-rollback-drill).
+
+### Verify workflow provenance (HV-05)
+
+Merge and status use `pull_request_target` for same-repository PR events.
+The 15 jobs that use publication credentials require both
+`refs/heads/main` and their own workflow path at that ref. A different
+workflow ref blocks the job. CI still uses `pull_request` and checks the
+candidate separately. Under SPEC-003 AC-3 the merge runner checks out
+the event base SHA for a main target and trusted main for an integration
+target. The integration SHA is input data only. Never run PR head code
+or consume candidate artifacts in the privileged PR jobs.
+
+During hosted qualification, use a test repository and synthetic secrets.
+
+1. Confirm an off-main dispatch, a tag and a PR from a fork cannot start
+   privileged PR work. Verify an off-main environment deployment is denied
+   even when the test workflow omits its own ref check.
+2. Change a harmless marker in a candidate workflow. For both main and
+   integration targets, verify the trusted definition runs, the PR marker
+   is absent, and the checkout matches AC-3. Record the event, workflow
+   ref, checkout SHA, candidate SHA and deployment result. If GitHub reports
+   an integration ref instead of main, keep the job blocked.
+3. Confirm that a model job cannot read either publication secret and
+   that missing credentials stop publication. Check only presence flags.
+   Never log values. Confirm that authorized publication needs no extra
+   environment review and still enforces the existing human gates.
 
 ### Supply acceptance evidence for automated merge
 

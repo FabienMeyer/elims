@@ -240,6 +240,7 @@ def reconcile_project(config: dict[str, Any], apply: bool) -> list[dict[str, Any
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.allow_abbrev = False
     parser.add_argument("--apply", action="store_true", help="Apply the reported reconciliation")
     args = parser.parse_args()
     labels = load_yaml(ROOT / ".github" / "labels.yml")

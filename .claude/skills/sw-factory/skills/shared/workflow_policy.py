@@ -291,32 +291,6 @@ def feature_acceptance_required(
 
 # A profile grant and the protected-path exception are independent requirements.
 PROTECTED_ROOTS = (".claude", ".github", ".githooks", "scripts", "tools", ".gitlab")
-PROTECTED_FILES = frozenset(
-    {
-        ".mcp.json",
-        ".pre-commit-config.yaml",
-        ".coveragerc",
-        "pytest.ini",
-        "ruff.toml",
-        ".ruff.toml",
-        "tox.ini",
-        "Makefile",
-        "CLAUDE.md",
-        "AGENTS.md",
-        "conftest.py",
-        "workflow_policy.py",
-        "guard_gated_mutations.py",
-        ".gitattributes",
-        ".gitmodules",
-    }
-)
-SESSION_PROFILES = {"ch05": "implementer", "ch06": "verification", "ch07": "documentation", "ch08": "reviewer"}
-
-
-# Module names are exact path components, never substring matches.
-SECURITY_MODULES = frozenset(
-    {"auth", "authn", "authz", "authentication", "authorization", "security", "permissions", "access_control"}
-)
 CHECKER_CONFIGS = frozenset(
     {
         "pyproject.toml",
@@ -333,7 +307,43 @@ CHECKER_CONFIGS = frozenset(
         "vitest.config.ts",
         "playwright.config.ts",
         "mkdocs.yml",
+        "mkdocs.yaml",
+        "biome.json",
+        "biome.jsonc",
+        ".biome.json",
+        ".biome.jsonc",
+        ".mypy.ini",
+        "tsconfig.json",
+        "tsconfig.app.json",
+        "tsconfig.base.json",
+        "tsconfig.node.json",
+        "tsconfig.test.json",
+        "vite.config.ts",
+        ".yamllint.yml",
+        ".markdownlint-cli2.jsonc",
+        "docs/hooks.py",
     }
+)
+
+
+PROTECTED_FILES = (CHECKER_CONFIGS - {"pyproject.toml"}) | frozenset(
+    {
+        ".mcp.json",
+        "Makefile",
+        "CLAUDE.md",
+        "AGENTS.md",
+        "workflow_policy.py",
+        "guard_gated_mutations.py",
+        ".gitattributes",
+        ".gitmodules",
+    }
+)
+SESSION_PROFILES = {"ch05": "implementer", "ch06": "verification", "ch07": "documentation", "ch08": "reviewer"}
+
+
+# Module names are exact path components, never substring matches.
+SECURITY_MODULES = frozenset(
+    {"auth", "authn", "authz", "authentication", "authorization", "security", "permissions", "access_control"}
 )
 
 
@@ -344,7 +354,7 @@ def derived_factors(paths: list[str] | tuple[str, ...]) -> set[str]:
         parts = path.casefold().split("/")
         if path.startswith(("backend/alembic/", "backend/app/alembic/")):
             factors.add("migration")
-        if parts[0] in {".claude", ".github"} or parts[-1] in CHECKER_CONFIGS:
+        if parts[0] in {".claude", ".github"} or parts[-1] in CHECKER_CONFIGS or path.casefold() in CHECKER_CONFIGS:
             factors.add("infrastructure")
         if parts[0] == "frontend":
             factors.add("user-interface")

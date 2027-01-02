@@ -84,6 +84,17 @@ def component_docs(ownership: list[str]) -> set[str]:
     return roots
 
 
+def protected_path(path: str, files: frozenset[str], roots: tuple[str, ...], *, project_only: bool = False) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return (
+        path.split("/", 1)[0] in roots
+        or name in files
+        or name.casefold() in files
+        or path.casefold() in files
+        or (name == "pyproject.toml" and not (path == name and project_only))
+    )
+
+
 def scope_violations(
     profile: str,
     paths: list[str],
@@ -108,11 +119,9 @@ def scope_violations(
         if any(p in {"", ".", ".."} for p in parts) or not path.isprintable() or "\\" in path:
             return False
         name = parts[-1]
-        protected = (
-            parts[0] in protected_roots
-            or name in protected_files
-            or (name == "pyproject.toml" and not (path == name and project_only))
-        )
+        protected = protected_path(path, protected_files, protected_roots, project_only=project_only)
+        if path.startswith("docs/product/issues/") and path.endswith(".publication.json"):
+            return False
         if path.startswith(".claude/learning/observations/"):
             return False
         if protected and not (declared and approved):
@@ -139,6 +148,14 @@ def scope_violations(
         if profile == "analyst":
             return path.startswith(("docs/product/", "docs/specifications/", "docs/decisions/"))
         if profile == "documentation":
+            if path.casefold().startswith(evidence):
+                return path == receipt and bool(
+                    re.fullmatch(r"docs/product/traceability/ISSUE-[1-9][0-9]*-ch07\.json", path)
+                )
+            if path.casefold().startswith(("docs/product/changes/", "docs/decisions/assessments/")):
+                return False
+            if path.startswith("docs/") and {"approved", "accepted"}.intersection(path.casefold().split("/")):
+                return False
             if re.match(r"^(?:backend|frontend|packages/[^/]+)/docs/", path):
                 return path.startswith(component_roots) and name.endswith(".md")
             return path.startswith("docs/") or name == "README.md"

@@ -189,26 +189,13 @@ permissions:
   pull-requests: write
 ```
 
-Project operations need a maintainer's token. The ELIMS workflows read it from
-the `ELIMS_AUTOMATION_TOKEN` secret; `docs/operations/afk-implementation.md`
-gives its type and scopes. A Project that a user account owns needs a personal
-access token (classic): a fine-grained token cannot access it. Store the token
-in GitHub, not in this repository:
-
-1. Open the repository on GitHub.
-2. Open **Settings**.
-3. Select **Secrets and variables**, then **Actions**.
-4. Create the repository secret `ELIMS_AUTOMATION_TOKEN`.
-
-Reference the secret only from a workflow environment or action input:
-
-```yaml
-env:
-  GH_TOKEN: ${{ secrets.ELIMS_AUTOMATION_TOKEN }}
-```
-
-Use an organization-level secret when several repositories need the same
-automation, and restrict its repository access policy.
+Use a verified service identity for ELIMS publication. Follow
+`docs/operations/authentication.md` to configure a repository-scoped GitHub
+App or a dedicated bot with access to the user-owned Project. Keep the
+selected private key or bot token only in the main-only GitHub environment
+`factory-production`. The publication jobs verify
+the expected login and Project access before writing. Never use the
+maintainer's personal token for automation.
 
 ## Audit the live configuration
 

@@ -219,6 +219,7 @@ def dry_issue(number: int) -> dict[str, Any]:
 @redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
     parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.allow_abbrev = False
     parser.add_argument("--issue", type=int, required=True, help="a leaf or the main tracking issue of the plan")
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--base", default="origin/main")

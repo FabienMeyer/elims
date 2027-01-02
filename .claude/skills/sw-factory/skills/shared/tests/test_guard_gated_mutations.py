@@ -187,3 +187,45 @@ def test_opaque_shell_segments_are_denied(command):
 )
 def test_plain_commands_still_work(command):
     assert verdict(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "timeout 60 gh pr merge 1",
+        "nice gh pr merge 1",
+        "echo 1 | xargs gh pr merge",
+        "sudo -u root gh pr merge 1",
+        "command -p gh pr merge 1",
+        "time -p gh pr merge 1",
+        "exec -a x gh pr merge 1",
+        "setsid gh pr merge 1",
+        "stdbuf -o0 gh pr merge 1",
+        "if true; then gh pr merge 1; fi",
+        "while true; do gh pr merge 1; done",
+        "{ gh pr merge 1; }",
+        "! gh pr merge 1",
+        "node -e '1'",
+        "node --eval '1'",
+        "perl -e '1'",
+        "ruby -e '1'",
+        "uv run --with x python -c 'pass'",
+        "gh pr -R o/r merge 1",
+        "gh api -XPUT repos/o/r/pulls/3/merge",
+    ],
+)
+def test_wrapped_human_operations(command):
+    assert verdict(command) == "deny"
+
+
+@pytest.mark.parametrize("flag", ["--apply", "--publish"])
+def test_mutation_prefixes_require_confirmation(flag):
+    for end in range(3, len(flag) + 1):
+        assert verdict(f"python runner.py {flag[:end]}") == "ask"
+
+
+def test_wrapper_options():
+    assert verdict("timeout --unknown 60 gh pr merge 1") == "ask"
+    assert verdict("uv run --with x python runner.py --apply") == "ask"
+    assert verdict("uv run --with x python runner.py --check") is None
+    assert verdict("gh api -XGET repos/o/r") is None

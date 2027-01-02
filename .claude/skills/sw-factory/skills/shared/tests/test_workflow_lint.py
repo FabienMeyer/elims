@@ -8,8 +8,9 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[6] / ".github/workflows"
-BASE = "${{ github.event.pull_request.base.sha }}"
+BASE = "${{ github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha || 'refs/heads/main' }}"
 CREDENTIALS = ("ELIMS_AUTOMATION_TOKEN", "ELIMS_APP_PRIVATE_KEY", "ELIMS_BOT_TOKEN")
+MAINTENANCE = {"elims-learn", "elims-report", "elims-status", "elims-main-guard"}
 TRUSTED = {
     "elims-planning": "publish",
     "elims-feature": "publish",
@@ -23,20 +24,20 @@ TRUSTED = {
 # Shell text cannot be proven safe by substring checks. Review changed jobs
 # against the trusted base before accepting a new digest, including env and actions.
 REVIEWED = {
-    "elims-planning": "2767a81ff4a9c2d443908d10e2689cf646700b7b9229fab1015ff33858d09d08",
-    "elims-feature": "c308fc5808ed4f86a3fa8f75e6621cc788cbdce53abc5a664d007e08bdeaca83",
-    "elims-label-waves": "182c033a4357b77c7cc051aabd2b5567b6d68ea1e96950e8db2a3e9084898cd8",
-    "elims-learn": "a40d65940ad6eec8959b57ee4f11fe0844d0499aff411d8f09f7bb1f474c3596",
-    "elims-main-guard": "2b53f27631c041570a5958227bb4715b83c3b611dafdef65a530ce73c54be9de",
-    "elims-merge": "7df024ade97a6f3763094313adc4705ced5e8d8ed863f8a545a65e09937d9e35",
-    "elims-report": "09f91a5d2276a38c7f2a543996c734de79a908ae8830bdaf284d3d2dfd89b71b",
-    "elims-status": "fa532a005b09595f89cb113053d54a53d307d5127551874175afdebb964037a6",
+    "elims-planning": "ce938a0be2bdcfb182824eee389690a0f8a300982664f21d524e21cda8bc9492",
+    "elims-feature": "9ffc7ebf8b14b21623ad7fe75be6538952b7f815b5579032ade492119b704c8d",
+    "elims-label-waves": "3eb649695d3d038b312d0a2a39345d9c07cec6b7def6fd454466efcb440be24d",
+    "elims-learn": "a13f2d2a496d7eba5086fb655763bbd67fd010e28dee3f210cfa88753fd3c0a5",
+    "elims-main-guard": "c1eea9e2ae5f56500100afd89264b8bd405214a98aa04f510164dd83a55efeae",
+    "elims-merge": "d9358b1e0aedea405cd9e878a8b2dd8c6617715de89ef83437994c7790f26ee5",
+    "elims-report": "78241d9c423304f6c8ed7841b7e522b1f061b87ffe4f222841095d216b8fe806",
+    "elims-status": "fca78b80eeb57d1c821247e2b6abec9ce866bba77ebccb625b2cdb1902efc094",
 }
 DELIVERY = {
-    "publish_ch05": "1412fd830519ae0b2a87923d3166844ecd1a4a18b67f77a5d1ea7f045555bfa1",
-    "publish_ch06": "446c7e17fc14fe80e4e314abe8535e8ecaacb3be40c20d1df644b2ebbb9643f1",
-    "publish_ch07": "27cab74e85907fed0fbe8e55d0c06d462d4aa60642fb04a3f9f1d197e1af3623",
-    "publish_ch08": "55821d7f8c49a85010ed57ed8d973563ee42d0da4d34e062acfc38d7177e20f1",
+    "publish_ch05": "306f5d29502637b70514b9458a6423c32f6a593651447c3ad861aa25f867e6b1",
+    "publish_ch06": "c3d46a01f0f91708359e263789652a4e8e4b03340c3065943a6603abfe890233",
+    "publish_ch07": "725190b385acd00b9f921799ba6969832ba1a45a5a4e406fdfaf1282b01f4505",
+    "publish_ch08": "37edb7e53499566abd2ae891317c45779f8c551b43d08e7c54110a7e50176b25",
 }
 
 
@@ -53,6 +54,10 @@ def lint(name: str, job_id: str, job: dict) -> set[str]:
         if action == "actions/checkout":
             checkouts.append(step)
             expected = BASE if name == "elims-merge" else "main"
+            if name in MAINTENANCE:
+                expected = "refs/heads/main"
+                if inputs.get("persist-credentials") is not False or "token" in inputs:
+                    errors.add("persistent checkout credential")
             if publication:
                 expected = "${{ github.sha }}"
             if inputs.get("ref") != expected or "repository" in inputs or "path" in inputs:
@@ -70,7 +75,7 @@ def lint(name: str, job_id: str, job: dict) -> set[str]:
                 errors.add("artifact in trusted checkout")
             continue
         if (
-            name in {"elims-delivery", "elims-feature", "elims-planning", "elims-label-waves", "elims-merge"}
+            name in {*TRUSTED, "elims-delivery"}
             and step.get("uses") == "actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349"
         ):
             if not checkouts or "permission-workflows" in inputs or "owner" in inputs or "repositories" in inputs:
@@ -103,9 +108,9 @@ def read(name: str) -> dict:
 
 
 PREFLIGHT = {
-    "elims-delivery": "77abda0495ab9fa060bd115ef9c566a7e23de53bc3e4aa5294c856daecad1a5f",
-    "elims-planning": "77abda0495ab9fa060bd115ef9c566a7e23de53bc3e4aa5294c856daecad1a5f",
-    "elims-feature": "e50c8a203f9fe8e0af4025b318a1cfd3d64e2924db29a4acd368c7d7d732ed50",
+    "elims-delivery": "7b6919040ac30ec875a4560ff68c619359beeeaa6c2c1ffa1c96ffb662c7e7e0",
+    "elims-planning": "feacdfeb7a1eb4f5850e00d260c0b22496db64d24cfabd83f837886b89d249a7",
+    "elims-feature": "22e7c696fe05a186b33dd4f59ad2b2e52dcff8da2f0071a35872f60bd95e92ed",
 }
 
 
@@ -164,7 +169,15 @@ def test_reject_unsafe_steps(bad: dict, reason: str) -> None:
     assert reason in lint("elims-merge", "merge", {"steps": [*steps, bad]})
 
 
-@pytest.mark.parametrize("ref", [None, "main", "${{ github.sha }}", "${{ github.event.pull_request.head.sha }}"])
+@pytest.mark.parametrize(
+    "ref",
+    [
+        None,
+        "${{ github.event.pull_request.base.sha }}",
+        "${{ github.sha }}",
+        "${{ github.event.pull_request.head.sha }}",
+    ],
+)
 def test_reject_wrong_merge_ref(ref: str | None) -> None:
     job = read("elims-merge")["jobs"]["merge"]
     job["steps"][0]["with"] = {"ref": ref}
@@ -228,3 +241,148 @@ def test_preflight_before_paid_session(name: str) -> None:
         if key.startswith("session"):
             assert "authorize" in session["needs"]
             assert "always()" not in session.get("if", "")
+
+
+def test_gate_consumers_inherit_trusted_variables():
+    consumers = set()
+    for path in WORKFLOWS.glob("elims-*.yml"):
+        workflow = read(path.stem)
+        for job_id, job in workflow["jobs"].items():
+            for step in job.get("steps", []):
+                script = step.get("run", "")
+                if not any(
+                    name in script
+                    for name in ("afk_planning.py", "afk_delivery.py", "afk_feature.py", "flow.py", "status.py")
+                ):
+                    continue
+                if path.stem == "elims-config" and "flow.py config" in script:
+                    continue
+                consumers.add(path.stem)
+                env = {**workflow.get("env", {}), **job.get("env", {}), **step.get("env", {})}
+                for key in ("ELIMS_AUTHENTICATED_GATES", "ELIMS_GATE_OWNERS", "ELIMS_AUTOMATION_LOGIN"):
+                    assert env.get(key) == "${{ vars." + key + " }}", (path, job_id, key)
+    assert consumers == {
+        "elims-" + name for name in ("planning", "delivery", "feature", "label-waves", "merge", "status")
+    }
+
+
+def test_sparse_config_entrypoint(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+
+    steps = next(iter(read("elims-config")["jobs"].values()))["steps"]
+    files = steps[0]["with"]["sparse-checkout"].splitlines()
+    for name in files:
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(WORKFLOWS.parents[1] / name, target)
+    script = next(name for name in files if name.endswith("/flow.py"))
+    subprocess.run([sys.executable, "-I", "-S", script, "config"], cwd=tmp_path, check=True)  # noqa: S603
+
+
+@pytest.mark.parametrize("workflow", ["docs", "release"])
+def test_builds_do_not_restore_session_caches(workflow):
+    steps = [step for job in read(workflow)["jobs"].values() for step in job.get("steps", [])]
+    setup = [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@")]
+    assert setup and all(step["with"]["enable-cache"] is False for step in setup)
+    assert not any(step.get("uses", "").lower().startswith("actions/cache") for step in steps)
+
+
+@pytest.mark.parametrize("name", ["delivery", "feature", "planning", "merge"])
+def test_trigger_authority_matrix(name):
+    import subprocess
+
+    workflow = read("elims-" + name)
+    jobs = workflow["jobs"]
+    job = jobs["merge" if name == "merge" else "authorize"]
+    digest = (REVIEWED if name == "merge" else PREFLIGHT)["elims-" + name]
+    assert hashlib.sha256(json.dumps(job, sort_keys=True).encode()).hexdigest() == digest
+    if name in {"delivery", "merge"}:
+        condition = jobs["config"]["if"]
+        assert "github.event.sender.type == 'Bot'" in condition
+        assert "github.event.sender.login == vars.ELIMS_AUTOMATION_LOGIN" in condition
+    step = next(step for step in job["steps"] if "SENDER_TYPE" in step.get("env", {}))
+    assert step["env"]["SENDER_TYPE"] == "${{ github.event.sender.type }}"
+    assert any("automation_identity.py" in step.get("run", "") for step in job["steps"])
+    guard, end, _ = step["run"].partition("\nfi\n")
+    assert end
+    script = 'gh() { printf "%s" "$PERMISSION"; }\n' + guard + end
+    for sender, kind, mode, permission, allowed in [
+        ("owner", "User", "app", "admin", True),
+        ("service", "User", "bot", "write", True),
+        ("outsider", "User", "app", "read", False),
+        ("factory[bot]", "Bot", "app", "none", True),
+        ("factory[bot]", "Bot", "bot", "write", False),
+        ("other[bot]", "Bot", "app", "admin", False),
+        ("factory[bot]", "User", "app", "write", False),
+        ("owner", "Bot", "app", "admin", False),
+    ]:
+        env = dict(
+            SENDER=sender,
+            SENDER_TYPE=kind,
+            TRIGGER_MODE=mode,
+            PERMISSION=permission,
+            ELIMS_AUTOMATION_LOGIN="factory[bot]",
+            REPOSITORY="example/repo",
+            PATH="",
+        )
+        result = subprocess.run(["/bin/bash", "-euc", script], env=env, check=False)  # noqa: S603
+        assert (result.returncode == 0) == allowed, (name, sender, kind, mode)
+
+
+def test_merge_uses_integration_sha_only_as_input():
+    steps = read("elims-merge")["jobs"]["merge"]["steps"]
+    assert steps[0]["with"]["ref"] == BASE
+    merge = next(step for step in steps if "integration-merge" in step.get("run", ""))
+    assert merge["env"]["BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
+    assert '--base-sha "$BASE_SHA"' in merge["run"]
+
+
+def test_publication_environment_is_exclusive_to_trusted_jobs():
+    expected = set(TRUSTED.items()) | {(name, "authorize") for name in PREFLIGHT}
+    expected.update(("elims-delivery", key) for key in DELIVERY)
+    protected = set()
+    for path in WORKFLOWS.glob("*.y*ml"):
+        workflow = read(path.stem)
+        for key, job in workflow["jobs"].items():
+            environment = job.get("environment")
+            if isinstance(environment, dict):
+                environment = environment["name"]
+            if environment == "factory-production":
+                protected.add((path.stem, key))
+                suffix = (
+                    " && github.ref == 'refs/heads/main' && "
+                    "github.workflow_ref == "
+                    f"format('{{0}}/.github/workflows/{path.name}@refs/heads/main', github.repository)"
+                )
+                assert job["if"].endswith(suffix)
+                assert " || " not in job["if"]
+                assert "CLAUDE_CODE_OAUTH_TOKEN" not in str(job)
+            if any(secret in str(job) for secret in CREDENTIALS):
+                assert environment == "factory-production"
+            if path.stem.startswith("elims-") and key.startswith("session"):
+                assert environment is None
+    assert protected == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "events"),
+    [("elims-merge", ["labeled"]), ("elims-status", ["opened", "closed", "ready_for_review", "labeled"])],
+)
+def test_privileged_pr_events_use_trusted_workflow(name, events):
+    workflow = read(name)
+    triggers = workflow[True]  # PyYAML resolves the unquoted on key as True.
+    assert "pull_request" not in triggers
+    assert triggers["pull_request_target"] == {"types": events}
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in workflow["jobs"]["config"]["if"]
+    assert set(workflow["permissions"].values()) == {"read"}
+    job = workflow["jobs"][TRUSTED[name]]
+    checkout = job["steps"][0]["with"]
+    assert checkout == {"ref": BASE if name == "elims-merge" else "refs/heads/main", "persist-credentials": False}
+    for step in job["steps"]:
+        assert "github.event.pull_request" not in step.get("run", "")
+        assert "download-artifact" not in step.get("uses", "")
+    if name == "elims-merge":
+        assert "pull_request" in read("ci")[True]
+        assert any("-f event=pull_request " in step.get("run", "") for step in job["steps"])

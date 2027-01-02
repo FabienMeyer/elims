@@ -24,19 +24,10 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-PROTECTED_NAMES = frozenset(
-    {
-        "biome.json",
-        "biome.jsonc",
-        ".biome.json",
-        ".biome.jsonc",
-        "ruff.toml",
-        ".ruff.toml",
-        "mypy.ini",
-        ".mypy.ini",
-        ".coveragerc",
-    }
-)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from workflow_policy import CHECKER_CONFIGS
+
+PROTECTED_NAMES = CHECKER_CONFIGS - {"pyproject.toml"}
 PROTECTED_TOOL_TABLES = (("ruff",), ("mypy",), ("coverage", "report"))
 OVERRIDE = "ELIMS_ALLOW_CONFIG_EDITS"
 
@@ -90,7 +81,7 @@ def violation(path: Path, tool_name: str, tool_input: dict[str, Any]) -> str | N
     """Return the reason to block the call, or None to allow it."""
     if not path.is_file():
         return None
-    if path.name in PROTECTED_NAMES:
+    if path.name.casefold() in PROTECTED_NAMES or any("/" in name and path.match(name) for name in PROTECTED_NAMES):
         return f"{path.name} configures a checker"
     if path.name != "pyproject.toml":
         return None

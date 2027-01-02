@@ -16,6 +16,7 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "afk_delivery.py"
 PAT = "ghp_" + "A" * 36
+INSTALLATION = "ghs_" + "Z" * 36
 FINE_GRAINED = "github_pat_" + "B" * 22 + "_" + "C" * 59
 ANTHROPIC = "sk-ant-" + "api03_" + "D" * 32 + "-end"
 OPAQUE = "synthetic-opaque-value-724"
@@ -93,7 +94,9 @@ def test_session_log_and_report(tmp_path: Path, text: str, expected: str) -> Non
 
 
 @pytest.mark.parametrize(
-    ("value", "split"), [(PAT, 2), (FINE_GRAINED, 40), (OPAQUE, 11)], ids=["prefix", "body", "env"]
+    ("value", "split"),
+    [(INSTALLATION, 3), (PAT, 2), (FINE_GRAINED, 40), (OPAQUE, 11)],
+    ids=["installation", "prefix", "body", "env"],
 )
 def test_adjacent_stream_deltas_are_safe_when_reassembled(tmp_path: Path, value: str, split: int) -> None:
     def delta(text: str) -> str:
@@ -474,3 +477,85 @@ def test_upload_rechecks_existing_split_session(
     events = [json.loads(line) for line in path.read_bytes().splitlines()]
     joined = "".join(entry["event"]["delta"][field] for entry in events)
     assert (json.loads(joined)["arg"] if field == "partial_json" else joined) == "[REDACTED]"
+
+
+def test_learning_files_and_console_are_masked(tmp_path, capsys):
+    import learn
+
+    folder = tmp_path / learn.LEARNING
+    path = folder / "observations/ISSUE-7.jsonl"
+    body = tmp_path / "pr.md"
+    observation = learn.Observation("test-case", f"Remove {INSTALLATION} and {OPAQUE}", phase="ch05")
+    assert learn.record(path, [observation]) == 1
+    assert learn.record(path, [observation]) == 0
+    assert json.loads(path.read_text())["lesson"] == "Remove [REDACTED] and [REDACTED]"
+    # Existing source files may predate masking.
+    path.write_text(json.dumps(observation.record()) + "\n")
+    assert learn.main(["--root", str(tmp_path), "--threshold", "1", "--write", "--pr-body", str(body)]) == 0
+    for output in (body.read_text(), (folder / "lessons.md").read_text(), capsys.readouterr().out):
+        assert INSTALLATION not in output and OPAQUE not in output
+        assert "Remove [REDACTED] and [REDACTED]" in output
+
+
+def test_factory_report_masks_before_publication(tmp_path, monkeypatch, capsys):
+    import factory_report as report
+
+    output = tmp_path / "report.md"
+    monkeypatch.setattr(report, "collect", lambda *_: [])
+    monkeypatch.setattr(report, "count", lambda *_: 0)
+    monkeypatch.setattr(report, "render", lambda *_: f"{INSTALLATION} {OPAQUE}")
+
+    def publish(_gh, _repo, file):
+        assert file.read_text() == "[REDACTED] [REDACTED]"
+        return INSTALLATION
+
+    monkeypatch.setattr(report, "publish", publish)
+    assert report.main(["--repo", "o/r", "--output", str(output), "--apply"]) == 0
+    assert capsys.readouterr().out == "[REDACTED] [REDACTED]\nReport issue: [REDACTED]\n"
+
+
+def test_status_and_flow_mask_json_and_diagnostics(monkeypatch, capsys):
+    import flow
+    import status
+
+    message = f"{INSTALLATION} {OPAQUE}"
+    monkeypatch.setattr(status, "build", lambda *_: status.Report(notes=[message]))
+    assert status.main(["--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["notes"] == ["[REDACTED] [REDACTED]"]
+    monkeypatch.setattr(flow, "resolve_leaf", lambda *_: {"title": message})
+    assert flow.main(["leaf", "7"]) == 0
+    assert json.loads(capsys.readouterr().out)["title"] == "[REDACTED] [REDACTED]"
+    with pytest.raises(SystemExit):
+        flow.main(["leaf", INSTALLATION])
+    error = capsys.readouterr().err
+    assert INSTALLATION not in error and "[REDACTED]" in error
+
+
+def test_configuration_does_not_export_masked_values(tmp_path, monkeypatch, capsys):
+    import flow
+
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    config = SimpleNamespace(repository="o/" + INSTALLATION, owner="o", number=1, enabled_for=lambda _: True)
+    monkeypatch.setattr(flow, "read_project_config", lambda *_: config)
+    assert flow.main(["config", "--github-output"]) == 1
+    assert not output.exists()
+    captured = capsys.readouterr()
+    assert INSTALLATION not in captured.out + captured.err and "refusing to export" in captured.err
+
+
+def test_status_markdown_and_failure_are_masked(monkeypatch, capsys):
+    import status
+
+    message = f"{INSTALLATION} {OPAQUE}"
+    monkeypatch.setattr(status, "build", lambda *_: status.Report(working=[status.Item(message)]))
+    assert status.main([]) == 0
+    output = capsys.readouterr().out
+    assert "[REDACTED] [REDACTED]" in output and INSTALLATION not in output and OPAQUE not in output
+
+    def fail(*_):
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(status, "build", fail)
+    assert status.main([]) == 1
+    assert capsys.readouterr().err == "error: [REDACTED] [REDACTED]\n"

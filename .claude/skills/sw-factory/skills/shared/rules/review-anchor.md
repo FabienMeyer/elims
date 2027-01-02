@@ -52,3 +52,21 @@ Rules:
   final Chapter 7 anchor.
 - The script writes unreferenced Git objects only. It does not change the index,
   the working tree, or any ref.
+
+## Isolated checkout for read-only review
+
+The orchestrator saves the full base SHA as `REVIEW_BASE` and the absolute
+shared scripts directory from the trusted runner as `TRUSTED_SCRIPTS`.
+Use a clean detached worktree of the candidate for each independent pass.
+For pending writer edits, first snapshot the complete candidate in a local
+temporary commit without moving the delivery branch. Include traceability
+files. Save the snapshot commit SHA as `REVIEW_START` outside the reviewer
+context. Keep the original checkout and its index unchanged.
+
+Run the orchestrator's `--review-start` command in that worktree before
+delegation and after the reviewer returns, before removing the worktree.
+Both results must match the requested base and tree. Never use `--head`
+for this check. Return findings and evidence outside the checkout so the
+orchestrator can record them after validation. A content anchor by itself
+omits evidence files. This check detects changes visible at the boundaries,
+including staged edits, commits and untracked non-ignored files.

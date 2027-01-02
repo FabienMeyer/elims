@@ -108,6 +108,20 @@ Follow `${CLAUDE_SKILL_DIR}/../shared/rules/review-anchor.md`. Record the review
 anchor in the matrix before invoking `/code-reviewer`, and again after every
 production or test change.
 
+## Read-only review gate
+
+For each code review, follow the isolated checkout procedure in
+`${CLAUDE_SKILL_DIR}/../shared/rules/review-anchor.md`. Before accepting
+the verdict, run this command from the reviewer's checkout using the
+trusted runner copy of the script and the commit saved before delegation.
+
+```bash
+python -I "$TRUSTED_SCRIPTS/review_anchor.py" --base "$REVIEW_BASE" --review-start "$REVIEW_START"
+```
+
+Block on a missing checkout, failed check, or anchor mismatch. Discard
+the verdict and repeat the review in a fresh checkout after correction.
+
 ## Workflow
 
 ### Diagnosis for a defect or regression

@@ -61,6 +61,9 @@ stage only when new material evidence invalidates it.
 - Show the recommended profile and minimum evidence contract. The human may
   escalate it. A reduction requires the human's name and rationale and must be
   validated with `--profile`, `--override-by`, and `--override-reason`.
+  Use the human's GitHub login from `ELIMS_GATE_OWNERS`. An empty list or
+  automation identity blocks the reduction. This check validates attribution
+  only. Retain the human decision and complete the required approval gates.
 
 ### 2. Record the change brief
 

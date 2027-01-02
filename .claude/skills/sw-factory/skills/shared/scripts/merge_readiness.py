@@ -62,7 +62,10 @@ def comment_author(comment: dict[str, Any], *, allow_automation: bool = False) -
     if login == os.environ.get("ELIMS_AUTOMATION_LOGIN", "").strip().casefold():
         return allow_automation
     return (
-        user.get("type", "User") == "User" and not automation_identity(login) and login in _logins("ELIMS_GATE_OWNERS")
+        comment.get("performed_via_github_app") is None
+        and user.get("type", "User") == "User"
+        and not automation_identity(login)
+        and login in _logins("ELIMS_GATE_OWNERS")
     )
 
 
@@ -92,13 +95,19 @@ def github_gate_data(endpoint: str) -> Any:
     return value
 
 
-def _owner(user: dict[str, Any]) -> str:
-    login = user.get("login", "")
-    if (
-        user.get("type") == "User"
+def configured_owner(login: str) -> bool:
+    """Check attribution against configured human logins without authenticating a GitHub event."""
+    return (
+        isinstance(login, str)
+        and re.fullmatch(r"[A-Za-z0-9-]+", login) is not None
         and login.casefold() in _logins("ELIMS_GATE_OWNERS")
         and not automation_identity(login)
-    ):
+    )
+
+
+def _owner(user: dict[str, Any]) -> str:
+    login = user.get("login", "")
+    if user.get("type") == "User" and configured_owner(login):
         return login
     return ""
 
@@ -109,7 +118,11 @@ def _action(pr: int, pull: dict[str, Any], commit: str, label: str) -> tuple[str
         actor = _owner(review["user"])
         if not actor or review["state"] not in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
             continue
-        if review["state"] == "APPROVED" and review.get("commit_id") == commit:
+        if (
+            review["state"] == "APPROVED"
+            and review.get("commit_id") == commit
+            and review.get("performed_via_github_app") is None
+        ):
             latest[actor.casefold()] = (actor, "review")
         else:
             latest.pop(actor.casefold(), None)
@@ -122,7 +135,7 @@ def _action(pr: int, pull: dict[str, Any], commit: str, label: str) -> tuple[str
             continue
         actor = _owner(event["actor"])
         # An ordinary label without a commit ID cannot prove which open PR head was seen.
-        if actor and event["event"] == "labeled":
+        if actor and event["event"] == "labeled" and event.get("performed_via_github_app") is None:
             if event.get("commit_id") == commit:
                 return actor, label
             if (
@@ -158,7 +171,8 @@ def authenticated_gate(
             return None
         digest = None
         if issue is None:
-            if not re.fullmatch(r"docs/[A-Za-z0-9_./-]+\.md", path) or ".." in path:
+            limitation = re.fullmatch(r"docs/product/traceability/ISSUE-[1-9][0-9]*-limitations\.json", path)
+            if not limitation and (not re.fullmatch(r"docs/[A-Za-z0-9_./-]+\.md", path) or ".." in path):
                 return None
             files = github_gate_data(f"pulls/{number}/files")
             if not any(item["filename"] == path and item["status"] != "removed" for item in files):
@@ -262,7 +276,21 @@ def limitation_decision_problem(
         issue, receipt, escalations, decision["accepted_by"], decision["reason"], decision["accepted_at"]
     )
     different = sorted(name for name, value in expected.items() if decision.get(name) != value)
-    return f"the limitation decision does not match: {', '.join(different)}" if different else None
+    if different:
+        return f"the limitation decision does not match: {', '.join(different)}"
+    actor = decision["accepted_by"]
+    if automation_identity(actor):
+        return "automation cannot accept limitations"
+    record = authenticated_gate(
+        decision.get("gate_pr"),
+        path=f"docs/product/traceability/ISSUE-{issue}-limitations.json",
+        content=(json.dumps(decision, indent=2, sort_keys=True) + "\n").encode(),
+    )
+    if record and record.actor.casefold() != actor.strip().removeprefix("@").casefold():
+        return "the limitation decision names a different approver"
+    if not gate_allowed(record, f"limitations #{issue}"):
+        return "missing authenticated owner approval for the limitation decision"
+    return None
 
 
 def assess(data: dict[str, Any]) -> MergeReadiness:

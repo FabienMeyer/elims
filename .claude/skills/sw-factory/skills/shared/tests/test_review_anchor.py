@@ -153,3 +153,27 @@ def test_read_only_review_checks_excluded_evidence(repo, monkeypatch):
     evidence.write_text("edited")
     with pytest.raises(SystemExit, match=r"review-invalid: .*review\.md"):
         main()
+
+
+@pytest.mark.parametrize("chapter", ["05", "06", "07"])
+def test_orchestrator_checks_reviewer_checkout(repo, monkeypatch, chapter):
+    import shlex
+
+    skills = SCRIPT.parents[2]
+    skill = next(skills.glob(f"{chapter}-*orchestrator/SKILL.md"))
+    command = next(
+        line for line in skill.read_text().splitlines() if line.startswith("python -I ") and "--review-start" in line
+    )
+    start = git(repo, "rev-parse", "HEAD")
+    command = (
+        command.replace("$TRUSTED_SCRIPTS", str(SCRIPT.parent))
+        .replace("$REVIEW_BASE", start)
+        .replace("$REVIEW_START", start)
+    )
+    argv = shlex.split(command)
+    assert argv[:3] == ["python", "-I", str(SCRIPT)]
+    monkeypatch.setattr(sys, "argv", argv[2:])
+    assert main() == 0
+    git(repo, "commit", "--allow-empty", "-m", "unexpected reviewer commit")
+    with pytest.raises(SystemExit, match="review-invalid"):
+        main()

@@ -34,6 +34,20 @@ configuration definitions, migrations, and generated interfaces—belongs to
 implementation and must already exist. Chapter 7 produces and reviews the
 complete reader-facing documentation set.
 
+## Read-only review gate
+
+For each documentation or drift review, follow the isolated checkout procedure in
+`${CLAUDE_SKILL_DIR}/../shared/rules/review-anchor.md`. Before accepting
+the verdict, run this command from the reviewer's checkout using the
+trusted runner copy of the script and the commit saved before delegation.
+
+```bash
+python -I "$TRUSTED_SCRIPTS/review_anchor.py" --base "$REVIEW_BASE" --review-start "$REVIEW_START"
+```
+
+Block on a missing checkout, failed check, or anchor mismatch. Discard
+the verdict and repeat the review in a fresh checkout after correction.
+
 ## Workflow
 
 1. Derive the required audiences and deliverables from the approved artifacts,

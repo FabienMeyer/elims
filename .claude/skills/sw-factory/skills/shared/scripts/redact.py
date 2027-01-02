@@ -17,7 +17,7 @@ from typing import Any, NoReturn
 REDACTED = "[REDACTED]"
 _SECRET_NAME = re.compile(r"TOKEN(?![A-Z])|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|CREDENTIAL", re.IGNORECASE)
 _TOKEN = re.compile(
-    r"(?:ghp_(?!import-\d+\.\d+\.\d+(?:\.tar\.gz|-[a-zA-Z0-9_.-]+\.whl)\b)|github_pat_|sk-ant-)[A-Za-z0-9_-]+"
+    r"(?:ghp_(?!import-\d+\.\d+\.\d+(?:\.tar\.gz|-[a-zA-Z0-9_.-]+\.whl)\b)|ghs_|github_pat_|sk-ant-)[A-Za-z0-9_-]+"
 )
 
 
@@ -46,7 +46,7 @@ def spans(value: str, secrets: set[str]) -> list[tuple[int, int]]:
 
 
 def text(value: str, secrets: set[str] | None = None) -> str:
-    """Replace known values and the three token formats specified by SPEC-003."""
+    """Replace known values and recognized GitHub and Anthropic token formats."""
     parts: list[str] = []
     offset = 0
     for start, end in spans(value, known_values() if secrets is None else secrets):

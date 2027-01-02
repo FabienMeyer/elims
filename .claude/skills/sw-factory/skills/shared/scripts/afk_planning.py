@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -47,7 +48,7 @@ import redact  # noqa: E402
 from afk_delivery import load_flow  # noqa: E402
 from merge_readiness import comment_author, comment_pages  # noqa: E402
 from runner_gates import ChapterRun  # noqa: E402
-from runner_publication import PublicationRunner, inspect_chapter  # noqa: E402
+from runner_publication import SESSION_CONTROLS, PublicationRunner, inspect_chapter  # noqa: E402
 
 PLANNING_LABEL = "elims-planning"
 RUNNER_MARKER = "<!-- elims-planning-runner -->"
@@ -180,13 +181,25 @@ def publish_approved(runner: PublicationRunner, repo: str, path: Path, plan_id: 
         or not path.resolve().is_relative_to(runner.root.resolve())
     ):
         raise ValueError("publication requires a trusted runner and a local plan")
-    text = path.read_text(encoding="utf-8")
+    before = path.read_bytes()
+    text = before.decode("utf-8").replace("\r\n", "\n")
     if redact.text(text) != text or text.count("\n## GitHub publication\n") != 1:
         raise ValueError("unsafe plan text or missing publication table")
-    declared = load_flow().read_meta(path).get("github_repository")
+    flow = load_flow()
+    record = flow.publication_path(path)
+    if record.exists() or record.is_symlink():
+        raise ValueError("publication record already exists")
+    if flow.protected_leaves(text):
+        plan = flow.load(path)
+        gate = plan.gate_record()
+        if plan.status != "approved" or not gate or gate.pull_request <= 0 or path.read_bytes() != before:
+            raise ValueError("protected paths require an authenticated owner review of the plan PR")
+    elif flow.strict_gates() and (not flow.load(path).approved or path.read_bytes() != before):
+        raise ValueError("publication requires an authenticated owner approval")
+    declared = flow.read_meta(path).get("github_repository")
     if declared and declared != repo:
         raise ValueError("plan names a different repository")
-    source, table = text.split("\n## GitHub publication\n")
+    _, table = text.split("\n## GitHub publication\n")
     if re.search(r"^## |^\|\s*ISSUE-", table, re.MULTILINE):
         raise ValueError("unexpected publication table content")
     drafts = publication_drafts(text, plan_id)
@@ -213,19 +226,13 @@ def publish_approved(runner: PublicationRunner, repo: str, path: Path, plan_id: 
         create = [sys.executable, str(helpers / "github_labels.py"), "--repo", repo, "--name", label, "--apply"]
         runner.run(create, mutation=True)
 
-    rows = [
-        "| Local identifier | GitHub issue | URL | Parent | Labels | Verification |",
-        "| --- | --- | --- | --- | --- | --- |",
-    ]
     numbers: dict[str, int] = {}
     runner.log_dir.mkdir(parents=True, exist_ok=True)
     for draft in drafts:
         body = runner.log_dir / f"{draft.identifier}.md"
         body.write_text(draft.body, encoding="utf-8")
         upsert = [*command, "--stable-id", draft.identifier, "--title", draft.title, "--body-file", str(body)]
-        parent = "none"
         if draft.parent:
-            parent = f"#{numbers[draft.parent]}"
             upsert += ["--parent", str(numbers[draft.parent])]
         for label in draft.labels:
             upsert += ["--label", label]
@@ -246,18 +253,19 @@ def publish_approved(runner: PublicationRunner, repo: str, path: Path, plan_id: 
         ):
             raise ValueError("published issue verification failed")
         numbers[draft.identifier] = number
-        rows.append(f"| {draft.identifier} | #{number} | <{url}> | {parent} | {', '.join(draft.labels)} | verified |")
 
-    recorded = load_flow().set_frontmatter(source, {"github_publication": "published", "github_repository": repo})
-    path.write_text(recorded.rstrip() + "\n\n## GitHub publication\n\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    if path.read_bytes() != before:
+        raise ValueError("approved plan changed during publication")
+    payload = {"plan": plan_id, "sha256": hashlib.sha256(before).hexdigest(), "repository": repo, "numbers": numbers}
+    with record.open("x", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
 def shape_prompt(target: Any, repo: str, answers: str) -> str:
     package = f'"{target.prd.path}" "{target.spec.path}" "{target.architecture.path}" {repo}'
     text = f"""{SHAPE.command} {package}
 
-Mode: autopilot. The human definition approval of this package authorizes its issue plan once Product
-Reviewer and Issue Reviewer pass. There is no separate human plan approval and no consolidated gate.
+Mode: autopilot. Shape and review the proposal only. The publisher checks whether owner approval is required.
 
 1. If no passing product-review report covers the exact current revisions of the PRD, specification, and
    architecture result, invoke /product-reviewer in a fresh context first. The package is approved: a
@@ -340,13 +348,11 @@ def job_checkout(runner: PublicationRunner, branch: str, *, planning: bool) -> N
                 "origin/main",
             ]
         )
-        paths = runner.run(["git", "diff", "--name-only", "-z", base, "HEAD"]).split("\0")
+        paths = runner.run(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"]).split("\0")
         for path in filter(None, paths):
             if planning and not allowed_document(path, SHAPE):
                 raise ValueError("planning branch requires review before reuse")
-            if path in {".mcp.json", ".claude/settings.json", ".claude/settings.local.json"} or path.startswith(
-                ".claude/hooks/"
-            ):
+            if any(path == item or path.startswith(item + "/") for item in SESSION_CONTROLS):
                 raise ValueError("changed session controls")
 
 
@@ -601,6 +607,15 @@ class Planner:
         if target.stage == "approve":
             if target.plan is None:
                 raise RuntimeError(f"{prd_id}: no issue plan to approve")
+            if self.flow.plan_needs_owner(target.plan):
+                message = (
+                    f"Owner approval required for {target.plan.ident} on {branch}. "
+                    "Prepare the final plan with /approve --gate-pr, obtain a review of the exact head, "
+                    "then resume planning. Do not grant policy approval."
+                )
+                if self.runner.publish and not self.runner.dry_run:
+                    self.ask(target, message)
+                return f"{prd_id}: {message}"
             today = dt.date.today().isoformat()
             change = self.flow.plan_policy_approval(target.plan.path, self.root, today)
             if self.runner.dry_run:
@@ -627,7 +642,7 @@ class Planner:
         plan_id = target.plan.ident if target.plan else prd_id
         body = (
             f"The planning runner reviewed, planned, and published {prd_id} ({plan_id}).\n\n"
-            "The plan approval is the policy approval recorded in its front matter (`approval_basis`). "
+            "The plan retains its recorded approval basis (`approval_basis`). "
             "When this pull request merges, the label-wave workflow labels the first leaf."
         )
         result = self.merge(branch, f"docs(repository): plan and publish {plan_id}", body)
@@ -684,6 +699,7 @@ def wait_for_ci(runner: PublicationRunner, repo: str, sha: str, attempts: int, i
 @redact.safe_cli
 def main(argv: list[str] | None = None) -> int:
     parser = redact.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.allow_abbrev = False
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--prd", help="plan only this PRD identifier")
     parser.add_argument(

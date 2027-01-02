@@ -17,10 +17,13 @@ Only I can start this command; you must never run
    means for the product. Do not recommend accepting a limitation that hides
    missing evidence or a defect; say so plainly instead.
 3. If I gave no reason, ask me for one and stop. Never write the reason yourself.
-4. Apply it with my reason and the `receipt:` value that the plan printed:
+4. When `ELIMS_AUTHENTICATED_GATES=1`, require my GitHub login and the separate
+   decision review PR described in docs/operations/afk-implementation.md.
+   Append `--gate-pr <number> --by <login>` to the apply command. Never infer
+   approval from the PR number. Apply it with my reason and the `receipt:` value that the plan printed:
    `uv run python .claude/skills/sw-factory/skills/shared/scripts/flow.py accept-limitations --issue <number> --reason "<my reason>" --expect <receipt> --apply`.
    The delivery-gate guard shows a permission prompt; my click confirms.
-5. Give me the printed `next:` command on its own line. Do not run it.
+5. Give me the printed `next:` instruction on its own line. Do not run it.
 
 To reject the limitations, I do not use this command: I delete the leaf branch,
 fix the cause, and re-run the delivery from Chapter 5.

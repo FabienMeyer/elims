@@ -216,6 +216,7 @@ def gh(command: list[str]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.allow_abbrev = False
     parser.add_argument("--from", dest="sources", type=Path, action="append", required=True, help="report or log")
     parser.add_argument("--repo", required=True, help="OWNER/REPOSITORY")
     parser.add_argument("--source", required=True, help="issue number or text that the follow-ups come from")

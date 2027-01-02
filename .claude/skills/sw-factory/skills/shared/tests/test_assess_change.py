@@ -38,7 +38,8 @@ def test_escalation_needs_no_override() -> None:
     assert result.selected_profile == "standard"
 
 
-def test_reduction_requires_complete_human_attribution() -> None:
+def test_reduction_requires_complete_human_attribution(monkeypatch) -> None:
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", "maintainer, owner")
     with pytest.raises(assessment.AssessmentError, match="requires --override-by"):
         assessment.assess_change({"security"}, selected_profile="significant")
     result = assessment.assess_change(
@@ -112,3 +113,31 @@ def test_similar_paths_do_not_match():
         ["documentation-only"], changed_paths=["frontend-old/a", "backend/app/authors.py", "docs/frontend/x"]
     )
     assert result.selected_profile == "trivial"
+
+
+@pytest.mark.parametrize(
+    ("owners", "login"),
+    [
+        ("", "owner"),
+        ("owner", "outsider"),
+        ("owner", "owner,outsider"),
+        ("github-actions", "GitHub-Actions"),
+        ("factory[bot]", "factory[bot]"),
+        ("owner, factory", "Factory"),
+    ],
+)
+def test_override_rejects_unauthorized_attribution(owners, login, monkeypatch, capsys):
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", owners)
+    monkeypatch.setenv("ELIMS_AUTOMATION_LOGIN", "factory")
+    args = ["--factor", "security", "--profile", "significant", "--override-by", login, "--override-reason", "fixture"]
+    assert assessment.main(args) == 2
+    output = capsys.readouterr()
+    assert "ELIMS_GATE_OWNERS" in output.err and not output.out
+
+
+def test_reduction_requires_nonblank_reason(monkeypatch):
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", "owner")
+    with pytest.raises(assessment.AssessmentError, match="--override-reason"):
+        assessment.assess_change(
+            {"security"}, selected_profile="significant", override_by="owner", override_reason="  "
+        )

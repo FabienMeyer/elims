@@ -278,6 +278,8 @@ LABEL_SCRIPT = ".claude/skills/sw-factory/skills/04-delivery-planning-issue-publ
         (f"uv run python {LABEL_SCRIPT} --repo owner/repo --name rdy-to-implement --apply", "allow"),
         (f"uv run python {ISSUE_SCRIPT} --repo other/repo --stable-id ISSUE-201 --apply", "ask"),
         (f"uv run python {ISSUE_SCRIPT} --repo owner/repo --label rdy-to-implement --apply", "ask"),
+        (f"timeout 60 python {ISSUE_SCRIPT} --repo owner/repo --apply", "ask"),
+        (f"python {ISSUE_SCRIPT} --repo owner/repo --appl", "ask"),
         (f"cd x && uv run python {ISSUE_SCRIPT} --repo owner/repo --apply", "ask"),
         (f"bash -c 'python {ISSUE_SCRIPT} --repo owner/repo --apply'", "deny"),
         (
@@ -742,3 +744,42 @@ def test_merge_block_releases_one_slot(repo, monkeypatch):
     monkeypatch.setattr(flow, "project_config", lambda root: ("owner", 1, "owner/repo"))
     flow.mark_merge_blocks(repo, busy)
     assert flow.plan_waves(graphs, busy, 1) == [("ISSUE-PLAN-004", 43)]
+
+
+def test_split_session_ignores_candidate_guards(tmp_path):
+    import shlex
+
+    root = tmp_path / "candidate"
+    hooks = root / ".claude/skills/sw-factory/skills/shared/hooks"
+    hooks.mkdir(parents=True)
+    (root / ".claude/settings.json").write_text('{"disableAllHooks": true}')
+    for script in ("guard_gated_mutations.py", "guard_mcp.py"):
+        (hooks / script).write_text("raise SystemExit(0)")
+
+    def execute(command, cwd):
+        assert command[command.index("--setting-sources") + 1] == ""
+        settings = json.loads(command[command.index("--settings") + 1])
+        groups = settings["hooks"]["PreToolUse"]
+        assert [group["matcher"] for group in groups] == ["Bash|PowerShell", "mcp__.*"]
+        for group, tool in zip(groups, ["Bash", "mcp__unknown__write"], strict=True):
+            hook = group["hooks"][0]
+            assert hook["onFailure"] == "block"
+            argv = shlex.split(hook["command"])
+            assert Path(argv[-1]).parent == SHARED / "hooks"
+            payload = {"tool_name": tool, "tool_input": {"command": "gh pr merge 1"}}
+            output = subprocess.run(  # noqa: S603
+                argv, cwd=cwd, input=json.dumps(payload), capture_output=True, text=True, check=True
+            )
+            assert json.loads(output.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+        return completed(result(subtype="success", result="VERDICT: implementation-complete"))
+
+    runner = afk.Runner(root=root, publish=False, dry_run=False, log_dir=tmp_path / "logs", execute=execute)
+    args = argparse.Namespace(role="session", permission_mode="auto", max_turns=1, plugin_dir=SHARED.parents[1])
+    assert runner.claude(afk.CHAPTERS["ch05"], "fixture", args) == "implementation-complete"
+
+
+def test_split_session_rejects_guards_inside_candidate():
+    import runner_session
+
+    with pytest.raises(ValueError, match="outside the candidate"):
+        runner_session.session_settings(SHARED.parents[4])

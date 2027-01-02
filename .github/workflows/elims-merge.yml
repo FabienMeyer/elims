@@ -18,7 +18,8 @@ name: ELIMS merge
 # Publisher identity and token migration: docs/operations/authentication.md
 
 on:
-  pull_request:
+  # Privileged work runs from main. PR revisions are data only.
+  pull_request_target:
     types: [labeled]
 
 permissions:
@@ -29,17 +30,28 @@ concurrency:
   group: elims-merge-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+env:
+  ELIMS_AUTHENTICATED_GATES: ${{ vars.ELIMS_AUTHENTICATED_GATES }}
+  ELIMS_GATE_OWNERS: ${{ vars.ELIMS_GATE_OWNERS }}
+  ELIMS_AUTOMATION_LOGIN: ${{ vars.ELIMS_AUTOMATION_LOGIN }}
+
 jobs:
   config:
     if: >-
       github.event.label.name == 'auto-merge' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.sender.type == 'User'
+      (github.event.sender.type == 'User' ||
+       (github.event.sender.type == 'Bot' && vars.ELIMS_AUTOMATION_MODE == 'app' &&
+        github.event.sender.login == vars.ELIMS_AUTOMATION_LOGIN))
     uses: ./.github/workflows/elims-config.yml
 
   merge:
     needs: config
-    if: needs.config.outputs.enabled == 'true'
+    environment: factory-production
+    if: >-
+      needs.config.outputs.enabled == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/elims-merge.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -48,8 +60,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha || 'refs/heads/main' }}
           persist-credentials: false
+      - name: Check the target before using the automation identity
+        env:
+          TARGET: ${{ github.event.pull_request.base.ref }}
+        run: |
+          [[ "$TARGET" == main || "$TARGET" =~ ^integration/[0-9]+-[a-z0-9-]+$ ]] || exit 1
       - name: Mint a repository-scoped installation token
         if: vars.ELIMS_AUTOMATION_MODE == 'app'
         id: app
@@ -81,13 +98,20 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           PROJECT_OWNER: ${{ needs.config.outputs.owner }}
           PROJECT_NUMBER: ${{ needs.config.outputs.project }}
+          SENDER_TYPE: ${{ github.event.sender.type }}
+          TRIGGER_MODE: ${{ vars.ELIMS_AUTOMATION_MODE }}
           SENDER: ${{ github.event.sender.login }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.event.pull_request.base.ref }}
         run: |
-          permission="$(gh api "repos/$REPOSITORY/collaborators/$SENDER/permission" --jq .permission)"
-          case "$permission" in admin|maintain|write) ;; *) echo "$SENDER cannot accept for merge."; exit 1 ;; esac
+          if [[ "$SENDER_TYPE" == "Bot" ]]; then
+            [[ "$TRIGGER_MODE" == "app" && "$SENDER" == *"[bot]" && "$SENDER" == "$ELIMS_AUTOMATION_LOGIN" ]] || exit 1
+          else
+            [[ "$SENDER_TYPE" == "User" && "$SENDER" =~ ^[A-Za-z0-9-]+$ ]] || exit 1
+            permission="$(gh api "repos/$REPOSITORY/collaborators/$SENDER/permission" --jq .permission)"
+            case "$permission" in admin|maintain|write) ;; *) exit 1 ;; esac
+          fi
           [ "$DRAFT" = "false" ] || { echo "The pull request is still a draft."; exit 1; }
           issue="$(printf '%s' "$BRANCH" | sed -nE 's#^[a-z]+/([0-9]+)-.*#\1#p')"
           [ -n "$issue" ] || { echo "Branch $BRANCH is not an ELIMS leaf branch."; exit 1; }

@@ -24,6 +24,7 @@ def fail(result: subprocess.CompletedProcess[str]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify or reconcile a repository label. Mutation requires --apply.")
+    parser.allow_abbrev = False
     parser.add_argument("--repo", required=True, help="OWNER/REPOSITORY")
     parser.add_argument("--name", required=True)
     parser.add_argument("--color", default="1D76DB", help="Six-digit hex without #")
