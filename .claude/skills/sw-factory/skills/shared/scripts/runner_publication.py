@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import redact
+import runner_checkpoint
 from run_manifest import RunManifest
 from runner_gates import CHAPTERS, ChapterRun, parse_verdict
 
@@ -105,6 +106,12 @@ class PublicationRunner:
             self.failed_operation = "gh pull request operation"
         elif str(GITHUB_PROJECT) in command:
             self.failed_operation = "gh Project operation"
+        if command[:2] == ["git", "push"] and mutation_key and self.manifest and self.manifest.remote_tip is not None:
+            runner_checkpoint.save_checkpoint(self.root, self.manifest, push=command, key=mutation_key)
+            self.pushed = True
+            self.failed_operation = ""
+            self.log.append(f"published with checkpoint: {shown}")
+            return ""
         if self.execute:
             result = self.execute(command, self.root)
         else:
@@ -127,12 +134,19 @@ class PublicationRunner:
             self.pushed = True
         if result.returncode == 0 and mutation_key and self.manifest:
             self.manifest.complete_operation(mutation_key)
+            runner_checkpoint.save_checkpoint(self.root, self.manifest)
         return result.stdout
 
-    def status(self, leaf: dict[str, Any], owner: str, project: int, from_status: str, to: str) -> None:
+    def status(
+        self, leaf: dict[str, Any], owner: str, project: int, from_status: str, to: str, *, reconcile: bool = False
+    ) -> None:
         command = [sys.executable, str(GITHUB_PROJECT), "--owner", owner, "--project", str(project)]
         command += ["--url", leaf["url"], "--to", to, "--from-status", from_status, "--apply"]
-        self.run(command, mutation=True, mutation_key=None if to == "Blocked" else f"status:{from_status}->{to}")
+        self.run(
+            command,
+            mutation=True,
+            mutation_key=None if to == "Blocked" or reconcile else f"status:{from_status}->{to}",
+        )
 
     def project_status(self, leaf: dict[str, Any], owner: str, project: int) -> str | None:
         """Read the leaf's current Project status (``None`` in a dry or unpublished run)."""

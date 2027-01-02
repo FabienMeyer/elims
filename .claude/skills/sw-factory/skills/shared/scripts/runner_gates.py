@@ -95,6 +95,10 @@ def protected_path(path: str, files: frozenset[str], roots: tuple[str, ...], *, 
     )
 
 
+def acceptance_plan_path(issue: int) -> str:
+    return f"docs/product/traceability/ISSUE-{issue}-e2e-plan.md"
+
+
 def scope_violations(
     profile: str,
     paths: list[str],
@@ -108,6 +112,7 @@ def scope_violations(
     project_only: bool = False,
     local_id: str = "",
     issue: int | None = None,
+    chapter: str = "",
     security_review: bool = False,
 ) -> list[str]:
     component_roots = tuple(component_docs(ownership)) if profile == "documentation" else ()
@@ -126,6 +131,8 @@ def scope_violations(
             return False
         if protected and not (declared and approved):
             return False
+        if profile == "reviewer":
+            return chapter == "ch08" and type(issue) is int and issue > 0 and path == acceptance_plan_path(issue)
         if profile in {"implementer", "verification"} and path.startswith(evidence):
             if path == matrix:
                 return True

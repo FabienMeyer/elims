@@ -80,8 +80,28 @@ def test_missing_artifact_blocks(tmp_path):
     assert events == ["note", "Blocked"]
 
 
-@pytest.mark.parametrize("resume", [False, True])
-def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
+@pytest.mark.parametrize(
+    ("resume", "interrupt"),
+    [
+        (False, None),
+        (True, None),
+        *[(False, key) for key in CHAPTERS],
+        *[
+            (False, item)
+            for item in (
+                "Technical verification",
+                "--open-draft",
+                "Agent system validation",
+                "Technical documentation",
+                "--ready",
+                "Human acceptance",
+            )
+        ],
+    ],
+)
+def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume, interrupt):
+    import subprocess
+
     import afk_delivery as delivery
     import runner_session
 
@@ -100,6 +120,8 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
             key = self.chapters[-1]
             if key not in {"ch07", "ch08"}:
                 return raw
+            if key == "ch08" and not interrupt and not resume:
+                (cwd / fixtures.EVIDENCE / "ISSUE-7-e2e-plan.md").write_text("Human acceptance scenarios\n")
             if key == "ch07":
                 receipt = f"{fixtures.EVIDENCE}/ISSUE-7-ch07.json"
                 anchor = fixtures.anchored_tree_id(cwd, "HEAD", include_working_tree=False)
@@ -131,8 +153,22 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
     delivery_runner = runner_session.Runner
     monkeypatch.setattr(runner_session, "Runner", lambda *args: delivery_runner(*args, execute=agents))
     previous = None
-    for chapter in CHAPTERS:
-        stage = tmp_path / chapter
+    failed = restarted = False
+    if interrupt:
+        monkeypatch.setenv("ELIMS_DURABLE_RESUME", "1")
+
+    def execute(command, cwd):
+        nonlocal failed
+        if interrupt and not failed and interrupt in command:
+            failed = True
+            return subprocess.CompletedProcess(command, 1, "", "fixture")
+        return agents(command, cwd)
+
+    remaining = list(CHAPTERS)
+    while remaining:
+        chapter = remaining.pop(0)
+        before = len(agents.chapters)
+        stage = tmp_path / f"{chapter}-{restarted}"
         stage.mkdir()
         monkeypatch.setenv("RUNNER_TEMP", str(stage))
         monkeypatch.setenv("GITHUB_OUTPUT", str(stage / "session-output"))
@@ -148,11 +184,26 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
             max_turns=10,
             permission_mode="auto",
         )
+        if interrupt == chapter and not restarted:
+            args.role = "publish"
+            args.session_result = "cancelled"
+            runner = PublicationRunner(trusted, True, False, stage / "publication/logs", execute=agents)
+            assert delivery.publish_one(args, runner, leaf(), fixtures.CONFIG) == 1
+            assert agents.project == "Blocked"
+            events = fixtures.git(bare, "show", "refs/elims/runs/7:events.jsonl")
+            assert json.loads(events.splitlines()[-1])["data"] == {"chapter": chapter, "verdict": "session-cancelled"}
+            schedule_retry(delivery, monkeypatch)
+            remaining = list(CHAPTERS)
+            previous = None
+            restarted = True
+            continue
         work = stage / "session-work"
         work.mkdir()
         assert delivery.session_one(args, source, leaf(), work) == 0
         assert not (source / "sample.py").exists()
-        if resume and chapter in {"ch05", "ch06"}:
+        if restarted and before == len(agents.chapters):
+            assert chapter in agents.chapters
+        elif resume and chapter in {"ch05", "ch06"}:
             assert not agents.chapters
         else:
             assert agents.chapters[-1] == chapter
@@ -162,18 +213,34 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
         args.session_result = "success"
         output = stage / "outputs"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-        runner = PublicationRunner(trusted, True, False, stage / "publication/logs", execute=agents)
-        assert delivery.publish_one(args, runner, leaf(), fixtures.CONFIG) == 0, runner.log
+        runner = PublicationRunner(trusted, True, False, stage / "publication/logs", execute=execute)
+        code = delivery.publish_one(args, runner, leaf(), fixtures.CONFIG)
+        if code and failed and not restarted:
+            assert agents.project == "Blocked", runner.log
+            assert runner.manifest.published(chapter, fixtures.git(bare, "rev-parse", fixtures.BRANCH)), runner.log
+            remaining = list(CHAPTERS)
+            previous = None
+            restarted = True
+            continue
+        assert code == 0, runner.log
         assert len(agents.chapters) == count
         assert not (trusted / "sample.py").exists()
         assert fixtures.git(bare, "show", f"{fixtures.BRANCH}:sample.py") == "VALUE = 1"
         if chapter == "ch08":
+            if not interrupt and not resume:
+                assert (
+                    fixtures.git(bare, "show", f"{fixtures.BRANCH}:{fixtures.EVIDENCE}/ISSUE-7-e2e-plan.md")
+                    == "Human acceptance scenarios"
+                )
+            if interrupt in CHAPTERS:
+                assert runner.manifest.snapshot()["attempts"][interrupt] == 2
             assert not output.exists()
             break
         result = dict(line.split("=") for line in output.read_text().splitlines())
         assert result["head"] == fixtures.git(bare, "rev-parse", fixtures.BRANCH)
         monkeypatch.setenv("EXPECTED_HEAD", result["head"])
         previous = args.artifact
+    assert restarted == bool(interrupt)
     assert agents.opened_pull_request()
     assert agents.project == "Human acceptance"
     assert agents.chapters == list(CHAPTERS[2:] if resume else CHAPTERS)
@@ -408,7 +475,10 @@ def test_checkpoint_redaction_and_concurrent_writer(tmp_path, monkeypatch):
 
     bare = fixtures.origin.__wrapped__(tmp_path)
     root = fixtures.clone(bare, tmp_path / "writer", "main")
-    first, second = [checkpoints.RunManifest.open(tmp_path / name, {"issue": 7}) for name in ("first", "second")]
+    first, second = [
+        checkpoints.RunManifest.open(tmp_path / name, {"issue": 7, "branch": "candidate"})
+        for name in ("first", "second")
+    ]
     first.remote_tip = second.remote_tip = ""
     first.append("test", {"value": "private-value-156"})
     monkeypatch.setenv("TEST_SECRET", "private-value-156")
@@ -416,6 +486,17 @@ def test_checkpoint_redaction_and_concurrent_writer(tmp_path, monkeypatch):
     assert "private-value-156" not in fixtures.git(bare, "show", "refs/elims/runs/7:events.jsonl")
     with pytest.raises(subprocess.CalledProcessError):
         checkpoints.save_checkpoint(root, second)
+    fixtures.git(root, "branch", "candidate")
+    second.start_chapter("ch05", 2)
+    with pytest.raises(subprocess.CalledProcessError):
+        checkpoints.save_checkpoint(
+            root,
+            second,
+            push=["git", "push", "--atomic", "-u", "origin", "candidate", "HEAD:refs/elims/red/7"],
+            key="push:ch05",
+        )
+    assert not second.operation_completed("push:ch05")
+    assert not fixtures.git(bare, "for-each-ref", "refs/heads/candidate", "refs/elims/red/7")
     assert fixtures.git(bare, "rev-parse", "refs/elims/runs/7") == first.remote_tip
 
 
@@ -589,3 +670,109 @@ def test_changed_hook_blocks_candidate_checkout(tmp_path, delivery):
             afk_delivery.split_checkout(argparse.Namespace(chapter="ch05"), Checkout(), leaf)
         else:
             afk_planning.job_checkout(Checkout(), "integration/1-test", planning=False)
+
+
+@pytest.mark.parametrize("delivery", [True, False])
+@pytest.mark.parametrize("candidate_edit", [True, False])
+def test_control_changes_since_fork(tmp_path, monkeypatch, delivery, candidate_edit):
+    import afk_delivery
+    import afk_planning
+    from runner_publication import PublicationRunner
+
+    monkeypatch.syspath_prepend(str(SHARED / "tests"))
+    import test_accept_limitations as fixtures
+
+    bare = fixtures.origin.__wrapped__(tmp_path)
+    writer = fixtures.clone(bare, tmp_path / "writer", "main")
+    git = fixtures.git
+    branch = fixtures.BRANCH if delivery else "integration/7-test"
+    git(writer, "switch", "-c", branch)
+    path = ".mcp.json" if candidate_edit else "candidate.txt"
+    (writer / path).write_text("{}")
+    git(writer, "add", path)
+    git(writer, "commit", "-m", "Candidate change")
+    git(writer, "push", "origin", branch)
+    git(writer, "switch", "main")
+    settings = writer / ".claude/settings.json"
+    settings.parent.mkdir(exist_ok=True)
+    settings.write_text("{}")
+    git(writer, "add", ".claude/settings.json")
+    git(writer, "commit", "-m", "Main-only settings change")
+    git(writer, "push", "origin", "main")
+    root = fixtures.clone(bare, tmp_path / "trusted", "main")
+    runner = PublicationRunner(root, True, False, tmp_path / "logs")
+
+    def checkout():
+        if delivery:
+            afk_delivery.split_checkout(argparse.Namespace(chapter="ch05"), runner, fixtures.leaf())
+        else:
+            afk_planning.job_checkout(runner, branch, planning=False)
+
+    if candidate_edit:
+        with pytest.raises(ValueError, match="session control"):
+            checkout()
+    else:
+        checkout()
+        assert (runner.root / path).is_file()
+
+
+@pytest.mark.parametrize("role", ["session", "publish"])
+def test_approved_spec_changed_on_main(tmp_path, monkeypatch, role):
+    import afk_delivery as delivery
+    from runner_publication import PublicationRunner
+
+    monkeypatch.syspath_prepend(str(SHARED / "tests"))
+    import test_accept_limitations as fixtures
+
+    monkeypatch.setenv("ELIMS_DURABLE_RESUME", "1")
+    bare = fixtures.origin.__wrapped__(tmp_path)
+    main = fixtures.clone(bare, tmp_path / "main", "main")
+    head = fixtures.git(main, "rev-parse", "HEAD")
+    checkpoint = delivery.runner_checkpoint.open_checkpoint(
+        main, tmp_path / "prior", fixtures.leaf(), head, durable=True
+    )
+    checkpoint.start_chapter("ch05", 3)
+    checkpoint.complete_chapter("ch05", head, "ch05-report.md")
+    delivery.runner_checkpoint.save_checkpoint(main, checkpoint)
+    (main / "spec.md").write_text("New approved requirements")
+    fixtures.git(main, "commit", "-am", "Revise specification")
+    fixtures.git(main, "push", "origin", "main")
+    runner = PublicationRunner(main, role == "publish", False, tmp_path / "logs")
+    with pytest.raises(ValueError, match="approved artifacts"):
+        delivery.split_checkout(argparse.Namespace(chapter="ch05", role=role), runner, fixtures.leaf())
+    assert runner.root == main
+
+
+@pytest.mark.parametrize("failure", ["comment", "dispatch"])
+def test_retry_failure_isolated_by_issue(monkeypatch, capsys, failure):
+    import subprocess
+
+    import afk_delivery
+
+    flow = afk_delivery.load_flow()
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", "owner")
+    comments = [{"user": {"login": "owner"}, "body": '<!-- elims-delivery: {"class":"transient"} -->'}]
+    monkeypatch.setattr(flow, "issue_comments", lambda *args: comments)
+    monkeypatch.setattr(flow, "project_config", lambda root: ("owner", 1, "owner/repo"))
+    monkeypatch.setattr(flow, "published_plans", lambda root: [1])
+    monkeypatch.setattr(flow, "leaf_numbers", lambda graph: [7, 8])
+    monkeypatch.setattr(
+        flow, "issue_states", lambda numbers: {n: {"state": "OPEN", "labels": [flow.READY_LABEL]} for n in numbers}
+    )
+    calls = []
+
+    def execute(command, **kwargs):
+        calls.append(command)
+        if failure == "comment" and "7" in command:
+            raise OSError("sensitive diagnostic")
+        if failure == "dispatch" and "issue=7" in command:
+            raise subprocess.CalledProcessError(1, command, stderr="sensitive diagnostic")
+
+    monkeypatch.setattr(flow.subprocess, "run", execute)
+    assert flow.main(["retry", "--apply"]) == 1
+    assert sum("issue=8" in cmd for cmd in calls) == 1
+    assert sum("issue=7" in cmd for cmd in calls) == int(failure == "dispatch")
+    captured = capsys.readouterr()
+    assert "#7" in captured.err and failure in captured.err
+    assert "sensitive diagnostic" not in captured.err + captured.out
+    assert "started 1 delivery run" in captured.out

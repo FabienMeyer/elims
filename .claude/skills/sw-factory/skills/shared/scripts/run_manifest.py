@@ -101,13 +101,18 @@ class RunManifest:
                 manifest.append("torn-tail-dropped", {"bytes": dropped})
         return manifest
 
-    def append(self, kind: str, data: dict[str, Any]) -> None:
-        event = {
+    def event(self, kind: str, data: dict[str, Any]) -> dict[str, Any]:
+        return {
             "sequence": len(self.events) + 1,
             "timestamp": datetime.now(UTC).isoformat(),
             "kind": redact.text(kind),
             "data": redact.data(data),
         }
+
+    def append(self, kind: str, data: dict[str, Any]) -> None:
+        self.record(self.event(kind, data))
+
+    def record(self, event: dict[str, Any]) -> None:
         with self.event_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(event, sort_keys=True) + "\n")
         self.events.append(event)
@@ -144,6 +149,8 @@ class RunManifest:
                 blocker = None
             elif kind == "operation-completed":
                 operations.add(data["key"])
+                if "published_head" in data:
+                    head = data["published_head"]
             elif kind == "session-usage":
                 sessions.append(data)
             elif kind == "run-finished":
@@ -216,6 +223,19 @@ class RunManifest:
         # Before attempt scoping, a recorded key belonged to the original attempt.
         return redact.text(self.operation_key(key)) in done or (
             state["attempts"].get(state["next_chapter"], 1) == 1 and redact.text(key) in done
+        )
+
+    def published(self, chapter: str, head: str) -> bool:
+        """Only a validated push in this unfinished attempt permits skipping the session."""
+        state = self.snapshot()
+        if state["next_chapter"] != chapter or state["blocker"] or state["last_head"] != head:
+            return False
+        key = self.operation_key(f"push:{chapter}")
+        return any(
+            event["kind"] == "operation-completed"
+            and event["data"].get("key") == key
+            and event["data"].get("published_head") == head
+            for event in self.events
         )
 
     def complete_operation(self, key: str) -> None:

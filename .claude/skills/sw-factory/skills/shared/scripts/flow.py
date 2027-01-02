@@ -1673,6 +1673,7 @@ def main(argv: list[str] | None = None) -> int:
             _, _, repo = project_config(root)
             now = dt.datetime.now(dt.UTC)
             started = 0
+            failed = False
             for graph in published_plans(root):
                 states = issue_states(leaf_numbers(graph))
                 for number in leaf_numbers(graph):
@@ -1688,12 +1689,21 @@ def main(argv: list[str] | None = None) -> int:
                         text = "Restarting the delivery after a transient stop.\n\n"
                         text += f"<!-- elims-delivery: {json.dumps(marker)} -->"
                         comment = [GH, "issue", "comment", str(number), "--repo", repo, "--body", text]
-                        subprocess.run(comment, check=True, capture_output=True)  # noqa: S603
                         dispatch = [GH, "workflow", "run", "elims-delivery.yml", "--repo", repo]
                         dispatch += ["-f", f"issue={number}", "-f", f"retry_id={retry_id}"]
-                        subprocess.run(dispatch, check=True, capture_output=True)  # noqa: S603
+                        stage = "comment"
+                        try:
+                            subprocess.run(comment, check=True, capture_output=True)  # noqa: S603
+                            stage = "dispatch"
+                            subprocess.run(dispatch, check=True, capture_output=True)  # noqa: S603
+                        except (OSError, subprocess.SubprocessError):
+                            # A lost response may hide a queued run. Preserve its retry marker.
+                            failed = True
+                            print(redact.text(f"#{number}: retry {stage} failed"), file=sys.stderr)
+                            continue
                         started += 1
             print(redact.text(f"started {started} delivery run(s)"))
+            return int(failed)
         elif args.command == "waves":
             graphs = published_plans(root)
             states = issue_states(sorted({n for graph in graphs for n in graph.numbers.values()}))

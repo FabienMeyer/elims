@@ -359,6 +359,19 @@ With the repository variable set to `1`, the publisher stores redacted
 requires the observed ref tip. Reports stay out of this history. A skipped
 session supplies a short pointer to the committed work.
 
+For normal Chapters 5–8, the publisher pushes the candidate, any Chapter 5
+Red ref and the publication checkpoint atomically. A stale checkpoint lease
+or missing atomic push support stops the push. Restart from Chapter 5 on the
+same branch. A matching unfinished attempt and exact published head allow
+recovery without another model session. The publisher saves subsequent PR
+and Project operations individually. If a remote operation succeeded but
+its acknowledgement was lost, verify the PR and Project before retrying.
+These external operations are outside the Git transaction.
+
+Before a durable session or publication, the candidate plan, PRD, specification
+and architecture must match the pinned main checkout. A mismatch stops
+delivery before the model runs or an earlier result is reused.
+
 An absent ref starts a run. Read errors stop delivery. A truncated final
 record is discarded with a repair event. Invalid complete lines stop recovery.
 After a transient Chapter 6 stop, restart the delivery on the same branch.
@@ -374,15 +387,20 @@ Each delivery writes append-only events to
 policy version, workflow profile, risk, and approved artifact hashes. Chapter
 checkpoints additionally bind the candidate head and report.
 
-On restart, the runner skips only completed chapters whose identity and head
-still match. It also skips remote mutations with completed idempotency keys.
+On restart, the runner skips completed chapters whose identity and head
+still match. A matching publication checkpoint also lets it skip the model
+session for an unfinished chapter. It skips recorded remote mutations except
+when restoring the observed Blocked status to the expected chapter status.
 Changed artifacts, branch, base, policy, profile, risk, or candidate head stop
 recovery. Retryable session stops can resume automatically. A human gate
 still requires a recorded decision. Never delete or edit manifest events
 to clear a blocker. A restart reuses the current chapter
 attempt and skips mutations recorded for that attempt. Only a fresh
 `flow.py retry --apply` dispatch matching the latest trusted retry note advances
-the attempt on a stored retryable stop. Replaying the same dispatch consumes
+an existing unpublished attempt, even if the previous job left no blocker.
+If the trusted publisher runs after a session cancellation, it records
+a retryable stop without reading the handoff. A cancelled publisher itself
+may leave no event. Replaying the same dispatch consumes
 no additional attempt. The leaf budget includes the first attempt. Without
 durable recovery, separate jobs do not share attempt history.
 
@@ -550,6 +568,11 @@ environment to change it. The retry scheduler reads authorized delivery
 notes, waits for `ELIMS_RETRY_AFTER_MINUTES` (default 60) and enforces the
 shared budget. A verified escalation still needs `/accept-limitations`.
 The host may terminate a job before it can write a note.
+
+A failed retry comment or dispatch is logged with the issue number. The
+scheduler processes the remaining leaves before returning a failure. If a
+dispatch response was lost, check the run queue before intervening. The
+existing retry marker suppresses duplicate dispatches for six hours.
 
 ## Budget control
 
@@ -790,8 +813,10 @@ pages in the docs directories of explicitly owned backend, frontend and
 package components. Root mkdocs.yml and CHANGELOG.md remain out of scope.
 Chapter 7 cannot rewrite approved or accepted artifacts, decision assessments
 or change packages. Its only writable traceability file is its assigned
-Chapter 7 receipt. A newly derived risk factor still requires fresh Chapter 6 evidence. Chapter 8 is
-read-only. An analyst is limited to product, specification and decision
+Chapter 7 receipt. A newly derived risk factor still requires fresh Chapter 6 evidence. In leaf mode, Chapter 8 may write only
+`docs/product/traceability/ISSUE-<number>-e2e-plan.md` for the current GitHub
+issue. The plan grants no acceptance and cannot replace the human receipt.
+An analyst is limited to product, specification and decision
 documents. Security and system validation use their assigned receipt,
 and electronics may also write under hardware.
 
