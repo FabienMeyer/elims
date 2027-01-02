@@ -925,7 +925,9 @@ def split_checkout(args: argparse.Namespace, runner: PublicationRunner, leaf: di
     if args.chapter != "ch05" and (not branches or head != os.environ.get("EXPECTED_HEAD")):
         raise ValueError("publication head mismatch")
     # A candidate must never replace plugin or project hooks used by the next session.
-    if runner.run(["git", "diff", "--name-only", base, head, "--", *SESSION_CONTROLS]).strip():
+    if runner.run(
+        ["git", "diff", "--no-renames", "--name-only", "--merge-base", base, head, "--", *SESSION_CONTROLS]
+    ).strip():
         raise ValueError("candidate changes session control files")
     candidate = runner.log_dir.parent / "candidate"
     runner.run(["git", "worktree", "add", "-b", leaf["branch"], str(candidate), head])

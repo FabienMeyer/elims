@@ -663,3 +663,47 @@ def test_changed_hook_blocks_candidate_checkout(tmp_path, delivery):
             afk_delivery.split_checkout(argparse.Namespace(chapter="ch05"), Checkout(), leaf)
         else:
             afk_planning.job_checkout(Checkout(), "integration/1-test", planning=False)
+
+
+@pytest.mark.parametrize("delivery", [True, False])
+@pytest.mark.parametrize("candidate_edit", [True, False])
+def test_control_changes_since_fork(tmp_path, monkeypatch, delivery, candidate_edit):
+    import afk_delivery
+    import afk_planning
+    from runner_publication import PublicationRunner
+
+    monkeypatch.syspath_prepend(str(SHARED / "tests"))
+    import test_accept_limitations as fixtures
+
+    bare = fixtures.origin.__wrapped__(tmp_path)
+    writer = fixtures.clone(bare, tmp_path / "writer", "main")
+    git = fixtures.git
+    branch = fixtures.BRANCH if delivery else "integration/7-test"
+    git(writer, "switch", "-c", branch)
+    path = ".mcp.json" if candidate_edit else "candidate.txt"
+    (writer / path).write_text("{}")
+    git(writer, "add", path)
+    git(writer, "commit", "-m", "Candidate change")
+    git(writer, "push", "origin", branch)
+    git(writer, "switch", "main")
+    settings = writer / ".claude/settings.json"
+    settings.parent.mkdir(exist_ok=True)
+    settings.write_text("{}")
+    git(writer, "add", ".claude/settings.json")
+    git(writer, "commit", "-m", "Main-only settings change")
+    git(writer, "push", "origin", "main")
+    root = fixtures.clone(bare, tmp_path / "trusted", "main")
+    runner = PublicationRunner(root, True, False, tmp_path / "logs")
+
+    def checkout():
+        if delivery:
+            afk_delivery.split_checkout(argparse.Namespace(chapter="ch05"), runner, fixtures.leaf())
+        else:
+            afk_planning.job_checkout(runner, branch, planning=False)
+
+    if candidate_edit:
+        with pytest.raises(ValueError, match="session control"):
+            checkout()
+    else:
+        checkout()
+        assert (runner.root / path).is_file()
