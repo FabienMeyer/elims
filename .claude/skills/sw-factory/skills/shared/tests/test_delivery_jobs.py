@@ -80,8 +80,27 @@ def test_missing_artifact_blocks(tmp_path):
     assert events == ["note", "Blocked"]
 
 
-@pytest.mark.parametrize("resume", [False, True])
-def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
+@pytest.mark.parametrize(
+    ("resume", "interrupt"),
+    [
+        (False, None),
+        (True, None),
+        *[
+            (False, item)
+            for item in (
+                "Technical verification",
+                "--open-draft",
+                "Agent system validation",
+                "Technical documentation",
+                "--ready",
+                "Human acceptance",
+            )
+        ],
+    ],
+)
+def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume, interrupt):
+    import subprocess
+
     import afk_delivery as delivery
     import runner_session
 
@@ -131,8 +150,22 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
     delivery_runner = runner_session.Runner
     monkeypatch.setattr(runner_session, "Runner", lambda *args: delivery_runner(*args, execute=agents))
     previous = None
-    for chapter in CHAPTERS:
-        stage = tmp_path / chapter
+    failed = restarted = False
+    if interrupt:
+        monkeypatch.setenv("ELIMS_DURABLE_RESUME", "1")
+
+    def execute(command, cwd):
+        nonlocal failed
+        if interrupt and not failed and interrupt in command:
+            failed = True
+            return subprocess.CompletedProcess(command, 1, "", "fixture")
+        return agents(command, cwd)
+
+    remaining = list(CHAPTERS)
+    while remaining:
+        chapter = remaining.pop(0)
+        before = len(agents.chapters)
+        stage = tmp_path / f"{chapter}-{restarted}"
         stage.mkdir()
         monkeypatch.setenv("RUNNER_TEMP", str(stage))
         monkeypatch.setenv("GITHUB_OUTPUT", str(stage / "session-output"))
@@ -152,7 +185,9 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
         work.mkdir()
         assert delivery.session_one(args, source, leaf(), work) == 0
         assert not (source / "sample.py").exists()
-        if resume and chapter in {"ch05", "ch06"}:
+        if restarted and before == len(agents.chapters):
+            assert chapter in agents.chapters
+        elif resume and chapter in {"ch05", "ch06"}:
             assert not agents.chapters
         else:
             assert agents.chapters[-1] == chapter
@@ -162,8 +197,16 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
         args.session_result = "success"
         output = stage / "outputs"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-        runner = PublicationRunner(trusted, True, False, stage / "publication/logs", execute=agents)
-        assert delivery.publish_one(args, runner, leaf(), fixtures.CONFIG) == 0, runner.log
+        runner = PublicationRunner(trusted, True, False, stage / "publication/logs", execute=execute)
+        code = delivery.publish_one(args, runner, leaf(), fixtures.CONFIG)
+        if code and failed and not restarted:
+            assert agents.project == "Blocked", runner.log
+            assert runner.manifest.published(chapter, fixtures.git(bare, "rev-parse", fixtures.BRANCH)), runner.log
+            remaining = list(CHAPTERS)
+            previous = None
+            restarted = True
+            continue
+        assert code == 0, runner.log
         assert len(agents.chapters) == count
         assert not (trusted / "sample.py").exists()
         assert fixtures.git(bare, "show", f"{fixtures.BRANCH}:sample.py") == "VALUE = 1"
@@ -174,6 +217,7 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume):
         assert result["head"] == fixtures.git(bare, "rev-parse", fixtures.BRANCH)
         monkeypatch.setenv("EXPECTED_HEAD", result["head"])
         previous = args.artifact
+    assert restarted == bool(interrupt)
     assert agents.opened_pull_request()
     assert agents.project == "Human acceptance"
     assert agents.chapters == list(CHAPTERS[2:] if resume else CHAPTERS)
@@ -408,7 +452,10 @@ def test_checkpoint_redaction_and_concurrent_writer(tmp_path, monkeypatch):
 
     bare = fixtures.origin.__wrapped__(tmp_path)
     root = fixtures.clone(bare, tmp_path / "writer", "main")
-    first, second = [checkpoints.RunManifest.open(tmp_path / name, {"issue": 7}) for name in ("first", "second")]
+    first, second = [
+        checkpoints.RunManifest.open(tmp_path / name, {"issue": 7, "branch": "candidate"})
+        for name in ("first", "second")
+    ]
     first.remote_tip = second.remote_tip = ""
     first.append("test", {"value": "private-value-156"})
     monkeypatch.setenv("TEST_SECRET", "private-value-156")
@@ -416,6 +463,17 @@ def test_checkpoint_redaction_and_concurrent_writer(tmp_path, monkeypatch):
     assert "private-value-156" not in fixtures.git(bare, "show", "refs/elims/runs/7:events.jsonl")
     with pytest.raises(subprocess.CalledProcessError):
         checkpoints.save_checkpoint(root, second)
+    fixtures.git(root, "branch", "candidate")
+    second.start_chapter("ch05", 2)
+    with pytest.raises(subprocess.CalledProcessError):
+        checkpoints.save_checkpoint(
+            root,
+            second,
+            push=["git", "push", "--atomic", "-u", "origin", "candidate", "HEAD:refs/elims/red/7"],
+            key="push:ch05",
+        )
+    assert not second.operation_completed("push:ch05")
+    assert not fixtures.git(bare, "for-each-ref", "refs/heads/candidate", "refs/elims/red/7")
     assert fixtures.git(bare, "rev-parse", "refs/elims/runs/7") == first.remote_tip
 
 

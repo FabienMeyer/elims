@@ -513,6 +513,7 @@ def deliver_chapters(
     durable = single and runner_checkpoint.enabled()
     runner.manifest = runner_checkpoint.open_checkpoint(runner.root, runner.log_dir, leaf, base, durable=durable)
     checkpoint = runner.manifest.snapshot()
+    published = durable and runner.manifest.published(args.chapter, head)
     retry_id = ""
     retry = False
     if durable and checkpoint["last_head"] == head and args.chapter in checkpoint["completed_chapters"]:
@@ -600,9 +601,21 @@ def deliver_chapters(
         runner.status(leaf, owner, project, current, to)
         current = to
 
-    if retry and completed and runner.project_status(leaf, owner, project) == "Blocked":
+    if published:
+        # Re-establish the last journaled Project state after the failure handler blocked the leaf.
+        current = "Implementation" if pending == "ch05" else current
+        for target in (*TRANSITIONS.get(pending, ()), *TRANSITIONS["automatic"]):
+            if runner.manifest.operation_completed(f"status:{current}->{target}"):
+                current = target
+        actual = runner.project_status(leaf, owner, project)
+        if actual == "Blocked":
+            runner.status(leaf, owner, project, actual, current, reconcile=True)
+        elif actual != current:
+            raise ValueError("Project status differs from the publication checkpoint")
+        current = "Implementation" if pending == "ch05" else resume_status(completed)
+    elif retry and completed and runner.project_status(leaf, owner, project) == "Blocked":
         runner.status(leaf, owner, project, "Blocked", current)
-    if not completed or saved:
+    if not published and (not completed or saved):
         # A re-run after a stop starts from the real Project status (Blocked, or a later chapter).
         actual = runner.project_status(leaf, owner, project)
         if actual == "Backlog":
@@ -621,7 +634,7 @@ def deliver_chapters(
         if single and key != args.chapter:
             raise ValueError("unexpected delivery chapter")
         chapter = CHAPTERS[key]
-        resumed = key == "ch06" and saved is not None
+        resumed = published or (key == "ch06" and saved is not None)
         if key != pending:
             runner.manifest.start_chapter(key, budget)
         phase_start_head = runner.run(["git", "rev-parse", "HEAD"]).strip() or "dry-run"
@@ -638,7 +651,7 @@ def deliver_chapters(
         escalations: tuple[str, ...] = ()
         if resumed:
             verdict = chapter.success
-            reports[key] = saved_report
+            reports[key] = runner.log_dir / f"{key}-report.md" if published else saved_report
         elif single:
             result = inspect_chapter(runner.root, args.artifact, phase_start_head, leaf["issue"], key)
             diagnostic = result.diagnostic
@@ -746,9 +759,10 @@ def deliver_chapters(
             kind = verdict.removeprefix("session-") if verdict.startswith("session-") else "blocked"
             runner.stop(leaf, config, outcome, "escalated" if escalations else kind, escalations, current=current)
             return outcome
-        runner.commit(f"{title} ({key} evidence, #{leaf['issue']})")
+        if not published:
+            runner.commit(f"{title} ({key} evidence, #{leaf['issue']})")
         if key == "ch05":
-            if single:
+            if single and not published:
                 candidate = runner.run(["git", "rev-parse", "HEAD"]).strip()
                 if candidate == phase_start_head:
                     runner.run(["git", "commit", "--allow-empty", "-m", "Bind retried Red evidence"])
@@ -929,7 +943,7 @@ def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work
             prior.identity[k] != v for k, v in {"issue": leaf["issue"], "branch": leaf["branch"], "base": base}.items()
         ):
             raise ValueError("checkpoint identity changed")
-        if state["last_head"] == head and key in state["completed_chapters"]:
+        if state["last_head"] == head and (key in state["completed_chapters"] or prior.published(key, head)):
             args.artifact.mkdir()
             (args.artifact / "report.md").write_text(
                 f"Previously verified {key} at {head}. Review committed evidence.\n", encoding="utf-8"

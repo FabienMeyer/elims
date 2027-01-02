@@ -73,13 +73,29 @@ def restore(root: Path, directory: Path, issue: int) -> str:
     return tip
 
 
-def save_checkpoint(root: Path, manifest: RunManifest) -> None:
+def save_checkpoint(root: Path, manifest: RunManifest, *, push: list[str] | None = None, key: str = "") -> None:
     tip = manifest.remote_tip
     if tip is None:
         return
     ref = _ref(manifest.identity["issue"])
+    pending = None
+    if push is not None:
+        if not re.fullmatch(r"push:ch0[5-8]", key) or push[:2] != ["git", "push"] or "origin" not in push:
+            raise ManifestError("invalid chapter push")
+        head = _git(root, "rev-parse", "HEAD").decode().strip()
+        if redact.text(head) != head or not re.fullmatch("[0-9a-f]{40}", head):
+            raise ManifestError("invalid publication head")
+        branch = manifest.identity["branch"]
+        if (
+            key != f"push:{manifest.snapshot()['next_chapter']}"
+            or push[push.index("origin") + 1 :][:1] != [branch]
+            or _git(root, "rev-parse", f"refs/heads/{branch}").decode().strip() != head
+        ):
+            raise ManifestError("chapter push does not match checkpoint")
+        pending = manifest.event("operation-completed", {"key": manifest.operation_key(key), "published_head": head})
     lines = []
-    for event in manifest.events:
+    events = manifest.events if pending is None else [*manifest.events, pending]
+    for event in events:
         safe = redact.data(event)
         if safe["kind"] == "chapter-completed":
             safe["data"]["report"] = safe["data"]["chapter"] + "-report.md"
@@ -106,5 +122,13 @@ def save_checkpoint(root: Path, manifest: RunManifest) -> None:
         .decode()
         .strip()
     )
-    _git(root, "push", f"--force-with-lease={ref}:{tip}", "origin", f"{commit}:{ref}")
+    lease = f"--force-with-lease={ref}:{tip}"
+    if push is None:
+        _git(root, "push", lease, "origin", f"{commit}:{ref}")
+    else:
+        # A losing checkpoint writer must not advance the candidate or its Red ref.
+        args = [arg for arg in push[2:] if arg != "--atomic"]
+        _git(root, "push", "--atomic", lease, *args, f"{commit}:{ref}")
     manifest.remote_tip = commit
+    if pending:
+        manifest.record(pending)

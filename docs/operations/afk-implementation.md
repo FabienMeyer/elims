@@ -359,6 +359,15 @@ With the repository variable set to `1`, the publisher stores redacted
 requires the observed ref tip. Reports stay out of this history. A skipped
 session supplies a short pointer to the committed work.
 
+For normal Chapters 5–8, the publisher pushes the candidate, any Chapter 5
+Red ref and the publication checkpoint atomically. A stale checkpoint lease
+or missing atomic push support stops the push. Restart from Chapter 5 on the
+same branch. A matching unfinished attempt and exact published head allow
+recovery without another model session. The publisher saves subsequent PR
+and Project operations individually. If a remote operation succeeded but
+its acknowledgement was lost, verify the PR and Project before retrying.
+These external operations are outside the Git transaction.
+
 An absent ref starts a run. Read errors stop delivery. A truncated final
 record is discarded with a repair event. Invalid complete lines stop recovery.
 After a transient Chapter 6 stop, restart the delivery on the same branch.
