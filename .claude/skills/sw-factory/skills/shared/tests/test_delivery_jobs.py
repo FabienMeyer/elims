@@ -741,3 +741,38 @@ def test_approved_spec_changed_on_main(tmp_path, monkeypatch, role):
     with pytest.raises(ValueError, match="approved artifacts"):
         delivery.split_checkout(argparse.Namespace(chapter="ch05", role=role), runner, fixtures.leaf())
     assert runner.root == main
+
+
+@pytest.mark.parametrize("failure", ["comment", "dispatch"])
+def test_retry_failure_isolated_by_issue(monkeypatch, capsys, failure):
+    import subprocess
+
+    import afk_delivery
+
+    flow = afk_delivery.load_flow()
+    monkeypatch.setenv("ELIMS_GATE_OWNERS", "owner")
+    comments = [{"user": {"login": "owner"}, "body": '<!-- elims-delivery: {"class":"transient"} -->'}]
+    monkeypatch.setattr(flow, "issue_comments", lambda *args: comments)
+    monkeypatch.setattr(flow, "project_config", lambda root: ("owner", 1, "owner/repo"))
+    monkeypatch.setattr(flow, "published_plans", lambda root: [1])
+    monkeypatch.setattr(flow, "leaf_numbers", lambda graph: [7, 8])
+    monkeypatch.setattr(
+        flow, "issue_states", lambda numbers: {n: {"state": "OPEN", "labels": [flow.READY_LABEL]} for n in numbers}
+    )
+    calls = []
+
+    def execute(command, **kwargs):
+        calls.append(command)
+        if failure == "comment" and "7" in command:
+            raise OSError("sensitive diagnostic")
+        if failure == "dispatch" and "issue=7" in command:
+            raise subprocess.CalledProcessError(1, command, stderr="sensitive diagnostic")
+
+    monkeypatch.setattr(flow.subprocess, "run", execute)
+    assert flow.main(["retry", "--apply"]) == 1
+    assert sum("issue=8" in cmd for cmd in calls) == 1
+    assert sum("issue=7" in cmd for cmd in calls) == int(failure == "dispatch")
+    captured = capsys.readouterr()
+    assert "#7" in captured.err and failure in captured.err
+    assert "sensitive diagnostic" not in captured.err + captured.out
+    assert "started 1 delivery run" in captured.out

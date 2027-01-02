@@ -569,6 +569,11 @@ notes, waits for `ELIMS_RETRY_AFTER_MINUTES` (default 60) and enforces the
 shared budget. A verified escalation still needs `/accept-limitations`.
 The host may terminate a job before it can write a note.
 
+A failed retry comment or dispatch is logged with the issue number. The
+scheduler processes the remaining leaves before returning a failure. If a
+dispatch response was lost, check the run queue before intervening. The
+existing retry marker suppresses duplicate dispatches for six hours.
+
 ## Budget control
 
 The Claude plan is fixed, so the workflows spread it over time.
