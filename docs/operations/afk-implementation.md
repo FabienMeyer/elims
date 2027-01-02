@@ -368,6 +368,10 @@ and Project operations individually. If a remote operation succeeded but
 its acknowledgement was lost, verify the PR and Project before retrying.
 These external operations are outside the Git transaction.
 
+Before a durable session or publication, the candidate plan, PRD, specification
+and architecture must match the pinned main checkout. A mismatch stops
+delivery before the model runs or an earlier result is reused.
+
 An absent ref starts a run. Read errors stop delivery. A truncated final
 record is discarded with a repair event. Invalid complete lines stop recovery.
 After a transient Chapter 6 stop, restart the delivery on the same branch.
@@ -804,8 +808,10 @@ pages in the docs directories of explicitly owned backend, frontend and
 package components. Root mkdocs.yml and CHANGELOG.md remain out of scope.
 Chapter 7 cannot rewrite approved or accepted artifacts, decision assessments
 or change packages. Its only writable traceability file is its assigned
-Chapter 7 receipt. A newly derived risk factor still requires fresh Chapter 6 evidence. Chapter 8 is
-read-only. An analyst is limited to product, specification and decision
+Chapter 7 receipt. A newly derived risk factor still requires fresh Chapter 6 evidence. In leaf mode, Chapter 8 may write only
+`docs/product/traceability/ISSUE-<number>-e2e-plan.md` for the current GitHub
+issue. The plan grants no acceptance and cannot replace the human receipt.
+An analyst is limited to product, specification and decision
 documents. Security and system validation use their assigned receipt,
 and electronics may also write under hardware.
 

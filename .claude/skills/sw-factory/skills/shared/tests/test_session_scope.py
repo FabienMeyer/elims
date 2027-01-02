@@ -248,3 +248,10 @@ def test_plan_publication_record_is_runner_only():
     path = "docs/product/issues/approved/ISSUE-PLAN-004.publication.json"
     for profile in ("analyst", "implementer", "documentation"):
         assert scope_violations(profile, [path], ["docs"], True, True) == [path]
+
+
+def test_acceptance_plan_is_specific_to_the_chapter_and_issue():
+    plan = "docs/product/traceability/ISSUE-7-e2e-plan.md"
+    other = [plan.replace("7", "8"), plan.replace("e2e-plan.md", "acceptance.json"), "sample.py"]
+    assert scope_violations("reviewer", [plan, *other], [], False, False, issue=7, chapter="ch08") == sorted(other)
+    assert scope_violations("reviewer", [plan], [], False, False, issue=7) == [plan]

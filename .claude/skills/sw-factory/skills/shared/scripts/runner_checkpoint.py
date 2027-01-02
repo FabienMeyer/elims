@@ -13,6 +13,10 @@ import redact
 from run_manifest import ManifestError, RunManifest, artifact_hashes
 
 
+def approved_hashes(root: Path, leaf: dict[str, Any]) -> dict[str, str]:
+    return artifact_hashes(root, [leaf["plan"], leaf["prd"], leaf["specification"], leaf["architecture"]])
+
+
 def open_checkpoint(
     root: Path, log_dir: Path, leaf: dict[str, Any], base: str, *, durable: bool = False
 ) -> RunManifest:
@@ -23,10 +27,7 @@ def open_checkpoint(
         "policy_version": leaf["policy_version"],
         "workflow_profile": leaf["workflow_profile"],
         "risk": leaf["risk"],
-        "artifacts": artifact_hashes(
-            root,
-            [leaf["plan"], leaf["prd"], leaf["specification"], leaf["architecture"]],
-        ),
+        "artifacts": approved_hashes(root, leaf),
     }
     if login := os.environ.get("ELIMS_AUTOMATION_LOGIN"):
         identity["automation"] = {"mode": os.environ.get("ELIMS_AUTOMATION_MODE", "unknown"), "login": login}

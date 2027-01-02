@@ -72,6 +72,7 @@ from runner_gates import (  # noqa: E402
     ESCALATED,
     ESCALATION_STOP,
     ChapterRun,
+    acceptance_plan_path,
     changed_paths,
     component_docs,
     scope_violations,
@@ -180,7 +181,8 @@ def chapter_prompt(chapter: ChapterRun, leaf: dict[str, Any], reports: dict[str,
             else ""
         ),
         "ch08": f'Chapter 7 report: "{reports.get("ch07", "")}". Traceability matrix: "{matrix}". '
-        "Prepare the human E2E plan and stop at ready-for-human-acceptance. Never simulate the human.",
+        f"Write the human E2E plan only to {acceptance_plan_path(leaf['issue'])} "
+        "and stop at ready-for-human-acceptance. Never simulate the human.",
     }[chapter.key]
     if chapter.key == "ch05":
         extra += f' Use this exact traceability matrix for the current leaf: "{matrix}".'
@@ -453,12 +455,17 @@ def check_session(runner: Runner, leaf: dict[str, Any], key: str, reference: str
         f"{EVIDENCE_DIRECTORY}/ISSUE-{leaf['issue']}-{key}.json",
         local_id=leaf.get("local_id", ""),
         issue=leaf["issue"],
+        chapter=key,
         security_review=key == "ch06"
         and evidence_contract(leaf["workflow_profile"], leaf.get("change_factors", [])).security_review,
         protected_files=PROTECTED_FILES,
         protected_roots=PROTECTED_ROOTS,
         project_only="pyproject.toml" in paths and project_metadata_only(runner.root, reference),
     )
+    if key == "ch08" and (plan := acceptance_plan_path(leaf["issue"])) in paths:
+        target = runner.root / plan
+        if target.is_symlink() or not target.is_file() or not target.read_text(encoding="utf-8").strip():
+            denied.append(plan)
     stale = False
     if not denied:
         previous = leaf["workflow_profile"], sorted(leaf.get("change_factors", []))
@@ -931,6 +938,10 @@ def split_checkout(args: argparse.Namespace, runner: PublicationRunner, leaf: di
         raise ValueError("candidate changes session control files")
     candidate = runner.log_dir.parent / "candidate"
     runner.run(["git", "worktree", "add", "-b", leaf["branch"], str(candidate), head])
+    if runner_checkpoint.enabled() and runner_checkpoint.approved_hashes(
+        runner.root, leaf
+    ) != runner_checkpoint.approved_hashes(candidate, leaf):
+        raise ValueError("candidate approved artifacts differ from trusted main")
     runner.root = candidate
     return head
 
@@ -954,7 +965,13 @@ def session_one(args: argparse.Namespace, root: Path, leaf: dict[str, Any], work
         prior = RunManifest.load(runner.log_dir)
         state = prior.snapshot()
         if any(
-            prior.identity[k] != v for k, v in {"issue": leaf["issue"], "branch": leaf["branch"], "base": base}.items()
+            prior.identity[k] != v
+            for k, v in {
+                "issue": leaf["issue"],
+                "branch": leaf["branch"],
+                "base": base,
+                "artifacts": runner_checkpoint.approved_hashes(root, leaf),
+            }.items()
         ):
             raise ValueError("checkpoint identity changed")
         if state["last_head"] == head and (key in state["completed_chapters"] or prior.published(key, head)):

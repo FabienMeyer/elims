@@ -120,6 +120,8 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume, interrup
             key = self.chapters[-1]
             if key not in {"ch07", "ch08"}:
                 return raw
+            if key == "ch08" and not interrupt and not resume:
+                (cwd / fixtures.EVIDENCE / "ISSUE-7-e2e-plan.md").write_text("Human acceptance scenarios\n")
             if key == "ch07":
                 receipt = f"{fixtures.EVIDENCE}/ISSUE-7-ch07.json"
                 anchor = fixtures.anchored_tree_id(cwd, "HEAD", include_working_tree=False)
@@ -225,6 +227,11 @@ def test_real_local_session_to_publisher(tmp_path, monkeypatch, resume, interrup
         assert not (trusted / "sample.py").exists()
         assert fixtures.git(bare, "show", f"{fixtures.BRANCH}:sample.py") == "VALUE = 1"
         if chapter == "ch08":
+            if not interrupt and not resume:
+                assert (
+                    fixtures.git(bare, "show", f"{fixtures.BRANCH}:{fixtures.EVIDENCE}/ISSUE-7-e2e-plan.md")
+                    == "Human acceptance scenarios"
+                )
             if interrupt in CHAPTERS:
                 assert runner.manifest.snapshot()["attempts"][interrupt] == 2
             assert not output.exists()
@@ -707,3 +714,30 @@ def test_control_changes_since_fork(tmp_path, monkeypatch, delivery, candidate_e
     else:
         checkout()
         assert (runner.root / path).is_file()
+
+
+@pytest.mark.parametrize("role", ["session", "publish"])
+def test_approved_spec_changed_on_main(tmp_path, monkeypatch, role):
+    import afk_delivery as delivery
+    from runner_publication import PublicationRunner
+
+    monkeypatch.syspath_prepend(str(SHARED / "tests"))
+    import test_accept_limitations as fixtures
+
+    monkeypatch.setenv("ELIMS_DURABLE_RESUME", "1")
+    bare = fixtures.origin.__wrapped__(tmp_path)
+    main = fixtures.clone(bare, tmp_path / "main", "main")
+    head = fixtures.git(main, "rev-parse", "HEAD")
+    checkpoint = delivery.runner_checkpoint.open_checkpoint(
+        main, tmp_path / "prior", fixtures.leaf(), head, durable=True
+    )
+    checkpoint.start_chapter("ch05", 3)
+    checkpoint.complete_chapter("ch05", head, "ch05-report.md")
+    delivery.runner_checkpoint.save_checkpoint(main, checkpoint)
+    (main / "spec.md").write_text("New approved requirements")
+    fixtures.git(main, "commit", "-am", "Revise specification")
+    fixtures.git(main, "push", "origin", "main")
+    runner = PublicationRunner(main, role == "publish", False, tmp_path / "logs")
+    with pytest.raises(ValueError, match="approved artifacts"):
+        delivery.split_checkout(argparse.Namespace(chapter="ch05", role=role), runner, fixtures.leaf())
+    assert runner.root == main
